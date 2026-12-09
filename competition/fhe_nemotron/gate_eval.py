@@ -24,13 +24,8 @@ import torch.nn.functional as F
 from datasets import load_dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from competition.fhe_nemotron.patch_student import (
-    OP_FAMILIES,
-    FHECircuitController,
-    install_fhe_circuit,
-    unwrap_fhe_circuit,
-)
-from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION, FHECircuitConfig
+from competition.fhe_nemotron.patch_student import FHECircuitController, install_fhe_circuit, unwrap_fhe_circuit
+from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION, OP_FAMILIES, FHECircuitConfig
 
 WIKITEXT = ("Salesforce/wikitext", "wikitext-103-raw-v1")
 GSM8K = ("openai/gsm8k", "main")
@@ -342,7 +337,8 @@ def main() -> None:
         cfg = FHECircuitConfig.load(path)
         ctrl = install_fhe_circuit(model, cfg)
         model.eval()
-        exact_ops = tuple(op for op in exact_for.get(name, "").split(",") if op)
+        # Without --exact-ops for this circuit, its own config decides which families stay exact.
+        exact_ops = tuple(op for op in exact_for[name].split(",") if op) if name in exact_for else cfg.exact_ops
         ctrl.set_alpha(1.0, exact_ops=exact_ops)
         arm = f"{'student' if args.student else 'base'}_fhe_{name}"
         report["arms"][arm] = score(model, tokenizer, slices, args, ctrl=ctrl, use_cache=False,

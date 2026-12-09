@@ -27,6 +27,8 @@ DEFAULT_USABLE_LEVELS_PER_REFRESH = 11
 VALID_BLOCK_TYPES = ("mamba", "mlp", "attention")
 VALID_MAMBA_DECAY_MODES = ("poly_selective", "static")
 VALID_ATTN_MODES = ("bounded_poly_exp", "power_relu2")
+# The circuit's op families, each named by the polynomial module that implements it (patch_student.op_family).
+OP_FAMILIES = ("mlp", "norm", "attn", "mamba_silu", "mamba_norm", "mamba_decay")
 
 
 @dataclass(frozen=True)
@@ -609,6 +611,8 @@ class FHECircuitConfig:
     # Leading positions evaluated exactly in plaintext: a public prefix (BOS or the chat template's opening tokens)
     # whose states depend on no user input, so the server precomputes them and encrypts only what follows.
     plaintext_prefix_tokens: int = 0
+    # Op families a partial circuit leaves exact: not in the encrypted circuit, so they carry no CKKS cost.
+    exact_ops: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         sorted_layer_keys = sorted(self.layers.keys(), key=lambda k: int(k))
@@ -633,6 +637,8 @@ class FHECircuitConfig:
             data["gamma_span"] = float(self.gamma_span)
         if self.plaintext_prefix_tokens:
             data["plaintext_prefix_tokens"] = int(self.plaintext_prefix_tokens)
+        if self.exact_ops:
+            data["exact_ops"] = sorted(self.exact_ops)
         return data
 
     @classmethod
@@ -656,6 +662,7 @@ class FHECircuitConfig:
             learnable_poly_coeffs=bool(data.get("learnable_poly_coeffs", False)),
             gamma_span=float(data.get("gamma_span", 0.1)),
             plaintext_prefix_tokens=int(data.get("plaintext_prefix_tokens", 0)),
+            exact_ops=[str(op) for op in data.get("exact_ops", [])],
         )
         cfg.validate()
         return cfg
@@ -705,6 +712,9 @@ class FHECircuitConfig:
             raise ValueError(f"usable_levels_per_refresh must be > 0, got {self.usable_levels_per_refresh}")
         if self.plaintext_prefix_tokens < 0:
             raise ValueError(f"plaintext_prefix_tokens must be >= 0, got {self.plaintext_prefix_tokens}")
+        unknown = set(self.exact_ops) - set(OP_FAMILIES)
+        if unknown:
+            raise ValueError(f"exact_ops {sorted(unknown)} are not op families; expected a subset of {OP_FAMILIES}")
         if not self.layers:
             raise ValueError("layers must be non-empty")
         for key, layer in self.layers.items():

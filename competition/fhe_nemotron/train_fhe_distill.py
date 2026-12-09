@@ -25,8 +25,8 @@ from datasets import load_dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from competition.fhe_nemotron.gate_eval import arc_prompt, gsm8k_prompt, wikitext_windows
-from competition.fhe_nemotron.patch_student import OP_FAMILIES, FHECircuitController, install_fhe_circuit
-from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION, FHECircuitConfig
+from competition.fhe_nemotron.patch_student import FHECircuitController, install_fhe_circuit
+from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION, OP_FAMILIES, FHECircuitConfig
 from halo.optimizers.adamw_bf16 import AdamWBF16
 
 # Token shares of the pilot mix, all train splits; WikiText starts past the windows the activation profile read.
@@ -134,7 +134,9 @@ def pilot(args: argparse.Namespace) -> None:
 
     teacher = load().eval().requires_grad_(False)
     student = load()
-    ctrl = install_fhe_circuit(student, FHECircuitConfig.load(args.fhe_config))
+    fhe_cfg = FHECircuitConfig.load(args.fhe_config)
+    fhe_cfg.exact_ops = sorted(args.exact_ops)
+    ctrl = install_fhe_circuit(student, fhe_cfg)
     student.train()
     if args.gradient_checkpointing:
         student.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -160,7 +162,7 @@ def pilot(args: argparse.Namespace) -> None:
     with log_path.open("w") as log:
         for step in range(steps):
             alpha = schedule.alpha(step)
-            ctrl.set_alpha(alpha, exact_ops=args.exact_ops)
+            ctrl.set_alpha(alpha)
             lr = _lr(step, steps, args.lr, args.warmup_frac)
             for group in optimizer.param_groups:
                 group["lr"] = lr
@@ -194,11 +196,10 @@ def pilot(args: argparse.Namespace) -> None:
                 break
 
     student.eval()
-    ctrl.set_alpha(1.0, exact_ops=args.exact_ops)
+    ctrl.set_alpha(1.0)
     ckpt = out_dir / "checkpoint"
     ctrl.save_pretrained(ckpt)
     tokenizer.save_pretrained(ckpt)
-    (ckpt / "exact_ops.json").write_text(json.dumps(sorted(args.exact_ops)))
     print(json.dumps({"saved": str(ckpt), "steps_done": step + 1, "wall_s": round(time.time() - start, 1),
                       "peak_mem_gib": round(torch.cuda.max_memory_allocated() / 2**30, 1)}), flush=True)
 

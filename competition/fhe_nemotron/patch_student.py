@@ -34,11 +34,9 @@ from competition.fhe_nemotron.poly_ops import (
     PolySiLU,
     _torch_dt,
 )
-from competition.fhe_nemotron.schema import FHECircuitConfig, LayerPolyConfig, _infer_block_type
+from competition.fhe_nemotron.schema import OP_FAMILIES, FHECircuitConfig, LayerPolyConfig, _infer_block_type
 
 _ACTIVE_CONTROLLERS: weakref.WeakKeyDictionary[nn.Module, FHECircuitController] = weakref.WeakKeyDictionary()
-# The circuit's op families, each named by the polynomial module that implements it; ``op_family`` maps one to the other.
-OP_FAMILIES = ("mlp", "norm", "attn", "mamba_silu", "mamba_norm", "mamba_decay")
 
 # Extra parameter leaf names that ONLY exist when learnable_poly_coeffs=True.
 _LEARNABLE_POLY_PARAM_SUFFIXES = (
@@ -173,8 +171,10 @@ class FHECircuitController:
     def is_active(self) -> bool:
         return not self._unwrapped
 
-    def set_alpha(self, alpha: float, *, exact_ops: Collection[str] = ()) -> None:
-        """Blend every op at ``alpha``, except the families in ``exact_ops`` (see ``OP_FAMILIES``), held exact."""
+    def set_alpha(self, alpha: float, *, exact_ops: Collection[str] | None = None) -> None:
+        """Blend every op at ``alpha``, except the families in ``exact_ops`` (see ``OP_FAMILIES``), held exact;
+        ``None`` takes the circuit's own ``exact_ops``."""
+        exact_ops = self.config.exact_ops if exact_ops is None else exact_ops
         val = float(alpha)
         if not (0.0 <= val <= 1.0):
             raise ValueError(f"alpha must be in [0, 1], got {alpha}")
@@ -531,6 +531,7 @@ def install_fhe_circuit(
         for mod in controller.poly_modules:
             mod.prefix = prefix
         controller.prefix_hook = backbone.register_forward_pre_hook(_prefix_mask_hook(prefix), with_kwargs=True)
+    controller.set_alpha(alpha)
     _ACTIVE_CONTROLLERS[student_model] = controller
     return controller
 

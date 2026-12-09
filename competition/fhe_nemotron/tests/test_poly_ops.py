@@ -47,7 +47,7 @@ from competition.fhe_nemotron import (
     install_fhe_circuit,
     unwrap_fhe_circuit,
 )
-from competition.fhe_nemotron.patch_student import OP_FAMILIES
+from competition.fhe_nemotron.schema import OP_FAMILIES
 from competition.fhe_nemotron.poly_ops import _fhe_grouped_chunk_scan, _repeat_kv
 
 
@@ -615,6 +615,17 @@ class TestFHEPolyOps(unittest.TestCase):
         ctrl.set_alpha(1.0, exact_ops=set(OP_FAMILIES))
         with torch.no_grad():
             self.assertLess((student(x).logits - teacher(x).logits).abs().max().item(), 1e-4)
+
+        # A circuit that lists exact_ops keeps them exact through install, save/load and a plain set_alpha.
+        ctrl.unwrap_fhe_circuit()
+        cfg = build_default_fhe_config(student, preset="medium")
+        cfg.exact_ops = ["attn", "mlp"]
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = FHECircuitConfig.load(cfg.save(Path(tmp) / "c.json"))
+        ctrl = install_fhe_circuit(student, cfg)
+        ctrl.set_alpha(1.0)
+        alphas = {(type(m).__name__, m.alpha) for m in ctrl.poly_modules if type(m).__name__ in ("FHEAttention", "PolyReLU2")}
+        self.assertEqual(alphas, {("FHEAttention", 0.0), ("PolyReLU2", 0.0)})
 
     def test_training_norm_takes_exact_rsqrt_outside_domain_eval_never(self) -> None:
         """In training a variance outside the domain is normalized exactly; eval evaluates the polynomial."""
