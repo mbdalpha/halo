@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "base_model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+  "ours_model": null,
+  "seeds": [
+    0
+  ],
+  "presets": [
+    "strict",
+    "medium",
+    "relaxed"
+  ],
+  "headline_metric": "composite_fhe_accuracy",
+  "points": [
+    {
+      "series": "base_fhe",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "preset": "strict",
+      "total_ckks_levels": 528,
+      "refreshes_per_token": 48,
+      "levels_by_block_type": {
+        "mamba": 357,
+        "mlp": 119,
+        "attention": 48
+      },
+      "circuit_sha256": "4548bf32c67e953a16df4c83a5744f404963b04bbfd891f30030ce92361de9f2",
+      "metrics": {
+        "arc_challenge_acc": 0.0,
+        "composite_fhe_accuracy": 0.0,
+        "fresh_calibration_ppl": null,
+        "fresh_prereg_acc": 0.0,
+        "gsm8k_acc": 0.0,
+        "ifeval_instruction_acc": 0.0,
+        "ifeval_strict_acc": 0.0,
+        "wikitext103_ppl": null
+      },
+      "stds": {
+        "arc_challenge_acc": null,
+        "composite_fhe_accuracy": null,
+        "fresh_calibration_ppl": null,
+        "fresh_prereg_acc": null,
+        "gsm8k_acc": null,
+        "ifeval_instruction_acc": null,
+        "ifeval_strict_acc": null,
+        "wikitext103_ppl": null
+      },
+      "ckks_telemetry": {
+        "estimated_refreshes_per_token": 48.0,
+        "median_var_ratio": 1.0,
+        "out_of_range_act_frac": 0.0003663896703274578,
+        "out_of_range_norm_frac": 0.0208031318616122,
+        "p99_var_ratio": 3.2685231912538096e+36,
+        "total_ckks_levels": 528.0
+      },
+      "n_seeds": 1,
+      "pareto_optimal": true
+    },
+    {
+      "series": "base_fhe",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "preset": "medium",
+      "total_ckks_levels": 617,
+      "refreshes_per_token": 57,
+      "levels_by_block_type": {
+        "mamba": 420,
+        "mlp": 136,
+        "attention": 56
+      },
+      "circuit_sha256": "dadff2d40ee987af4de458a0b2f49a05040d216cda9ce2b2e6a382cb7cfca476",
+      "metrics": {
+        "arc_challenge_acc": 0.0,
+        "composite_fhe_accuracy": 0.0,
+        "fresh_calibration_ppl": null,
+        "fresh_prereg_acc": 0.0,
+        "gsm8k_acc": 0.0,
+        "ifeval_instruction_acc": 0.0,
+        "ifeval_strict_acc": 0.0,
+        "wikitext103_ppl": null
+      },
+      "stds": {
+        "arc_challenge_acc": null,
+        "composite_fhe_accuracy": null,
+        "fresh_calibration_ppl": null,
+        "fresh_prereg_acc": null,
+        "gsm8k_acc": null,
+        "ifeval_instruction_acc": null,
+        "ifeval_strict_acc": null,
+        "wikitext103_ppl": null
+      },
+      "ckks_telemetry": {
+        "estimated_refreshes_per_token": 57.0,
+        "median_var_ratio": 1.0,
+        "out_of_range_act_frac": 0.00024159487751768233,
+        "out_of_range_norm_frac": 0.009042115222288422,
+        "p99_var_ratio": 4.802631347320927e+35,
+        "total_ckks_levels": 617.0
+      },
+      "n_seeds": 1,
+      "pareto_optimal": false
+    },
+    {
+      "series": "base_fhe",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "preset": "relaxed",
+      "total_ckks_levels": 727,
+      "refreshes_per_token": 67,
+      "levels_by_block_type": {
+        "mamba": 483,
+        "mlp": 170,
+        "attention": 68
+      },
+      "circuit_sha256": "e984201b728ba1c22b0eecfe146311b6998c9f1ea41c9de093d580d4c9504425",
+      "metrics": {
+        "arc_challenge_acc": 0.0,
+        "composite_fhe_accuracy": 0.0,
+        "fresh_calibration_ppl": null,
+        "fresh_prereg_acc": 0.0,
+        "gsm8k_acc": 0.0,
+        "ifeval_instruction_acc": 0.0,
+        "ifeval_strict_acc": 0.0,
+        "wikitext103_ppl": null
+      },
+      "stds": {
+        "arc_challenge_acc": null,
+        "composite_fhe_accuracy": null,
+        "fresh_calibration_ppl": null,
+        "fresh_prereg_acc": null,
+        "gsm8k_acc": null,
+        "ifeval_instruction_acc": null,
+        "ifeval_strict_acc": null,
+        "wikitext103_ppl": null
+      },
+      "ckks_telemetry": {
+        "estimated_refreshes_per_token": 67.0,
+        "median_var_ratio": 1.0,
+        "out_of_range_act_frac": 0.00010211736041851042,
+        "out_of_range_norm_frac": 0.009830603553972762,
+        "p99_var_ratio": 7.577695443491754e+27,
+        "total_ckks_levels": 727.0
+      },
+      "n_seeds": 1,
+      "pareto_optimal": false
+    }
+  ],
+  "reports": {
+    "base_seed0_plaintext.json": "38f181878d95e8ca9684232bfbfafdc5da443c84b23c96e72ab2e483fa7e4e32",
+    "base_seed0_strict.json": "c58244cc5bc33be5f06c48042b01148d642bbd5330c02eb0845d58d94e6042ae",
+    "base_seed0_medium.json": "23b53c0d6e2dc2ba0e33060d4831effd6bf4f1c1e53977ee72c6283273ca8cd0",
+    "base_seed0_relaxed.json": "6c1734ce15d2d93afea5700619da80efd946d0ae498eb65ec7d49e392bf2f106"
+  },
+  "plaintext_base": {
+    "arc_challenge_acc": 87.2,
+    "composite_fhe_accuracy": 74.075,
+    "fresh_calibration_ppl": 46.075709052420876,
+    "fresh_prereg_acc": 29.6,
+    "gsm8k_acc": 91.5,
+    "ifeval_instruction_acc": 90.0,
+    "ifeval_strict_acc": 88.0,
+    "wikitext103_ppl": 13.33346067833287
+  },
+  "plaintext_base_stds": {
+    "arc_challenge_acc": null,
+    "composite_fhe_accuracy": null,
+    "fresh_calibration_ppl": null,
+    "fresh_prereg_acc": null,
+    "gsm8k_acc": null,
+    "ifeval_instruction_acc": null,
+    "ifeval_strict_acc": null,
+    "wikitext103_ppl": null
+  }
+}

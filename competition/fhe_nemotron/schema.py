@@ -26,7 +26,12 @@ DEFAULT_USABLE_LEVELS_PER_REFRESH = 11
 
 VALID_BLOCK_TYPES = ("mamba", "mlp", "attention")
 VALID_MAMBA_DECAY_MODES = ("poly_selective", "static")
-VALID_ATTN_MODES = ("bounded_poly_exp", "power_relu2")
+VALID_ATTN_MODES = ("bounded_poly_exp", "power_relu2", "pow_exp")
+# How attention divides by its row sum Z: a Chebyshev 1/Z, or a plaintext 1/(a_h + b_h * n) of the public count n of
+# keys the row may attend to (no division in the circuit).
+VALID_ATTN_NORM_MODES = ("poly_inv", "static_count")
+# The circuit's op families, each named by the polynomial module that implements it (patch_student.op_family).
+OP_FAMILIES = ("mlp", "norm", "attn", "mamba_silu", "mamba_norm", "mamba_decay")
 
 
 @dataclass(frozen=True)
@@ -224,18 +229,25 @@ def _np_inv(z: np.ndarray) -> np.ndarray:
 
 @dataclass
 class NormPolyConfig:
+    """``v^-1/2`` as a Chebyshev series in ``v`` on ``[v_min, v_max]``, then ``newton_steps`` Newton steps
+    ``y <- y (3 - v y^2) / 2`` (each bounded while ``sqrt(v) y < sqrt(3)``)."""
+
     deg: int
     v_min: float
     v_max: float
     cheb_coeffs: list[float]
+    newton_steps: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "deg": int(self.deg),
             "v_min": float(self.v_min),
             "v_max": float(self.v_max),
             "cheb_coeffs": [float(c) for c in self.cheb_coeffs],
         }
+        if self.newton_steps:
+            data["newton_steps"] = int(self.newton_steps)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> NormPolyConfig:
@@ -244,11 +256,12 @@ class NormPolyConfig:
             v_min=float(data["v_min"]),
             v_max=float(data["v_max"]),
             cheb_coeffs=[float(c) for c in data["cheb_coeffs"]],
+            newton_steps=int(data.get("newton_steps", 0)),
         )
 
     def validate(self, ctx: str = "norm") -> None:
-        if self.deg < 0:
-            raise ValueError(f"{ctx}: deg must be >= 0, got {self.deg}")
+        if self.deg < 0 or self.newton_steps < 0:
+            raise ValueError(f"{ctx}: deg and newton_steps must be >= 0, got {self.deg}, {self.newton_steps}")
         if not (math.isfinite(self.v_min) and math.isfinite(self.v_max) and 0.0 < self.v_min < self.v_max):
             raise ValueError(f"{ctx}: requires 0 < v_min < v_max, got [{self.v_min}, {self.v_max}]")
         if len(self.cheb_coeffs) != self.deg + 1:
@@ -263,14 +276,18 @@ class GroupNormPolyConfig:
     v_min: list[float]
     v_max: list[float]
     cheb_coeffs: list[list[float]]
+    newton_steps: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "deg": int(self.deg),
             "v_min": [float(v) for v in self.v_min],
             "v_max": [float(v) for v in self.v_max],
             "cheb_coeffs": [[float(c) for c in row] for row in self.cheb_coeffs],
         }
+        if self.newton_steps:
+            data["newton_steps"] = int(self.newton_steps)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GroupNormPolyConfig:
@@ -282,11 +299,12 @@ class GroupNormPolyConfig:
             coeffs = [[float(c) for c in raw_coeffs] for _ in range(len(v_min))]
         else:
             coeffs = [[float(c) for c in row] for row in raw_coeffs]
-        return cls(deg=int(data["deg"]), v_min=v_min, v_max=v_max, cheb_coeffs=coeffs)
+        return cls(deg=int(data["deg"]), v_min=v_min, v_max=v_max, cheb_coeffs=coeffs,
+                   newton_steps=int(data.get("newton_steps", 0)))
 
     def validate(self, ctx: str = "group_norm") -> None:
-        if self.deg < 0:
-            raise ValueError(f"{ctx}: deg must be >= 0, got {self.deg}")
+        if self.deg < 0 or self.newton_steps < 0:
+            raise ValueError(f"{ctx}: deg and newton_steps must be >= 0, got {self.deg}, {self.newton_steps}")
         n = len(self.v_min)
         if n == 0 or len(self.v_max) != n or len(self.cheb_coeffs) != n:
             raise ValueError(
@@ -403,12 +421,17 @@ class MambaDecayPolyConfig:
                     raise ValueError(f"{ctx}: static_dt and static_dA must have equal non-zero length")
                 if not all(math.isfinite(v) and v > 0.0 for v in self.static_dt):
                     raise ValueError(f"{ctx}: static_dt entries must be finite > 0")
-                if not all(math.isfinite(v) and 0.0 < v <= 1.0 for v in self.static_dA):
-                    raise ValueError(f"{ctx}: static_dA entries must be finite in (0, 1]")
+                # exp(A * dt) underflows to 0 for a head whose step fully resets its state.
+                if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in self.static_dA):
+                    raise ValueError(f"{ctx}: static_dA entries must be finite in [0, 1]")
 
 
 @dataclass
 class AttentionPolyConfig:
+    """``pow_exp`` weighs a key by ``(1 + (s - m)/n)^n`` with ``n = exp_deg`` a power of two: ``log2 n`` squarings,
+    never negative, and inside ``[0, 1]`` for ``s - m`` in ``[-2n, 0]``. ``exp_cheb_coeffs`` holds the same polynomial
+    in the Chebyshev basis on ``[-B, 0]``. ``norm_mode`` says how the row is divided by its sum (``VALID_ATTN_NORM_MODES``)."""
+
     mode: str = "bounded_poly_exp"
     shift_m: list[float] = field(default_factory=list)
     logit_range_B: float = 12.0
@@ -418,9 +441,12 @@ class AttentionPolyConfig:
     inv_sum_min: list[float] = field(default_factory=list)
     inv_sum_max: list[float] = field(default_factory=list)
     inv_cheb_coeffs: list[list[float]] = field(default_factory=list)
+    norm_mode: str = "poly_inv"
+    z_intercept: list[float] = field(default_factory=list)
+    z_slope: list[float] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "mode": str(self.mode),
             "shift_m": [float(v) for v in self.shift_m],
             "logit_range_B": float(self.logit_range_B),
@@ -431,6 +457,11 @@ class AttentionPolyConfig:
             "inv_sum_max": [float(v) for v in self.inv_sum_max],
             "inv_cheb_coeffs": [[float(c) for c in row] for row in self.inv_cheb_coeffs],
         }
+        if self.norm_mode != "poly_inv":
+            data["norm_mode"] = str(self.norm_mode)
+            data["z_intercept"] = [float(v) for v in self.z_intercept]
+            data["z_slope"] = [float(v) for v in self.z_slope]
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> AttentionPolyConfig:
@@ -450,28 +481,42 @@ class AttentionPolyConfig:
             inv_sum_min=[float(v) for v in data["inv_sum_min"]],
             inv_sum_max=[float(v) for v in data["inv_sum_max"]],
             inv_cheb_coeffs=inv_coeffs,
+            norm_mode=str(data.get("norm_mode", "poly_inv")),
+            z_intercept=[float(v) for v in data.get("z_intercept", [])],
+            z_slope=[float(v) for v in data.get("z_slope", [])],
         )
 
     def validate(self, ctx: str = "attn") -> None:
         if self.mode not in VALID_ATTN_MODES:
             raise ValueError(f"{ctx}: invalid mode {self.mode!r}, expected one of {VALID_ATTN_MODES}")
+        if self.norm_mode not in VALID_ATTN_NORM_MODES:
+            raise ValueError(f"{ctx}: invalid norm_mode {self.norm_mode!r}, expected one of {VALID_ATTN_NORM_MODES}")
         if not (math.isfinite(self.logit_range_B) and self.logit_range_B > 0.0):
             raise ValueError(f"{ctx}: logit_range_B must be finite > 0, got {self.logit_range_B}")
         if self.exp_deg < 0 or len(self.exp_cheb_coeffs) != self.exp_deg + 1:
             raise ValueError(f"{ctx}: exp_cheb_coeffs length must equal exp_deg + 1 ({self.exp_deg + 1})")
+        if self.mode == "pow_exp" and (self.exp_deg < 2 or self.exp_deg & (self.exp_deg - 1)):
+            raise ValueError(f"{ctx}: pow_exp needs exp_deg a power of two >= 2, got {self.exp_deg}")
         if not all(math.isfinite(c) for c in self.exp_cheb_coeffs):
             raise ValueError(f"{ctx}: non-finite exp_cheb_coeffs")
+        h = len(self.shift_m)
+        if h == 0 or not all(math.isfinite(m) for m in self.shift_m):
+            raise ValueError(f"{ctx}: shift_m must be non-empty and finite")
+        if self.norm_mode == "static_count":
+            if len(self.z_intercept) != h or len(self.z_slope) != h:
+                raise ValueError(f"{ctx}: static_count needs {h} z_intercept and z_slope entries")
+            for idx, (a, b) in enumerate(zip(self.z_intercept, self.z_slope)):
+                if not (math.isfinite(a) and math.isfinite(b) and a > 0.0 and b >= 0.0):
+                    raise ValueError(f"{ctx}[head {idx}]: static_count needs a > 0 and b >= 0, got a={a}, b={b}")
+            return
         if self.inv_deg < 0:
             raise ValueError(f"{ctx}: inv_deg must be >= 0, got {self.inv_deg}")
-        h = len(self.shift_m)
-        if h == 0 or len(self.inv_sum_min) != h or len(self.inv_sum_max) != h or len(self.inv_cheb_coeffs) != h:
+        if len(self.inv_sum_min) != h or len(self.inv_sum_max) != h or len(self.inv_cheb_coeffs) != h:
             raise ValueError(
                 f"{ctx}: mismatched head counts shift_m={len(self.shift_m)}, "
                 f"inv_sum_min={len(self.inv_sum_min)}, inv_sum_max={len(self.inv_sum_max)}, "
                 f"inv_cheb_coeffs={len(self.inv_cheb_coeffs)}"
             )
-        if not all(math.isfinite(m) for m in self.shift_m):
-            raise ValueError(f"{ctx}: non-finite shift_m")
         for idx in range(h):
             lo, hi = self.inv_sum_min[idx], self.inv_sum_max[idx]
             if not (math.isfinite(lo) and math.isfinite(hi) and 0.0 < lo < hi):
@@ -605,6 +650,11 @@ class FHECircuitConfig:
     summary: CircuitSummary = field(default_factory=CircuitSummary)
     learnable_poly_coeffs: bool = False
     gamma_span: float = 0.1
+    # Leading positions evaluated exactly in plaintext: a public prefix (BOS or the chat template's opening tokens)
+    # whose states depend on no user input, so the server precomputes them and encrypts only what follows.
+    plaintext_prefix_tokens: int = 0
+    # Op families a partial circuit leaves exact: not in the encrypted circuit, so they carry no CKKS cost.
+    exact_ops: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         sorted_layer_keys = sorted(self.layers.keys(), key=lambda k: int(k))
@@ -627,6 +677,10 @@ class FHECircuitConfig:
             data["learnable_poly_coeffs"] = True
         if self.gamma_span != 0.1:
             data["gamma_span"] = float(self.gamma_span)
+        if self.plaintext_prefix_tokens:
+            data["plaintext_prefix_tokens"] = int(self.plaintext_prefix_tokens)
+        if self.exact_ops:
+            data["exact_ops"] = sorted(self.exact_ops)
         return data
 
     @classmethod
@@ -649,6 +703,8 @@ class FHECircuitConfig:
             final_norm=NormPolyConfig.from_dict(data["final_norm"]),
             learnable_poly_coeffs=bool(data.get("learnable_poly_coeffs", False)),
             gamma_span=float(data.get("gamma_span", 0.1)),
+            plaintext_prefix_tokens=int(data.get("plaintext_prefix_tokens", 0)),
+            exact_ops=[str(op) for op in data.get("exact_ops", [])],
         )
         cfg.validate()
         return cfg
@@ -696,6 +752,11 @@ class FHECircuitConfig:
             raise ValueError(f"ring_degree must be a positive power of 2, got {self.ring_degree}")
         if self.usable_levels_per_refresh <= 0:
             raise ValueError(f"usable_levels_per_refresh must be > 0, got {self.usable_levels_per_refresh}")
+        if self.plaintext_prefix_tokens < 0:
+            raise ValueError(f"plaintext_prefix_tokens must be >= 0, got {self.plaintext_prefix_tokens}")
+        unknown = set(self.exact_ops) - set(OP_FAMILIES)
+        if unknown:
+            raise ValueError(f"exact_ops {sorted(unknown)} are not op families; expected a subset of {OP_FAMILIES}")
         if not self.layers:
             raise ValueError("layers must be non-empty")
         for key, layer in self.layers.items():
@@ -738,9 +799,13 @@ def poly_ckks_depth(deg: int) -> int:
     return int(math.ceil(math.log2(deg)))
 
 
-def norm_ckks_levels(deg: int) -> int:
-    """CKKS levels for PolyRMSNorm (Section 3.4: deg 3 -> 3, deg 7 -> 4, deg 15 -> 5)."""
-    return poly_ckks_depth(deg) + 1
+def norm_ckks_levels(deg: int, newton_steps: int = 0) -> int:
+    """CKKS levels for PolyRMSNorm (Section 3.4: deg 3 -> 3, deg 7 -> 4, deg 15 -> 5), plus 3 per Newton step
+    (``y^2``, ``v y^2``, ``y (3 - v y^2)``). A degree-0 norm without Newton steps is a static plaintext scale, folded with
+    the norm weight into the next linear layer's plaintext matrix: no level."""
+    if deg == 0 and newton_steps == 0:
+        return 0
+    return poly_ckks_depth(deg) + 3 * newton_steps + 1
 
 
 def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
@@ -764,7 +829,7 @@ def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
             assert layer.gate_silu is not None
             assert layer.mamba_decay is not None
             assert layer.group_norm is not None
-            pre_norm_l = norm_ckks_levels(layer.norm.deg)
+            pre_norm_l = norm_ckks_levels(layer.norm.deg, layer.norm.newton_steps)
             in_proj_l = 1
             conv1d_l = 1
             conv_silu_l = poly_ckks_depth(layer.conv_silu.deg)
@@ -775,7 +840,7 @@ def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
                 decay_l = poly_ckks_depth(layer.mamba_decay.deg)
                 ssm_l = 3  # B*x, Q_h*(B*x) / P_h*h, state@C
             gate_mul_l = 1  # gate_silu runs in parallel with conv+SSM, then y * silu(z)
-            group_norm_l = norm_ckks_levels(layer.group_norm.deg)
+            group_norm_l = norm_ckks_levels(layer.group_norm.deg, layer.group_norm.newton_steps)
             out_proj_l = 1
             total_l = (
                 pre_norm_l
@@ -804,7 +869,7 @@ def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
             }
         elif bt == "mlp":
             assert layer.relu2 is not None
-            pre_norm_l = norm_ckks_levels(layer.norm.deg)
+            pre_norm_l = norm_ckks_levels(layer.norm.deg, layer.norm.newton_steps)
             up_proj_l = 1
             relu2_l = poly_ckks_depth(layer.relu2.deg)
             down_proj_l = 1
@@ -819,11 +884,12 @@ def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
             }
         elif bt == "attention":
             assert layer.attn is not None
-            pre_norm_l = norm_ckks_levels(layer.norm.deg)
+            pre_norm_l = norm_ckks_levels(layer.norm.deg, layer.norm.newton_steps)
             qkv_proj_l = 1
             qk_matmul_l = 1
             exp_l = poly_ckks_depth(layer.attn.exp_deg)
-            inv_l = poly_ckks_depth(layer.attn.inv_deg)
+            # A static_count row scale is one plaintext multiply.
+            inv_l = 1 if layer.attn.norm_mode == "static_count" else poly_ckks_depth(layer.attn.inv_deg)
             av_matmul_l = 1
             o_proj_l = 1
             total_l = pre_norm_l + qkv_proj_l + qk_matmul_l + exp_l + inv_l + av_matmul_l + o_proj_l
@@ -844,7 +910,7 @@ def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
         per_layer[key] = breakdown
         subtotal_by_type[bt] += total_l
 
-    final_norm_l = norm_ckks_levels(cfg.final_norm.deg)
+    final_norm_l = norm_ckks_levels(cfg.final_norm.deg, cfg.final_norm.newton_steps)
     lm_head_l = 1
     total_levels = sum(subtotal_by_type.values()) + final_norm_l + lm_head_l
     refreshes = int(math.ceil(total_levels / cfg.usable_levels_per_refresh))
@@ -947,6 +1013,9 @@ def fit_attention_exp_chebyshev(mode: str, logit_range_B: float, exp_deg: int) -
     if mode == "power_relu2":
         # Non-negative quadratic / ReLU^2 kernel over shifted logits u = s - m in [-B, 0].
         return fit_chebyshev_1d(lambda u: (np.maximum(0.0, u + b_val) / b_val) ** 2, -b_val, 0.0, exp_deg)
+    if mode == "pow_exp":
+        # A degree-n polynomial: its degree-n projection is exact.
+        return fit_chebyshev_1d(lambda u: (1.0 + u / exp_deg) ** exp_deg, -b_val, 0.0, exp_deg)
     raise ValueError(f"Unknown attention mode {mode!r}")
 
 

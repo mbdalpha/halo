@@ -121,6 +121,24 @@ def _repeat_kv(hidden_states: torch.Tensor, n_rep: int) -> torch.Tensor:
     return hidden_states.reshape(batch, num_kv_heads * n_rep, slen, head_dim)
 
 
+def _encrypted_mean(values: torch.Tensor, plain: torch.Tensor | None) -> torch.Tensor:
+    """Mean of ``values`` over the positions the circuit encrypts: every position unless ``plain`` (broadcastable to
+    ``values``) marks a plaintext prefix."""
+    if plain is None:
+        return values.mean()
+    keep = (~plain).expand_as(values).to(values.dtype)
+    return (values * keep).sum() / keep.sum().clamp_min(1.0)
+
+
+class PlaintextPrefix:
+    """The positions of the current forward that the circuit evaluates exactly: ``mask`` is ``[batch, seq]``, set by
+    the controller's hook on the student's backbone before each forward, ``None`` when no prefix applies."""
+
+    def __init__(self, length: int) -> None:
+        self.length = int(length)
+        self.mask: torch.Tensor | None = None
+
+
 # ---------------------------------------------------------------------------
 # Base class for all FHE polynomial modules
 # ---------------------------------------------------------------------------
@@ -136,9 +154,23 @@ class FHEPolyModule(nn.Module):
         self.alpha: float = float(alpha)
         self.collect_aux: bool = False
         self.train_safety_clamp: bool = bool(train_safety_clamp)
+        self.prefix: PlaintextPrefix | None = None
         self._aux_losses: dict[str, torch.Tensor] = {}
         self._telemetry: dict[str, float] = {}
         self._exact_fp32_buffers: dict[str, torch.Tensor] = {}
+
+    def _plain_rows(self, x: torch.Tensor) -> torch.Tensor | None:
+        """The plaintext-prefix mask over ``x``'s leading (batch, seq) dims, broadcastable to ``x``; ``None`` when no
+        prefix applies to this forward."""
+        mask = None if self.prefix is None else self.prefix.mask
+        if mask is None or x.ndim < 2 or tuple(x.shape[:2]) != tuple(mask.shape):
+            return None
+        return mask.view(*mask.shape, *(1,) * (x.ndim - 2))
+
+    def _mix(self, exact: torch.Tensor | None, poly: torch.Tensor, plain: torch.Tensor | None) -> torch.Tensor:
+        """The homotopy blend at ``self.alpha``, exact wherever ``plain`` is set."""
+        out = poly if self.alpha >= 1.0 else (1.0 - self.alpha) * exact + self.alpha * poly
+        return out if plain is None else torch.where(plain, exact, out)
 
     def _register_fp32_buffer(self, name: str, value: torch.Tensor | Sequence[Any] | float) -> None:
         tensor = torch.as_tensor(value, dtype=torch.float32).detach().clone()
@@ -265,11 +297,12 @@ class _PolyElementwiseAct(FHEPolyModule):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         orig_dtype = x.dtype
         x_f = x.to(torch.float32)
+        plain = self._plain_rows(x_f)
 
         if self.collect_aux:
             abs_x = x_f.abs()
-            range_loss = F.relu(abs_x - 0.95 * self.bound).square().mean()
-            oor = float((abs_x > self.bound).float().mean().item())
+            range_loss = _encrypted_mean(F.relu(abs_x / (0.95 * self.bound) - 1.0).square(), plain)
+            oor = float(_encrypted_mean((abs_x > self.bound).float(), plain).item())
             self._record_aux(
                 range_loss=range_loss,
                 telemetry={"out_of_range_frac": oor, "out_of_range_act_frac": oor},
@@ -283,13 +316,11 @@ class _PolyElementwiseAct(FHEPolyModule):
             if (self.training and self.train_safety_clamp)
             else x_f
         )
+        if plain is not None:  # exact there; keep the unselected polynomial finite (see PolyRMSNorm._inv_rms)
+            x_eval = torch.where(plain, torch.zeros_like(x_eval), x_eval)
         poly = eval_chebyshev_torch(x_eval, -self.bound, self.bound, self.cheb_coeffs, cast_back=False)
-        if self.alpha >= 1.0:
-            return poly.to(orig_dtype)
-
-        exact = self._torch_exact(x_f)
-        out = (1.0 - self.alpha) * exact + self.alpha * poly
-        return out.to(orig_dtype)
+        exact = self._torch_exact(x_f) if (self.alpha < 1.0 or plain is not None) else None
+        return self._mix(exact, poly, plain).to(orig_dtype)
 
 
 class PolyReLU2(_PolyElementwiseAct):
@@ -338,6 +369,7 @@ class PolyRMSNorm(FHEPolyModule):
         alpha: float = 1.0,
         gamma_span: float = 0.1,
         train_safety_clamp: bool = True,
+        newton_steps: int = 0,
     ) -> None:
         super().__init__(alpha=alpha, train_safety_clamp=train_safety_clamp)
         if not hasattr(orig_norm, "weight"):
@@ -348,6 +380,7 @@ class PolyRMSNorm(FHEPolyModule):
         self.variance_epsilon: float = float(getattr(orig_norm, "variance_epsilon", getattr(orig_norm, "eps", 1e-5)))
         self.eps: float = self.variance_epsilon
         self.deg: int = int(deg)
+        self.newton_steps: int = int(newton_steps)
         self.learnable: bool = bool(learnable)
         self.gamma_span: float = float(gamma_span)
 
@@ -419,8 +452,13 @@ class PolyRMSNorm(FHEPolyModule):
         mid = 0.5 * (v_lo + v_hi)
         lo_target = torch.minimum(1.05 * v_lo, mid)
         hi_target = torch.maximum(0.95 * v_hi, mid)
+        # A calibration may set a tighter training target than the domain (seq_calibrate: the variance it observed).
+        if "var_hi_buf" in self._buffers:
+            hi_target = self.var_hi_buf.to(device=v.device, dtype=torch.float32)
 
-        hinge = F.relu(v - hi_target).square().mean() + F.relu(lo_target - v).square().mean()
+        # Relative to the domain: block variances span 1e-4 to 1e3 across layers, so an absolute hinge would vanish on
+        # the first layers and swamp the loss on the last.
+        hinge = F.relu(v / hi_target - 1.0).square().mean() + F.relu(1.0 - v / lo_target).square().mean()
         log_v = torch.log(v.clamp_min(1e-12))
         if self.group_size is not None:
             flat_g = log_v.reshape(-1, self.n_groups)
@@ -438,6 +476,39 @@ class PolyRMSNorm(FHEPolyModule):
         oor = float(((v > v_hi) | (v < v_lo)).float().mean().item())
         return var_loss, oor, var_ratio
 
+    def _poly_inv_rms(self, v: torch.Tensor) -> torch.Tensor:
+        """The circuit's ``v^-1/2``: the Chebyshev series, then the Newton steps."""
+        y = eval_chebyshev_torch(v, self.v_min_buf, self.v_max_buf, self.cheb_coeffs, cast_back=False)
+        for _ in range(self.newton_steps):
+            y = 0.5 * y * (3.0 - v * y.square())
+        return y
+
+    def _inv_rms(self, v: torch.Tensor) -> torch.Tensor:
+        """``v^-1/2`` for variances ``v`` (``[..., 1]`` or ``[..., n_groups]``), recording ``L_var`` and telemetry over
+        the encrypted positions."""
+        plain = self._plain_rows(v)
+        v_enc = v if plain is None else v[~plain[..., 0].expand(v.shape[:-1])]
+        if self.collect_aux and v_enc.numel() > 0:
+            var_loss, oor, var_ratio = self._compute_var_loss(v_enc.squeeze(-1) if self.group_size is None else v_enc)
+            self._record_aux(
+                var_loss=var_loss,
+                telemetry={"out_of_range_frac": oor, "out_of_range_norm_frac": oor, "var_ratio": var_ratio},
+            )
+        guard = self.training and self.train_safety_clamp
+        exact = torch.rsqrt(v) if (self.alpha < 1.0 or plain is not None or guard) else None
+        if self.alpha <= 0.0:
+            return exact
+        # Plaintext-prefix positions take the exact value; evaluating the polynomial on their (often massive) variances
+        # would overflow and send 0 * inf = NaN back through the unselected branch.
+        v_poly = v if plain is None else torch.where(plain, 0.5 * (self.v_min_buf + self.v_max_buf), v)
+        poly_inv = self._poly_inv_rms(v_poly)
+        if guard:
+            # Training only: a variance outside the domain takes the exact rsqrt, as a clamped polynomial would stop
+            # normalizing and let activations compound across layers; L_var pulls it back in. Eval never does this.
+            outside = (v < self.v_min_buf) | (v > self.v_max_buf)
+            poly_inv = torch.where(outside, exact, poly_inv)
+        return self._mix(exact, poly_inv, plain)
+
     def forward(self, hidden_states: torch.Tensor, gate: torch.Tensor | None = None) -> torch.Tensor:
         input_dtype = hidden_states.dtype
         x = hidden_states.to(torch.float32)
@@ -449,61 +520,11 @@ class PolyRMSNorm(FHEPolyModule):
             orig_shape = x.shape
             x_g = x.reshape(*orig_shape[:-1], self.n_groups, self.group_size)
             v = x_g.square().mean(dim=-1) + self.variance_epsilon  # [..., n_groups]
-            if self.collect_aux:
-                var_loss, oor, var_ratio = self._compute_var_loss(v)
-                self._record_aux(
-                    var_loss=var_loss,
-                    telemetry={
-                        "out_of_range_frac": oor,
-                        "out_of_range_norm_frac": oor,
-                        "var_ratio": var_ratio,
-                    },
-                )
-            if self.alpha <= 0.0:
-                inv_rms = torch.rsqrt(v)
-            else:
-                v_eval = (
-                    _ste_cheb_domain_clamp(v, self.v_min_buf, self.v_max_buf, self.deg, positive_only=True)
-                    if (self.training and self.train_safety_clamp)
-                    else v
-                )
-                poly_inv = eval_chebyshev_torch(
-                    v_eval, self.v_min_buf, self.v_max_buf, self.cheb_coeffs, cast_back=False
-                )
-                if self.alpha >= 1.0:
-                    inv_rms = poly_inv
-                else:
-                    inv_rms = (1.0 - self.alpha) * torch.rsqrt(v) + self.alpha * poly_inv
+            inv_rms = self._inv_rms(v)
             out = (x_g * inv_rms.unsqueeze(-1)).reshape(orig_shape)
         else:
             v = x.square().mean(dim=-1, keepdim=True) + self.variance_epsilon  # [..., 1]
-            v_scalar = v.squeeze(-1)
-            if self.collect_aux:
-                var_loss, oor, var_ratio = self._compute_var_loss(v_scalar)
-                self._record_aux(
-                    var_loss=var_loss,
-                    telemetry={
-                        "out_of_range_frac": oor,
-                        "out_of_range_norm_frac": oor,
-                        "var_ratio": var_ratio,
-                    },
-                )
-            if self.alpha <= 0.0:
-                inv_rms = torch.rsqrt(v)
-            else:
-                v_eval = (
-                    _ste_cheb_domain_clamp(v, self.v_min_buf, self.v_max_buf, self.deg, positive_only=True)
-                    if (self.training and self.train_safety_clamp)
-                    else v
-                )
-                poly_inv = eval_chebyshev_torch(
-                    v_eval, self.v_min_buf, self.v_max_buf, self.cheb_coeffs, cast_back=False
-                )
-                if self.alpha >= 1.0:
-                    inv_rms = poly_inv
-                else:
-                    inv_rms = (1.0 - self.alpha) * torch.rsqrt(v) + self.alpha * poly_inv
-            out = x * inv_rms
+            out = x * self._inv_rms(v)
 
         out = out * self.weight.to(torch.float32)
 
@@ -530,6 +551,7 @@ class GroupPolyRMSNorm(PolyRMSNorm):
         alpha: float = 1.0,
         gamma_span: float = 0.1,
         train_safety_clamp: bool = True,
+        newton_steps: int = 0,
     ) -> None:
         resolved_gs = group_size if group_size is not None else getattr(orig_norm, "group_size", None)
         if resolved_gs is None:
@@ -546,6 +568,7 @@ class GroupPolyRMSNorm(PolyRMSNorm):
             alpha=alpha,
             gamma_span=gamma_span,
             train_safety_clamp=train_safety_clamp,
+            newton_steps=newton_steps,
         )
 
 
@@ -619,7 +642,8 @@ class PolyMamba2Decay(FHEPolyModule):
         dt_bias: torch.Tensor,
         A_log: torch.Tensor,
         time_step_limit: tuple[float, float],
-    ) -> tuple[torch.Tensor, torch.Tensor]:
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+        """``(dt, dA, log_dA)``; ``log_dA`` is exact for static decay and ``None`` for the polynomial."""
         if self.mode == "poly_selective":
             u_lo = self.u_min.to(device=u.device, dtype=torch.float32)
             u_hi = self.u_max.to(device=u.device, dtype=torch.float32)
@@ -627,21 +651,24 @@ class PolyMamba2Decay(FHEPolyModule):
                 u_eval = _ste_cheb_domain_clamp(u, u_lo, u_hi, self.deg)
             else:
                 u_eval = u
+            plain = self._plain_rows(u)
+            if plain is not None:  # exact there; keep the unselected polynomial finite (see PolyRMSNorm._inv_rms)
+                u_eval = torch.where(plain, 0.5 * (u_lo + u_hi), u_eval)
             dt_poly = eval_chebyshev_torch(u_eval, u_lo, u_hi, self.dt_cheb_coeffs, cast_back=False)
             dA_poly = eval_chebyshev_torch(u_eval, u_lo, u_hi, self.dA_cheb_coeffs, cast_back=False)
-            return dt_poly, dA_poly
+            return dt_poly, dA_poly, None
 
-        # mode == "static"
+        # mode == "static": per-head plaintext constants, so the scan's log takes no clamp.
+        a_val = -torch.exp(A_log.to(device=u.device, dtype=torch.float32))
         if self._has_static_buffers and not self.training:
             dt_s = self.static_dt.to(device=u.device, dtype=torch.float32)
             dA_s = self.static_dA.to(device=u.device, dtype=torch.float32)
         else:
             dt_s = _torch_dt(dt_bias.to(torch.float32), time_step_limit)
-            a_val = -torch.exp(A_log.to(torch.float32))
             dA_s = torch.exp(a_val * dt_s)
         # Broadcast per-head constants to u.shape (..., H)
         view_shape = (1,) * (u.ndim - 1) + (self.num_heads,)
-        return dt_s.view(view_shape).expand_as(u), dA_s.view(view_shape).expand_as(u)
+        return tuple(c.view(view_shape).expand_as(u) for c in (dt_s, dA_s, a_val * dt_s))
 
     def forward(
         self,
@@ -658,26 +685,37 @@ class PolyMamba2Decay(FHEPolyModule):
         executes strictly zero ``log``, ``exp``, or ``softplus`` operations!
         """
         u = dt_raw.to(torch.float32) + dt_bias.to(torch.float32)
+        plain = self._plain_rows(u)
 
         if self.alpha <= 0.0:
             dt_exact, dA_exact, log_dA_exact = self._compute_exact(u, A_log, time_step_limit)
             if self.collect_aux:
-                self._record_decay_aux(u, dt_exact, dA_exact, A_log, time_step_limit)
+                self._record_decay_aux(u, dt_exact, dA_exact, A_log, time_step_limit, plain)
             return dt_exact, dA_exact, (log_dA_exact if need_log_dA else None)
 
-        dt_poly, dA_poly = self._compute_poly(u, dt_bias, A_log, time_step_limit)
+        dt_poly, dA_poly, log_dA_poly = self._compute_poly(u, dt_bias, A_log, time_step_limit)
 
         if self.collect_aux:
-            self._record_decay_aux(u, dt_poly, dA_poly, A_log, time_step_limit)
+            self._record_decay_aux(u, dt_poly, dA_poly, A_log, time_step_limit, plain)
 
-        if self.alpha >= 1.0:
-            log_dA_eff = torch.log(torch.clamp(dA_poly, min=1e-4, max=0.99999)) if need_log_dA else None
-            return dt_poly, dA_poly, log_dA_eff
+        if self.alpha >= 1.0 and plain is None:
+            if need_log_dA and log_dA_poly is None:
+                log_dA_poly = torch.log(torch.clamp(dA_poly, min=1e-4, max=0.99999))
+            return dt_poly, dA_poly, (log_dA_poly if need_log_dA else None)
 
-        dt_exact, dA_exact, _ = self._compute_exact(u, A_log, time_step_limit)
-        dt_eff = (1.0 - self.alpha) * dt_exact + self.alpha * dt_poly
-        dA_eff = (1.0 - self.alpha) * dA_exact + self.alpha * dA_poly
-        log_dA_eff = torch.log(torch.clamp(dA_eff, min=1e-4, max=0.99999)) if need_log_dA else None
+        dt_exact, dA_exact, log_dA_exact = self._compute_exact(u, A_log, time_step_limit)
+        dt_eff = self._mix(dt_exact, dt_poly, plain)
+        dA_eff = self._mix(dA_exact, dA_poly, plain)
+        log_dA_eff = None
+        if need_log_dA and self.alpha >= 1.0 and log_dA_poly is not None:
+            log_dA_eff = torch.where(plain, log_dA_exact, log_dA_poly)
+        elif need_log_dA:
+            # A blended (homotopy, training only) or poly_selective dA can leave (0, 1), outside the scan's log: clamped
+            # here, so a poly_selective circuit's parallel path is not its CKKS recurrence. Judged static decay
+            # (alpha=1) takes the exact branch above.
+            log_dA_eff = torch.log(torch.clamp(dA_eff, min=1e-4, max=0.99999))
+            if plain is not None:
+                log_dA_eff = torch.where(plain, log_dA_exact, log_dA_eff)
         return dt_eff, dA_eff, log_dA_eff
 
     def _record_decay_aux(
@@ -687,6 +725,7 @@ class PolyMamba2Decay(FHEPolyModule):
         dA_val: torch.Tensor,
         A_log: torch.Tensor,
         time_step_limit: tuple[float, float],
+        plain: torch.Tensor | None,
     ) -> None:
         if self.mode == "poly_selective":
             u_lo = self.u_min.to(device=u.device, dtype=torch.float32)
@@ -696,14 +735,15 @@ class PolyMamba2Decay(FHEPolyModule):
             dt_lo, dt_hi = _torch_dt(u_lo, time_step_limit), _torch_dt(u_hi, time_step_limit)
             a_val = -torch.exp(A_log.detach().to(device=u.device, dtype=torch.float32))
             dA_lo, dA_hi = torch.exp(a_val * dt_hi), torch.exp(a_val * dt_lo)
-            stab_loss = (
-                F.relu(dA_val - dA_hi).square().mean()
-                + F.relu(dA_lo - dA_val).square().mean()
-                + F.relu(dt_lo - dt_val).square().mean()
-                + F.relu(dt_val - dt_hi).square().mean()
+            stab = (
+                F.relu(dA_val - dA_hi).square()
+                + F.relu(dA_lo - dA_val).square()
+                + F.relu(dt_lo - dt_val).square()
+                + F.relu(dt_val - dt_hi).square()
             )
-            range_loss = F.relu(u - u_hi).square().mean() + F.relu(u_lo - u).square().mean()
-            oor = float(((u > u_hi) | (u < u_lo)).float().mean().item())
+            stab_loss = _encrypted_mean(stab, plain)
+            range_loss = _encrypted_mean(F.relu(u - u_hi).square() + F.relu(u_lo - u).square(), plain)
+            oor = float(_encrypted_mean(((u > u_hi) | (u < u_lo)).float(), plain).item())
         else:
             # Static decay is softplus/exp of plaintext per-head constants: always inside (0, 1).
             stab_loss = dt_val.new_zeros(())
@@ -1139,6 +1179,7 @@ class FHEMamba2Mixer(FHEPolyModule):
             alpha=alpha,
             gamma_span=gamma_span,
             train_safety_clamp=train_safety_clamp,
+            newton_steps=layer_cfg.group_norm.newton_steps,
         )
         self.decay = PolyMamba2Decay(
             layer_cfg.mamba_decay,
@@ -1473,11 +1514,14 @@ class FHEAttention(FHEPolyModule):
         self.logit_range_B: float = float(attn_cfg.logit_range_B)
         self.exp_deg: int = int(attn_cfg.exp_deg)
         self.inv_deg: int = int(attn_cfg.inv_deg)
+        self.norm_mode: str = str(attn_cfg.norm_mode)
         self.learnable: bool = bool(learnable)
 
         if len(attn_cfg.shift_m) != self.num_heads:
             raise ValueError(f"Expected {self.num_heads} shift_m entries, got {len(attn_cfg.shift_m)}")
         self._register_fp32_buffer("shift_m", attn_cfg.shift_m)
+        self._register_fp32_buffer("z_intercept", attn_cfg.z_intercept)
+        self._register_fp32_buffer("z_slope", attn_cfg.z_slope)
         self._register_fp32_buffer("inv_sum_min", attn_cfg.inv_sum_min)
         self._register_fp32_buffer("inv_sum_max", attn_cfg.inv_sum_max)
 
@@ -1607,8 +1651,15 @@ class FHEAttention(FHEPolyModule):
         v_f = value_states.to(torch.float32)
         scores = torch.matmul(q_f, k_f.transpose(-2, -1)) * self.scaling  # [B, H, q_len, k_len]
 
+        # Query rows of the plaintext prefix take the exact softmax: [B, 1, q_len, 1].
+        prefix_mask = None if self.prefix is None else self.prefix.mask
+        plain_q = (
+            prefix_mask[:, None, :, None]
+            if prefix_mask is not None and tuple(prefix_mask.shape) == (bsz, q_len)
+            else None
+        )
         attn_exact: torch.Tensor | None = None
-        if self.alpha < 1.0:
+        if self.alpha < 1.0 or plain_q is not None:
             masked_scores = scores.masked_fill(~allowed_mask, float("-inf"))
             safe_scores = torch.where(has_any, masked_scores, torch.zeros_like(masked_scores))
             attn_exact = torch.softmax(safe_scores, dim=-1) * mask_f
@@ -1624,40 +1675,52 @@ class FHEAttention(FHEPolyModule):
                 if (self.training and self.train_safety_clamp)
                 else s_shifted
             )
-            w_unmasked = eval_chebyshev_torch(s_eval, -b_val, 0.0, self.exp_cheb_coeffs, cast_back=False)
+            if plain_q is not None:  # exact rows; keep the unselected polynomial finite (see PolyRMSNorm._inv_rms)
+                s_eval = torch.where(plain_q, torch.full_like(s_eval, -0.5 * b_val), s_eval)
+            if self.mode == "pow_exp":
+                w_unmasked = 1.0 + s_eval / self.exp_deg
+                for _ in range(self.exp_deg.bit_length() - 1):
+                    w_unmasked = w_unmasked.square()
+            else:
+                w_unmasked = eval_chebyshev_torch(s_eval, -b_val, 0.0, self.exp_cheb_coeffs, cast_back=False)
             w = w_unmasked * mask_f  # Plaintext binary causal mask in CKKS
             z_sum = w.sum(dim=-1, keepdim=True)  # [B, H, q_len, 1]
 
-            z_lo = self.inv_sum_min.view(1, self.num_heads, 1, 1)
-            z_hi = self.inv_sum_max.view(1, self.num_heads, 1, 1)
-            inv_coeffs = self.inv_cheb_coeffs.view(1, self.num_heads, 1, 1, -1)
-
-            z_eval = (
-                _ste_cheb_domain_clamp(z_sum, z_lo, z_hi, self.inv_deg, positive_only=True)
-                if (self.training and self.train_safety_clamp)
-                else z_sum
-            )
-            inv_z = eval_chebyshev_torch(z_eval, z_lo, z_hi, inv_coeffs, cast_back=False)
+            if self.norm_mode == "static_count":
+                # 1 / E[Z | n]: a plaintext scale per head and row from the public count n of the row's keys.
+                n_keys = mask_f.sum(dim=-1, keepdim=True)
+                inv_z = 1.0 / (self.z_intercept.view(1, -1, 1, 1) + self.z_slope.view(1, -1, 1, 1) * n_keys)
+                z_lo, z_hi = 0.5 / inv_z, 2.0 / inv_z
+            else:
+                z_lo = self.inv_sum_min.view(1, self.num_heads, 1, 1)
+                z_hi = self.inv_sum_max.view(1, self.num_heads, 1, 1)
+                inv_coeffs = self.inv_cheb_coeffs.view(1, self.num_heads, 1, 1, -1)
+                z_eval = (
+                    _ste_cheb_domain_clamp(z_sum, z_lo, z_hi, self.inv_deg, positive_only=True)
+                    if (self.training and self.train_safety_clamp)
+                    else z_sum
+                )
+                inv_z = eval_chebyshev_torch(z_eval, z_lo, z_hi, inv_coeffs, cast_back=False)
             attn_poly = w * inv_z * has_any_f
 
             if self.collect_aux:
-                denom_mask = (mask_f.sum() * self.num_heads).clamp_min(1.0) if mask_f.shape[1] == 1 else mask_f.sum().clamp_min(1.0)
-                denom_q = (has_any_f.sum() * self.num_heads).clamp_min(1.0) if has_any_f.shape[1] == 1 else has_any_f.sum().clamp_min(1.0)
+                # Weights over the encrypted query rows: allowed keys for the logits, rows with any key for Z.
+                enc_q = 1.0 if plain_q is None else (~plain_q).to(torch.float32)
+                logit_w = (mask_f * enc_q).expand_as(s_shifted)
+                z_w = (has_any_f * enc_q).expand_as(z_sum)
                 logit_hinge = (
-                    (F.relu(s_shifted).square() + F.relu(-b_val - s_shifted).square()) * mask_f
-                ).sum() / denom_mask
+                    (F.relu(s_shifted).square() + F.relu(-b_val - s_shifted).square()) / b_val**2 * logit_w
+                ).sum() / logit_w.sum().clamp_min(1.0)
                 mid_z = 0.5 * (z_lo + z_hi)
                 z_lo_target = torch.minimum(1.05 * z_lo, mid_z)
                 z_hi_target = torch.maximum(0.95 * z_hi, mid_z)
                 z_hinge = (
-                    (F.relu(z_sum - z_hi_target).square() + F.relu(z_lo_target - z_sum).square()) * has_any_f
-                ).sum() / denom_q
+                    (F.relu(z_sum / z_hi_target - 1.0).square() + F.relu(1.0 - z_sum / z_lo_target).square()) * z_w
+                ).sum() / z_w.sum().clamp_min(1.0)
                 oor_logit = float(
-                    ((((s_shifted > 0.0) | (s_shifted < -b_val)) & allowed_mask).float().sum() / denom_mask).item()
+                    ((((s_shifted > 0.0) | (s_shifted < -b_val)).float() * logit_w).sum() / logit_w.sum().clamp_min(1.0))
                 )
-                oor_z = float(
-                    ((((z_sum > z_hi) | (z_sum < z_lo)) & has_any).float().sum() / denom_q).item()
-                )
+                oor_z = float((((z_sum > z_hi) | (z_sum < z_lo)).float() * z_w).sum() / z_w.sum().clamp_min(1.0))
                 self._record_aux(
                     range_loss=logit_hinge + z_hinge,
                     telemetry={
@@ -1671,12 +1734,9 @@ class FHEAttention(FHEPolyModule):
         if self.alpha <= 0.0:
             assert attn_exact is not None
             attn_weights = attn_exact
-        elif self.alpha >= 1.0:
-            assert attn_poly is not None
-            attn_weights = attn_poly
         else:
-            assert attn_exact is not None and attn_poly is not None
-            attn_weights = (1.0 - self.alpha) * attn_exact + self.alpha * attn_poly
+            assert attn_poly is not None
+            attn_weights = self._mix(attn_exact, attn_poly, plain_q)
 
         if self.training and self.attention_dropout > 0.0:
             attn_weights = F.dropout(attn_weights, p=self.attention_dropout, training=True)

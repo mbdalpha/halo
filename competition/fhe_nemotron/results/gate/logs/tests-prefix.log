@@ -1,0 +1,5 @@
+$ python -m pytest -q competition/fhe_nemotron/tests -p no:cacheprovider -q -W ignore::DeprecationWarning
+# gpu: cpu
+Running 13 items in this shard
+.............                                                            [100%]
+# rc=0 wall_s=30.2

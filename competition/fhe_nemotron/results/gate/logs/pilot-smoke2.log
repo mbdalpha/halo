@@ -1,0 +1,436 @@
+$ bash -c 'set -e; python competition/fhe_nemotron/calibrate_ckks.py /mnt/fhe/runs/diag-v2-prefix5/activation_telemetry.json --out-dir $FHE_RUN_DIR --presets medium --coverage 0.01 --norm-coverage 0 --suffix _init; python competition/fhe_nemotron/train_fhe_distill.py pilot --fhe-config $FHE_RUN_DIR/fhe_circuit_config_medium_init.json --out $FHE_RUN_DIR --steps 8 --grad-accum 2 --minutes 6 --log-every 1'
+# gpu: NVIDIA H200
+{"preset": "medium", "path": "/mnt/fhe/runs/pilot-smoke2/fhe_circuit_config_medium_init.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 52.29191617761797, "p99_norm_var_ratio": 26687.778290546154}
+[INFO|configuration_utils.py:1043] 2026-12-09 17:34:59,405 >> loading configuration file config.json from cache at /mnt/fhe/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-09 17:34:59,415 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|configuration_utils.py:1043] 2026-12-09 17:35:00,682 >> loading configuration file config.json from cache at /mnt/fhe/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-09 17:35:00,684 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|modeling_utils.py:765] 2026-12-09 17:35:03,476 >> loading weights file model.safetensors from cache at /mnt/fhe/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/model.safetensors
+[INFO|configuration_utils.py:1159] 2026-12-09 17:35:03,479 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 0,
+  "use_cache": true
+}
+
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights:   9%|▊         | 23/263 [00:00<00:01, 211.26it/s]
+Loading weights:  17%|█▋        | 45/263 [00:00<00:01, 160.28it/s]
+Loading weights:  33%|███▎      | 86/263 [00:00<00:00, 247.39it/s]
+Loading weights:  43%|████▎     | 113/263 [00:00<00:00, 178.01it/s]
+Loading weights:  60%|██████    | 159/263 [00:00<00:00, 248.11it/s]
+Loading weights:  75%|███████▍  | 197/263 [00:00<00:00, 283.02it/s]
+Loading weights:  88%|████████▊ | 231/263 [00:00<00:00, 298.57it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 267.35it/s]
+[INFO|configuration_utils.py:1115] 2026-12-09 17:35:04,764 >> loading configuration file generation_config.json from cache at /mnt/fhe/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/generation_config.json
+[WARNING|logging.py:340] 2026-12-09 17:35:04,764 >> The following generation flags are not valid and may be ignored: ['top_p'].
+[INFO|logging.py:355] 2026-12-09 17:35:04,765 >> - `top_p`: `do_sample` is not set to `True`. However, `top_p` is set to `0.95` -- this flag is only used in sample-based generation modes. You should set `do_sample=True` or unset `top_p`.
+If you're using a pretrained model, note that some of these attributes may be set through the model's `generation_config.json` file.
+[INFO|configuration_utils.py:1159] 2026-12-09 17:35:04,765 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "pad_token_id": 0,
+  "temperature": 1.0,
+  "top_p": 0.95
+}
+
+[INFO|configuration_utils.py:1043] 2026-12-09 17:35:08,361 >> loading configuration file config.json from cache at /mnt/fhe/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-09 17:35:08,362 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|modeling_utils.py:765] 2026-12-09 17:35:08,363 >> loading weights file model.safetensors from cache at /mnt/fhe/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/model.safetensors
+[INFO|configuration_utils.py:1159] 2026-12-09 17:35:08,364 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 0,
+  "use_cache": true
+}
+
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 10671.70it/s]
+[INFO|configuration_utils.py:1115] 2026-12-09 17:35:08,434 >> loading configuration file generation_config.json from cache at /mnt/fhe/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/generation_config.json
+[INFO|configuration_utils.py:1159] 2026-12-09 17:35:08,435 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "pad_token_id": 0,
+  "temperature": 1.0,
+  "top_p": 0.95
+}
+
+{"args": {"mode": "pilot", "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16", "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f", "fhe_config": "/mnt/fhe/runs/pilot-smoke2/fhe_circuit_config_medium_init.json", "out": "/mnt/fhe/runs/pilot-smoke2", "exact_ops": [], "steps": 8, "minutes": 6.0, "grad_accum": 2, "max_length": 1024, "lr": 3e-05, "warmup_frac": 0.05, "homotopy_frac": 0.25, "max_grad_norm": 1.0, "var_weight": 0.05, "range_weight": 0.02, "stab_weight": 0.1, "gradient_checkpointing": false, "log_every": 1, "seed": 0}, "steps_planned": 8, "rows": 48, "tokens_per_step": 2048}
+[WARNING|logging.py:340] 2026-12-09 17:35:16,459 >> `mamba_chunk_scan_combined` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+{"step": 0, "alpha": 0.0, "lr": 3e-05, "grad_norm": 4.683743612465316e+18, "elapsed_s": 5.7, "kl": 0.000479, "var_loss": 0.013413, "range_loss": 9.329337049074893e+16, "stab_loss": 0.0, "out_of_range_norm_frac": 1e-06, "out_of_range_act_frac": 0.045329, "median_var_ratio": 3.653457, "p99_var_ratio": 55.006423, "oor_norm": 0.0, "oor_mamba_silu": 2.7e-05, "oor_mamba_norm": 3e-06, "oor_mamba_decay": 1e-05, "oor_mlp": 5.1e-05, "oor_attn": 0.951341}
+{"step": 1, "alpha": 0.5, "lr": 3e-05, "grad_norm": NaN, "elapsed_s": 7.3, "kl": NaN, "var_loss": NaN, "range_loss": NaN, "stab_loss": NaN, "out_of_range_norm_frac": 0.079447, "out_of_range_act_frac": 0.044161, "median_var_ratio": 1.0, "p99_var_ratio": 1.2204102634972285e+29, "oor_norm": 0.072038, "oor_mamba_silu": 0.033465, "oor_mamba_norm": 0.094616, "oor_mamba_decay": 0.046045, "oor_mlp": 0.07865, "oor_attn": 0.0}
+Traceback (most recent call last):
+  File "/workspace/competition/fhe_nemotron/train_fhe_distill.py", line 234, in <module>
+    main()
+  File "/workspace/competition/fhe_nemotron/train_fhe_distill.py", line 230, in main
+    pilot(args)
+  File "/workspace/competition/fhe_nemotron/train_fhe_distill.py", line 191, in pilot
+    raise RuntimeError(f"non-finite KL at step {step}: {record}")
+RuntimeError: non-finite KL at step 1: {'step': 1, 'alpha': 0.5, 'lr': 3e-05, 'grad_norm': nan, 'elapsed_s': 7.3, 'kl': nan, 'var_loss': nan, 'range_loss': nan, 'stab_loss': nan, 'out_of_range_norm_frac': 0.079447, 'out_of_range_act_frac': 0.044161, 'median_var_ratio': 1.0, 'p99_var_ratio': 1.2204102634972285e+29, 'oor_norm': 0.072038, 'oor_mamba_silu': 0.033465, 'oor_mamba_norm': 0.094616, 'oor_mamba_decay': 0.046045, 'oor_mlp': 0.07865, 'oor_attn': 0.0}
+# rc=1 wall_s=38.5

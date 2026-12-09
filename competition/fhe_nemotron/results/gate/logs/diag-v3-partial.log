@@ -1,0 +1,46 @@
+$ bash competition/fhe_nemotron/results/gate/scratch/diag3.sh
+# gpu: NVIDIA H100 80GB HBM3
+{"preset": "medium", "path": "/mnt/fhe/runs/diag-v3-partial/fhe_circuit_config_medium_p5.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 52.29191617761797, "p99_norm_var_ratio": 26687.778290546154}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/diag-v3-partial/fhe_circuit_config_relaxed_p5.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 52.29191617761797, "p99_norm_var_ratio": 26687.778290546154}
+{"preset": "medium", "path": "/mnt/fhe/runs/diag-v3-partial/fhe_circuit_config_medium_p5_static.json", "total_ckks_levels": 533, "estimated_refreshes_per_token": 49, "median_norm_var_ratio": 52.29191617761797, "p99_norm_var_ratio": 26687.778290546154}
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights:  14%|█▍        | 38/263 [00:00<00:00, 379.94it/s]
+Loading weights:  29%|██▉       | 76/263 [00:00<00:00, 311.62it/s]
+Loading weights:  41%|████      | 108/263 [00:00<00:00, 313.10it/s]
+Loading weights:  60%|█████▉    | 157/263 [00:00<00:00, 350.80it/s]
+Loading weights:  73%|███████▎  | 193/263 [00:00<00:00, 332.77it/s]
+Loading weights:  87%|████████▋ | 229/263 [00:00<00:00, 339.15it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 384.88it/s]
+[transformers] The following generation flags are not valid and may be ignored: ['top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+{"wikitext_ppl": 131072.00810807917}
+{"ablation": "med:norm", "ppl": 27.2718396485305}
+{"ablation": "med:mamba_norm", "ppl": 13.183205035992007}
+{"ablation": "med:mamba_decay", "ppl": 12.088970619738374}
+{"ablation": "med:mlp", "ppl": 6148252.960060912}
+{"ablation": "med:mamba_silu", "ppl": 4326986.81071123}
+{"ablation": "med:norms+decay", "ppl": 131072.00810807917}
+{"ablation": "med:norms+decay+mlp", "ppl": 131072.00810807917}
+{"ablation": "med:norms+decay+silu", "ppl": 131072.00810807917}
+{"ablation": "med:all_but_attn", "ppl": 131072.00810807917}
+{"wikitext_ppl": 131072.00810807917}
+{"ablation": "rel:norm", "ppl": 12.899726552034586}
+{"ablation": "rel:mamba_norm", "ppl": 12.620335062925342}
+{"ablation": "rel:mamba_decay", "ppl": 12.088970619738374}
+{"ablation": "rel:mlp", "ppl": 32451471.29539812}
+{"ablation": "rel:mamba_silu", "ppl": 25327713.80294993}
+{"ablation": "rel:norms+decay", "ppl": 131072.00810807917}
+{"ablation": "rel:norms+decay+mlp", "ppl": 131072.00810807917}
+{"ablation": "rel:norms+decay+silu", "ppl": 131072.00810807917}
+{"ablation": "rel:all_but_attn", "ppl": 131072.00810807917}
+{"wikitext_ppl": 131072.00810807917}
+{"ablation": "medstatic:norm", "ppl": 27.2718396485305}
+{"ablation": "medstatic:mamba_norm", "ppl": 13.183205035992007}
+{"ablation": "medstatic:mamba_decay", "ppl": 15.31896580017549}
+{"ablation": "medstatic:mlp", "ppl": 6148252.960060912}
+{"ablation": "medstatic:mamba_silu", "ppl": 4326986.81071123}
+{"ablation": "medstatic:norms+decay", "ppl": 131072.00810807917}
+{"ablation": "medstatic:norms+decay+mlp", "ppl": 131072.00810807917}
+{"ablation": "medstatic:norms+decay+silu", "ppl": 131072.00810807917}
+{"ablation": "medstatic:all_but_attn", "ppl": 131072.00810807917}
+# rc=0 wall_s=99.0

@@ -1,0 +1,32 @@
+{"window": 0, "finite": true, "excursions": []}
+{"window": 1, "finite": true, "excursions": []}
+{"window": 2, "finite": true, "excursions": []}
+{"window": 3, "finite": true, "excursions": []}
+{"window": 4, "finite": true, "excursions": []}
+{"window": 5, "finite": false, "excursions": [{"site": "model.layers.36.norm", "v_over_domain_top": Infinity, "pos": 900}, {"site": "model.layers.35.mixer.norm", "v_over_domain_top": 1.407, "pos": 900}], "first_nonfinite": {"site": "model.layers.36.norm", "family": "norm", "pos": 731, "token": "ise", "context": " Poetry ( \u8a69\u8056 , shise"}}
+{"window": 6, "finite": false, "excursions": [{"site": "model.layers.36.norm", "v_over_domain_top": 715278843904.0, "pos": 150}, {"site": "model.layers.35.mixer.norm", "v_over_domain_top": 1.096, "pos": 150}], "first_nonfinite": {"site": "model.layers.36.norm", "family": "norm", "pos": 150, "token": " Sh", "context": " \u675c\u5f8b\u96c6\u89e3 , Toritsu Sh"}}
+{"window": 7, "finite": true, "excursions": []}
+{"window": 8, "finite": true, "excursions": []}
+{"window": 9, "finite": false, "excursions": [{"site": "model.layers.36.norm", "v_over_domain_top": 1.914, "pos": 812}, {"site": "model.layers.35.mixer.norm", "v_over_domain_top": 1.027, "pos": 812}], "first_nonfinite": {"site": "model.layers.36.mixer.norm", "family": "mamba_norm", "pos": 0, "token": "<s>", "context": "<s>"}}
+{"window": 10, "finite": true, "excursions": []}
+{"window": 11, "finite": true, "excursions": []}
+{"window": 12, "finite": true, "excursions": []}
+{"window": 13, "finite": true, "excursions": []}
+{"window": 14, "finite": true, "excursions": []}
+{"window": 15, "finite": true, "excursions": []}
+{"window": 16, "finite": true, "excursions": []}
+{"window": 17, "finite": false, "excursions": [{"site": "model.layers.36.norm", "v_over_domain_top": 179278343831552.0, "pos": 605}, {"site": "model.layers.35.mixer.norm", "v_over_domain_top": 1.117, "pos": 605}], "first_nonfinite": {"site": "model.layers.36.norm", "family": "norm", "pos": 605, "token": " Ch", "context": " sisters were transferred to Rear Admiral Matsuda Ch"}}
+{"window": 18, "finite": false, "excursions": [{"site": "model.layers.36.norm", "v_over_domain_top": 2965477080956928.0, "pos": 593}, {"site": "model.layers.35.mixer.norm", "v_over_domain_top": 1.128, "pos": 593}], "first_nonfinite": {"site": "model.layers.36.norm", "family": "norm", "pos": 593, "token": "oh", "context": "30 December and Vice Admiral Kiyoh"}}
+{"window": 19, "finite": true, "excursions": []}
+{"window": 20, "finite": true, "excursions": []}
+{"window": 21, "finite": true, "excursions": []}
+{"window": 22, "finite": true, "excursions": []}
+{"window": 23, "finite": true, "excursions": []}
+{"window": 24, "finite": true, "excursions": []}
+{"window": 25, "finite": true, "excursions": []}
+{"window": 26, "finite": true, "excursions": []}
+{"window": 27, "finite": true, "excursions": []}
+{"window": 28, "finite": true, "excursions": []}
+{"window": 29, "finite": true, "excursions": []}
+{"window": 30, "finite": true, "excursions": []}
+{"window": 31, "finite": true, "excursions": []}

@@ -1,0 +1,38 @@
+$ bash -c 'python competition/fhe_nemotron/gate_eval.py --out $FHE_RUN_DIR/report.json --base --circuit medium=competition/fhe_nemotron/results/gate/fhe_circuit_config_medium.json --circuit medium_exact=competition/fhe_nemotron/results/gate/fhe_circuit_config_medium.json --exact-ops medium_exact=mlp,norm,attn,mamba_silu,mamba_norm,mamba_decay --circuit strict=competition/fhe_nemotron/results/gate/fhe_circuit_config_strict.json --circuit relaxed=competition/fhe_nemotron/results/gate/fhe_circuit_config_relaxed.json --circuit medium_cov0=/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_medium_cov0.json --no-gsm8k-for strict relaxed medium_cov0 --ablation medium'
+# gpu: NVIDIA H100 80GB HBM3
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights:   3%|▎         | 8/263 [00:00<00:03, 69.10it/s]
+Loading weights:   6%|▌         | 15/263 [00:00<00:06, 38.59it/s]
+Loading weights:   8%|▊         | 20/263 [00:00<00:10, 22.68it/s]
+Loading weights:   9%|▉         | 24/263 [00:00<00:09, 24.99it/s]
+Loading weights:  17%|█▋        | 46/263 [00:00<00:03, 61.50it/s]
+Loading weights:  33%|███▎      | 88/263 [00:01<00:01, 138.94it/s]
+Loading weights:  51%|█████     | 133/263 [00:01<00:00, 207.80it/s]
+Loading weights:  66%|██████▌   | 173/263 [00:01<00:00, 249.86it/s]
+Loading weights:  77%|███████▋  | 203/263 [00:01<00:00, 255.64it/s]
+Loading weights: 100%|██████████| 263/263 [00:01<00:00, 176.91it/s]
+[transformers] The following generation flags are not valid and may be ignored: ['top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+[transformers] `mamba_chunk_scan_combined` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+[transformers] `selective_state_update` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+{"wikitext_ppl": 13.327411478104231, "arc": 0.845, "gsm8k": 0.78125}
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 11646.42it/s]
+{"wikitext_ppl": 131071.85486724389, "arc": 0.26, "gsm8k": 0.0}
+{"ablation": "mlp", "ppl": 8123275.957370601}
+{"ablation": "+norm", "ppl": 131071.85486724389}
+{"ablation": "+attn", "ppl": 131071.85486724389}
+{"ablation": "+mamba", "ppl": 131071.85486724389}
+{"ablation": "mamba_silu", "ppl": 509971.99108220474}
+{"ablation": "mamba_norm", "ppl": 80.12501862201198}
+{"ablation": "mamba_decay", "ppl": 13.448646172981126}
+{"ablation": "attn", "ppl": 131071.85486724389}
+{"ablation": "norm", "ppl": 131071.85486724389}
+{"ablation": "all_but_mamba_decay", "ppl": 131071.85486724389}
+{"ablation": "all_but_attn", "ppl": 131071.85486724389}
+{"wikitext_ppl": 13.319169095352766, "arc": 0.845, "gsm8k": 0.796875}
+{"wikitext_ppl": 131071.85486724389, "arc": 0.26}
+{"wikitext_ppl": 131071.85486724389, "arc": 0.26}
+{"wikitext_ppl": 131071.85486724389, "arc": 0.26}
+# rc=0 wall_s=1127.3
