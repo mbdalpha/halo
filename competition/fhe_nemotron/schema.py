@@ -204,6 +204,11 @@ def _np_softplus(u: np.ndarray) -> np.ndarray:
     return np.where(u > 20.0, u, np.log1p(np.exp(np.clip(u, -80.0, 20.0))))
 
 
+def np_dt(u: np.ndarray, time_step_limit: Sequence[float]) -> np.ndarray:
+    """The teacher's Mamba-2 step ``clamp(softplus(u), *time_step_limit)``; the stock limit ``(0, inf)`` is a no-op."""
+    return np.clip(_np_softplus(u), float(time_step_limit[0]), float(time_step_limit[1]))
+
+
 def _np_rsqrt(v: np.ndarray) -> np.ndarray:
     return 1.0 / np.sqrt(v)
 
@@ -896,18 +901,26 @@ def _find_layers_container(model: nn.Module) -> nn.Module:
     raise ValueError(f"Could not locate Nemotron-H backbone with `.layers` on {type(model).__name__}")
 
 
+def resolve_time_step_limit(mixer: nn.Module) -> tuple[float, float]:
+    """The mixer's forward clamp on ``dt``. ``time_step_min``/``time_step_max`` only set the ``dt_bias`` init range."""
+    lo, hi = mixer.time_step_limit
+    return float(lo), float(hi)
+
+
 def fit_mamba_decay_chebyshev(
     A_log: torch.Tensor | np.ndarray,
     u_min: Sequence[float],
     u_max: Sequence[float],
     deg: int,
     *,
-    dt_limit: tuple[float, float] = (0.001, 0.1),
+    dt_limit: tuple[float, float] = (0.0, math.inf),
 ) -> tuple[list[list[float]], list[list[float]]]:
-    """Fit per-head Chebyshev polynomials ``Q_h(u) ≈ dt_h(u)`` and ``P_h(u) ≈ exp(A_h * dt_h(u))``."""
+    """Fit per-head Chebyshev polynomials ``Q_h(u) ≈ dt_h(u)`` and ``P_h(u) ≈ exp(A_h * dt_h(u))``.
+
+    ``dt_h(u) = clamp(softplus(u), *dt_limit)``, the teacher's own ``time_step_limit`` (stock ``(0, inf)``).
+    """
     a_log_np = A_log.detach().float().cpu().numpy() if isinstance(A_log, torch.Tensor) else np.asarray(A_log, dtype=np.float64)
     a_vals = -np.exp(a_log_np.astype(np.float64))
-    dt_lo, dt_hi = float(dt_limit[0]), float(dt_limit[1])
 
     dt_coeffs_all: list[list[float]] = []
     dA_coeffs_all: list[list[float]] = []
@@ -915,12 +928,11 @@ def fit_mamba_decay_chebyshev(
         lo, hi = float(u_min[h]), float(u_max[h])
         a_h = float(a_vals[h])
 
-        def _dt_fn(u: np.ndarray, _lo: float = dt_lo, _hi: float = dt_hi) -> np.ndarray:
-            sp = _np_softplus(u)
-            return np.clip(sp, _lo, _hi) if math.isfinite(_hi) else np.maximum(sp, _lo)
+        def _dt_fn(u: np.ndarray) -> np.ndarray:
+            return np_dt(u, dt_limit)
 
-        def _dA_fn(u: np.ndarray, _a: float = a_h, _dt: Callable[[np.ndarray], np.ndarray] = _dt_fn) -> np.ndarray:
-            return np.exp(_a * _dt(u))
+        def _dA_fn(u: np.ndarray, _a: float = a_h) -> np.ndarray:
+            return np.exp(_a * np_dt(u, dt_limit))
 
         dt_coeffs_all.append(fit_chebyshev_1d(_dt_fn, lo, hi, deg))
         dA_coeffs_all.append(fit_chebyshev_1d(_dA_fn, lo, hi, deg))
@@ -984,20 +996,12 @@ def build_default_fhe_config(
             n_groups = int(mixer.n_groups)
             dt_bias_np = mixer.dt_bias.detach().float().cpu().numpy()
             a_log_np = mixer.A_log.detach().float().cpu().numpy()
-            raw_limit = getattr(mixer, "time_step_limit", (0.001, 0.1))
-            dt_lo = float(raw_limit[0])
-            dt_hi = float(raw_limit[1])
-            # For fitting stability when stock config leaves upper limit unbounded, use [0.001, 0.1] if
-            # time_step_min/max are present, else respect finite limits.
-            fit_lo = max(dt_lo, float(getattr(mixer, "time_step_min", 0.001))) if dt_lo <= 0.0 else dt_lo
-            fit_hi = dt_hi if math.isfinite(dt_hi) else float(getattr(mixer, "time_step_max", 0.1))
-            if fit_hi <= fit_lo:
-                fit_lo, fit_hi = 0.001, 0.1
+            dt_limit = resolve_time_step_limit(mixer)
 
             u_min = [float(b - u_half_width) for b in dt_bias_np]
             u_max = [float(b + u_half_width) for b in dt_bias_np]
             if mamba_decay_mode == "poly_selective":
-                dt_c, dA_c = fit_mamba_decay_chebyshev(a_log_np, u_min, u_max, spec.mamba_decay_deg, dt_limit=(fit_lo, fit_hi))
+                dt_c, dA_c = fit_mamba_decay_chebyshev(a_log_np, u_min, u_max, spec.mamba_decay_deg, dt_limit=dt_limit)
                 decay_cfg = MambaDecayPolyConfig(
                     mode="poly_selective",
                     deg=spec.mamba_decay_deg,
@@ -1010,7 +1014,7 @@ def build_default_fhe_config(
                 )
             else:
                 a_vals = -np.exp(a_log_np.astype(np.float64))
-                s_dt = np.clip(_np_softplus(dt_bias_np.astype(np.float64)), fit_lo, fit_hi)
+                s_dt = np_dt(dt_bias_np.astype(np.float64), dt_limit)
                 s_dA = np.exp(a_vals * s_dt)
                 decay_cfg = MambaDecayPolyConfig(
                     mode="static",
