@@ -200,7 +200,7 @@ def pilot(args: argparse.Namespace) -> None:
     (out_dir / "pilot_meta.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta), flush=True)
 
-    step, bad_steps, total_skipped = 0, 0, 0
+    step, bad_steps, total_skipped, auto_recals = 0, 0, 0, 0
     with log_path.open("w") as log:
         for step in range(steps):
             if step in recal_steps:
@@ -255,6 +255,11 @@ def pilot(args: argparse.Namespace) -> None:
             log.flush()
             if step % args.log_every == 0:
                 print(json.dumps(record), flush=True)
+            if bad_steps and args.calibrate and auto_recals < args.max_auto_recalibrations:
+                # Training moved the activations past the circuit's domains: refit it on the current weights.
+                auto_recals += 1
+                bad_steps = 0
+                circuit.recalibrate(f"auto{step}")
             if bad_steps >= 5 or not math.isfinite(means.get("kl_plain", 0.0)):
                 raise RuntimeError(f"circuit non-finite on every row for {bad_steps} steps, or stock ops: {record}")
             total_skipped += skipped
@@ -269,6 +274,7 @@ def pilot(args: argparse.Namespace) -> None:
     ctrl.save_pretrained(ckpt)
     tokenizer.save_pretrained(ckpt)
     print(json.dumps({"saved": str(ckpt), "steps_done": step + 1, "nonfinite_rows_skipped": total_skipped,
+                      "auto_recalibrations": auto_recals,
                       "wall_s": round(time.time() - start, 1),
                       "peak_mem_gib": round(torch.cuda.max_memory_allocated() / 2**30, 1)}), flush=True)
 
@@ -288,6 +294,8 @@ def main() -> None:
     p.add_argument("--anchor-weight", type=float, default=1.0)
     p.add_argument("--recalibrate-at", type=float, nargs="*", default=[],
                    help="fractions of the run at which to recalibrate the circuit on the student (needs --calibrate)")
+    p.add_argument("--max-auto-recalibrations", type=int, default=0,
+                   help="with --calibrate: recalibrate after a step whose every circuit row was non-finite, this often")
     p.add_argument("--steps", type=int, default=1200)
     p.add_argument("--minutes", type=float, default=90.0, help="stop early once training has run this long")
     p.add_argument("--grad-accum", type=int, default=16)
