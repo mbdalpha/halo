@@ -13,8 +13,8 @@
 //   ws5_gpu_verify --mode blocks|stack --fixtures a.json[,b.json...] --out report.json
 //                  --decrypted-dir DIR [--usable-levels 14] [--reserve-gb 12] [--precise-refresh 1]
 //
-// A refresh is precise when its input has a level to spare: a second bootstrap of the first one's residual, scaled by
-// 2^CORRECTION_LOG2, cancels most of the first one's error (about 1e-5 of the range for the regular preset).
+// A precise refresh bootstraps the first bootstrap's residual a second time, scaled by 2^CORRECTION_LOG2 (doublings, no
+// level), which cancels most of the first one's error (about 1e-5 of the range for the regular preset).
 #include <heongpu/heongpu.hpp>
 
 #include <algorithm>
@@ -297,17 +297,21 @@ struct Ops
         return out;
     }
 
-    // boot bootstraps c (|c| <= 0.8). When precise and c has a level to spare, a second bootstrap of the residual
-    // (c - b) * 2^CORRECTION_LOG2 cancels most of the first one's error.
+    // boot bootstraps c (|c| <= 0.8). When precise, a second bootstrap of the residual (c - b) * 2^CORRECTION_LOG2
+    // cancels most of the first one's error. The residual is scaled by doubling, which takes no level, so a
+    // ciphertext with none left is corrected too: an uncorrected refresh of a degree-63 Chebyshev argument costs a
+    // stack layer two orders of magnitude of precision.
     Refreshed boot(const CT& c, const std::string& site, const json& log2_range)
     {
         int before = c.levels_left();
         double ms = 0;
         Refreshed r{timed_bootstrap(c, ms), nullptr};
-        bool corrected = precise && before >= 1;
+        bool corrected = precise;
         if (corrected)
         {
-            CT residual = mulc(c - r.b, std::ldexp(1.0, CORRECTION_LOG2));
+            CT residual = c - r.b;
+            for (int i = 0; i < CORRECTION_LOG2; i++)
+                residual = residual + residual;
             r.e = std::make_unique<CT>(timed_bootstrap(residual, ms));
             n.correction_bootstraps++;
         }
@@ -511,71 +515,53 @@ struct Ops
 
 Vec coeffs_of(const json& j) { return j.get<Vec>(); }
 
-// norm_scales returns the calibrated inverse-RMS constant of each of groups groups (a number or a list in the config).
-Vec norm_scales(const json& cfg, int groups)
+// A norm's inverse RMS is WS2's soft norm: a Chebyshev series in the variance v over its calibrated domain, then
+// newton_steps Newton steps y <- y (3 - v y^2) / 2 = y (1.5 + (h y) y) with h = -v / 2. h y ~ -sqrt(v) / 2 keeps
+// every intermediate inside the CKKS range where y^2 ~ 1 / v would not.
+int newton_steps(const json& cfg) { return cfg.value("newton_steps", 0); }
+
+CT newton_refine(Ops& o, CT y, const CT& h, int steps)
 {
-    const json& s = cfg.at("scale");
-    Vec out = s.is_array() ? s.get<Vec>() : Vec(groups, s.get<double>());
-    if (static_cast<int>(out.size()) != groups)
-        throw std::runtime_error("norm scale has " + std::to_string(out.size()) + " values for " +
-                                 std::to_string(groups) + " groups");
-    return out;
+    for (int i = 0; i < steps; i++)
+        y = o.mul(y, o.mul(o.mul(h, y), y) + 1.5);
+    return y;
 }
 
-std::string norm_mode(const json& cfg) { return cfg.value("mode", std::string("chebyshev")); }
-
-// newton returns the Newton-Schulz inverse RMS y_steps from y_0 = c: y1 = c (3 - c^2 v) / 2 = a + b s for the sum of
-// squares s, and y2 = y1 (3 - v y1^2) / 2 = y1 (1.5 + h y1^2) with h = -v / 2. y1_of and half_v_of map s to y1 and h.
-template <typename Y1, typename HalfV> CT newton(Ops& o, int steps, Y1 y1_of, HalfV half_v_of)
+// norm_input_levels is the levels a norm's input must hold so that the norm needs no refresh inside it (a refresh
+// of the Chebyshev argument or of y is ill-conditioned where v sits near the bottom of a wide domain): x^2 and the
+// argument (2), the series, the Newton steps (3 each), the final product (1), plus one for the matvec that follows
+// and one for the pre-scale of the refresh after it.
+int norm_input_levels(const json& cfg, int deg)
 {
-    CT y1 = y1_of();
-    if (steps == 1)
-        return y1;
-    CT w = o.mul(half_v_of(), o.mul(y1, y1)) + 1.5;
-    return o.mul(y1, w);
+    return 2 + cheb_depth(deg) + 3 * newton_steps(cfg) + 1 + 2;
 }
 
 // rms_norm is gain * x * inv_rms(sum(x^2)/d + eps), x tiled with period tile_size. |x| <= max_abs must keep x^2 inside
 // the CKKS range (|m| < 2^19 at scale 2^40 over a 60-bit last prime).
-CT rms_norm(Ops& o, const CT& x, double max_abs, const Vec& gain, int d, int tile_size, const json& cfg)
+CT rms_norm(Ops& o, const CT& x_in, double max_abs, const Vec& gain, int d, int tile_size, const json& cfg,
+            const std::string& site)
 {
-    const std::string mode = norm_mode(cfg);
-    Vec g = tile(gain, tile_size, o.slots);
-    if (mode == "static")
-        return o.mulv(x, scaled(g, norm_scales(cfg, 1)[0]));
     if (max_abs > 300.0)
         throw std::runtime_error("rms_norm input bound " + std::to_string(max_abs) + " squares outside the CKKS range");
-    double eps = cfg.at("eps");
+    const Vec coeffs = coeffs_of(cfg.at("cheb_coeffs"));
+    CT x = o.ensure(x_in, norm_input_levels(cfg, static_cast<int>(coeffs.size()) - 1), max_abs, site + ":norm_input");
+    double eps = cfg.at("eps"), vmin = cfg.at("v_min"), vmax = cfg.at("v_max");
+    double span = vmax - vmin;
     CT sum = o.sum_blocks(o.mul(x, x), tile_size);
-    CT inv;
-    if (mode == "chebyshev")
-    {
-        double vmin = cfg.at("v_min"), vmax = cfg.at("v_max");
-        double span = vmax - vmin;
-        CT t = o.mulc(sum, 2.0 / (span * d)) + (2.0 * eps - vmin - vmax) / span;
-        inv = o.cheb_scalar(t, coeffs_of(cfg.at("cheb_coeffs")), "norm");
-    }
-    else if (mode == "newton")
-    {
-        double c = norm_scales(cfg, 1)[0];
-        inv = newton(
-            o, cfg.at("steps").get<int>(),
-            [&] { return o.mulc(sum, -0.5 * c * c * c / d) + (1.5 * c - 0.5 * c * c * c * eps); },
-            [&] { return o.mulc(sum, -0.5 / d) + (-0.5 * eps); });
-    }
-    else
-        throw std::runtime_error("unsupported norm mode " + mode);
-    return o.mul(o.mulv(x, g), inv);
+    CT t = o.mulc(sum, 2.0 / (span * d)) + (2.0 * eps - vmin - vmax) / span;
+    CT inv = o.cheb_scalar(t, coeffs, site + ":norm");
+    if (newton_steps(cfg) > 0)
+        inv = newton_refine(o, inv, o.mulc(sum, -0.5 / d) + (-0.5 * eps), newton_steps(cfg));
+    return o.mul(o.mulv(x, tile(gain, tile_size, o.slots)), inv);
 }
 
 // group_norm normalizes groups of group_size channels packed at g * group_pad, tiled with period
 // packed_gain.size(), one inverse RMS per group. x holds the true input divided by 2^log2_down, which keeps its
-// square inside the CKKS range; the factor is folded back into the constants.
-CT group_norm(Ops& o, const CT& x, const Vec& packed_gain, int groups, int group_size, int group_pad, const json& cfg,
-              int log2_down)
+// square inside the CKKS range (|x| <= 16); the factor is folded back into the constants.
+CT group_norm(Ops& o, const CT& x_in, const Vec& packed_gain, int groups, int group_size, int group_pad, const json& cfg,
+              int log2_down, const std::string& site)
 {
     const double up = std::ldexp(1.0, log2_down);
-    const std::string mode = norm_mode(cfg);
     int slots = o.slots, period = packed_gain.size();
     double eps = cfg.at("eps");
     // per_slot spreads one value per group over the group's slots; at_head puts it on the group's first slot only.
@@ -594,47 +580,25 @@ CT group_norm(Ops& o, const CT& x, const Vec& packed_gain, int groups, int group
                 v[base + g * group_pad] = value(g);
         return v;
     };
+    int deg = static_cast<int>(cfg.at("cheb_coeffs")[0].size()) - 1;
+    CT x = o.ensure(x_in, norm_input_levels(cfg, deg), 16.0, site + ":group_norm_input");
     Vec gain = tile(scaled(packed_gain, up), period, slots);
-    if (mode == "static")
-    {
-        Vec c = norm_scales(cfg, groups), inv = per_slot([&](int g) { return c[g]; });
-        for (int i = 0; i < slots; i++)
-            gain[i] *= inv[i];
-        return o.mulv(x, gain);
-    }
     CT sum = o.sum_blocks(o.mul(x, x), group_pad);
     const double v_per_sum = up * up / group_size; // v = v_per_sum * sum + eps
-    CT inv;
-    if (mode == "chebyshev")
+    auto lo = [&](int g) { return cfg.at("v_min")[g].get<double>(); };
+    auto hi = [&](int g) { return cfg.at("v_max")[g].get<double>(); };
+    std::vector<Vec> coeff;
+    for (int k = 0; k <= deg; k++)
+        coeff.push_back(per_slot([&](int g) { return cfg.at("cheb_coeffs")[g][k].get<double>(); }));
+    CT t = o.addv(o.replicate(o.mulv(sum, at_head([&](int g) { return 2.0 * v_per_sum / (hi(g) - lo(g)); })), group_pad),
+                  per_slot([&](int g) { return (2.0 * eps - lo(g) - hi(g)) / (hi(g) - lo(g)); }));
+    CT inv = o.cheb(t, coeff, site + ":group_norm");
+    if (newton_steps(cfg) > 0)
     {
-        int deg = static_cast<int>(cfg.at("cheb_coeffs")[0].size()) - 1;
-        auto lo = [&](int g) { return cfg.at("v_min")[g].get<double>(); };
-        auto hi = [&](int g) { return cfg.at("v_max")[g].get<double>(); };
-        std::vector<Vec> coeff;
-        for (int k = 0; k <= deg; k++)
-            coeff.push_back(per_slot([&](int g) { return cfg.at("cheb_coeffs")[g][k].get<double>(); }));
-        CT t = o.addv(o.replicate(o.mulv(sum, at_head([&](int g) { return 2.0 * v_per_sum / (hi(g) - lo(g)); })),
-                                  group_pad),
-                      per_slot([&](int g) { return (2.0 * eps - lo(g) - hi(g)) / (hi(g) - lo(g)); }));
-        inv = o.cheb(t, coeff, "group_norm");
+        CT h = o.addv(o.replicate(o.mulv(sum, at_head([&](int) { return -0.5 * v_per_sum; })), group_pad),
+                      per_slot([&](int) { return -0.5 * eps; }));
+        inv = newton_refine(o, inv, h, newton_steps(cfg));
     }
-    else if (mode == "newton")
-    {
-        Vec c = norm_scales(cfg, groups);
-        inv = newton(
-            o, cfg.at("steps").get<int>(),
-            [&] {
-                return o.addv(o.replicate(o.mulv(sum, at_head([&](int g) { return -0.5 * std::pow(c[g], 3) * v_per_sum; })),
-                                          group_pad),
-                              per_slot([&](int g) { return 1.5 * c[g] - 0.5 * std::pow(c[g], 3) * eps; }));
-            },
-            [&] {
-                return o.addv(o.replicate(o.mulv(sum, at_head([&](int) { return -0.5 * v_per_sum; })), group_pad),
-                              per_slot([&](int) { return -0.5 * eps; }));
-            });
-    }
-    else
-        throw std::runtime_error("unsupported norm mode " + mode);
     return o.mul(o.mulv(x, gain), inv);
 }
 
@@ -681,7 +645,7 @@ struct MLP : Block
     std::vector<CT> eval(Ops& o, const std::vector<CT>& xs, bool refresh_input) override
     {
         CT x = refresh_input ? o.refresh(xs[0], f.bound("input"), f.name + ":input") : xs[0];
-        CT normed = rms_norm(o, x, f.bound("input"), gain, dm, ph, f.meta.at("norm"));
+        CT normed = rms_norm(o, x, f.bound("input"), gain, dm, ph, f.meta.at("norm"), f.name);
         CT upc = o.matvec(d_up, o.babies(normed, d_up), &upb);
         CT act = o.cheb_scalar(upc, coeffs_of(f.meta.at("relu2").at("cheb_coeffs")), f.name + ":relu2");
         CT downc = o.matvec(d_down, o.babies(act, d_down), &downb);
@@ -699,11 +663,13 @@ int log2_range(double bound)
 // tiles of every 4 * pin period (C at +ds in the B,C tile); a slot-wise convolution (identity on the z and dt tiles),
 // one Chebyshev basis with two coefficient sets (gate SiLU | conv SiLU | conv SiLU | dt, and dA on the dt tile), each
 // pre-scaled into the bootstrap range, and two refreshes produce every scan input; extraction spreads each tile.
+// Static decay (WS2's P1c) takes dt and dA as per-head plaintext constants: the dt tile and the dA refresh drop out.
 struct Mamba : Block
 {
     const Fixture& f;
     int dm, nh, hd, ng, ds, ck, dinner, hpg, gsize, gpad, ph, pin, period;
-    Vec wproj, proj_bias, conv_last, conv_bias, dpk, gnw, wout, gain;
+    Vec wproj, proj_bias, conv_last, conv_bias, dpk, gnw, wout, gain, static_dt, static_da;
+    bool static_decay = false;
     std::vector<Vec> conv_w, prev, cheb_a, cheb_b;
     std::vector<CT> conv_prev, ssm_prev, ssm_new;
     Diagonals d_in, d_out;
@@ -721,8 +687,9 @@ struct Mamba : Block
         ds = m.at("ssm_state_size");
         ck = m.at("conv_kernel");
         const json& dec = m.at("mamba_decay");
-        if (dec.at("mode") != "poly_selective")
-            throw std::runtime_error("ws5_gpu_verify implements poly_selective decay only");
+        static_decay = dec.at("mode") == "static";
+        if (!static_decay && dec.at("mode") != "poly_selective")
+            throw std::runtime_error("ws5_gpu_verify implements static and poly_selective decay");
         dinner = nh * hd;
         hpg = nh / ng;
         gsize = hpg * hd;
@@ -746,18 +713,24 @@ struct Mamba : Block
         };
         proj_bias.assign(period, 0.0);
         const double inv_gate = 1.0 / m.at("gate_silu").at("bound").get<double>();
+        static_dt.assign(pin, 0.0);
+        static_da.assign(pin, 0.0);
         for (int h = 0; h < nh; h++)
-        {
-            double lo = dec.at("u_min")[h], hi = dec.at("u_max")[h], span = hi - lo;
             for (int p = 0; p < hd; p++)
             {
                 int ch = h * hd + p, s = inner_slot(h, p);
                 pack(at(Z, s), row(ch), inv_gate);
                 pack(at(X, s), row(dinner + ch), 1.0);
+                if (static_decay)
+                {
+                    static_dt[s] = dec.at("static_dt")[h];
+                    static_da[s] = dec.at("static_dA")[h];
+                    continue;
+                }
+                double lo = dec.at("u_min")[h], hi = dec.at("u_max")[h], span = hi - lo;
                 pack(at(DT, s), row(dinner + conv_dim + h), 2.0 / span);
                 proj_bias[at(DT, s)] = (2.0 * dt_bias[h] - (hi + lo)) / span;
             }
-        }
         // conv channel -> stacked slot: x channels in the x tile, B and C in the B,C tile.
         std::vector<int> cslot(conv_dim);
         for (int h = 0; h < nh; h++)
@@ -793,11 +766,11 @@ struct Mamba : Block
         k_z = log2_range(f.bound("z_gate"));
         k_x = log2_range(f.bound("x_act"));
         k_bc = log2_range(std::max(f.bound("b_act"), f.bound("c_act")));
-        k_dt = log2_range(f.bound("dt"));
-        k_da = log2_range(f.bound("dA"));
+        k_dt = static_decay ? 0 : log2_range(f.bound("dt"));
+        k_da = static_decay ? 0 : log2_range(f.bound("dA"));
         Vec gate_c = coeffs_of(m.at("gate_silu").at("cheb_coeffs")), conv_c = coeffs_of(m.at("conv_silu").at("cheb_coeffs"));
         int deg = std::max({static_cast<int>(gate_c.size()), static_cast<int>(conv_c.size()),
-                            static_cast<int>(dec.at("dt_cheb_coeffs")[0].size())}) - 1;
+                            static_decay ? 0 : static_cast<int>(dec.at("dt_cheb_coeffs")[0].size())}) - 1;
         cheb_a.assign(deg + 1, Vec(slots, 0.0));
         cheb_b.assign(deg + 1, Vec(slots, 0.0));
         auto coef = [](const Vec& c, int k) { return k < static_cast<int>(c.size()) ? c[k] : 0.0; };
@@ -806,7 +779,8 @@ struct Mamba : Block
             {
                 for (int h = 0; h < nh; h++)
                 {
-                    const Vec dtc = dec.at("dt_cheb_coeffs")[h].get<Vec>(), dac = dec.at("dA_cheb_coeffs")[h].get<Vec>();
+                    const Vec dtc = static_decay ? Vec{} : dec.at("dt_cheb_coeffs")[h].get<Vec>();
+                    const Vec dac = static_decay ? Vec{} : dec.at("dA_cheb_coeffs")[h].get<Vec>();
                     for (int p = 0; p < hd; p++)
                     {
                         int s = inner_slot(h, p);
@@ -837,7 +811,7 @@ struct Mamba : Block
         d_out = Diagonals(f.name + ":out_proj", wout, dm, pin, pin, ph);
     }
 
-    std::string mode() const override { return "poly_selective"; }
+    std::string mode() const override { return static_decay ? "static_decay" : "poly_selective"; }
     std::vector<Diagonals*> matrices() override { return {&d_in, &d_out}; }
 
     void encrypt_state(Ops& o) override
@@ -875,26 +849,35 @@ struct Mamba : Block
         const int slots = o.slots;
         const std::string pfx = f.name + ":";
         CT x = refresh_input ? o.refresh(xs[0], f.bound("input"), pfx + "input") : xs[0];
-        CT normed = rms_norm(o, x, f.bound("input"), gain, dm, ph, f.meta.at("norm"));
+        CT normed = rms_norm(o, x, f.bound("input"), gain, dm, ph, f.meta.at("norm"), f.name);
         CT proj = o.matvec(d_in, o.babies(normed, d_in), &proj_bias);
         CT acc = o.mulv(proj, tile(conv_last, period, slots));
         for (int k = 0; k < ck - 1; k++)
             acc = acc + o.mulv(conv_prev[k], tile(conv_w[k], period, slots));
         acc = o.addv(acc, tile(conv_bias, period, slots));
-        std::vector<CT> pre = o.cheb_multi(acc, {cheb_a, cheb_b}, pfx + "act");
+        std::vector<std::vector<Vec>> sets{cheb_a};
+        if (!static_decay)
+            sets.push_back(cheb_b);
+        std::vector<CT> pre = o.cheb_multi(acc, sets, pfx + "act");
         phases["pre_refresh_min_levels_left"] = o.min_levels_left;
 
-        // Refresh site: every input of the scan and of the gated norm, two bootstraps for all of them.
-        Ops::Refreshed ra = o.boot(pre[0], pfx + "z|x|BC|dt", json::array({k_z, k_x, k_bc, k_dt}));
-        Ops::Refreshed rb = o.boot(pre[1], pfx + "dA", k_da);
+        // Refresh site: every input of the scan and of the gated norm, one bootstrap (static decay) or two for all.
         auto spread = [&](double v) { return Vec(pin, v); };
+        Ops::Refreshed ra = o.boot(pre[0], pfx + (static_decay ? "z|x|BC" : "z|x|BC|dt"),
+                                   static_decay ? json::array({k_z, k_x, k_bc}) : json::array({k_z, k_x, k_bc, k_dt}));
         CT zg = o.extract(ra, 0, pin, spread(std::ldexp(1.0, k_z)));
         CT xa = o.extract(ra, 1, pin, spread(std::ldexp(1.0, k_x)));
         CT bc = o.extract(ra, 2, pin, spread(std::ldexp(1.0, k_bc)));
-        CT dtr = o.extract(ra, 3, pin, spread(std::ldexp(1.0, k_dt)));
-        CT dAr = o.extract(rb, 3, pin, spread(std::ldexp(1.0, k_da)));
-
-        CT dtx = o.mul(dtr, xa);
+        std::unique_ptr<CT> dAr;
+        std::unique_ptr<CT> dtx;
+        if (static_decay)
+            dtx = std::make_unique<CT>(o.mulv(xa, tile(static_dt, pin, slots)));
+        else
+        {
+            Ops::Refreshed rb = o.boot(pre[1], pfx + "dA", k_da);
+            dtx = std::make_unique<CT>(o.mul(o.extract(ra, 3, pin, spread(std::ldexp(1.0, k_dt))), xa));
+            dAr = std::make_unique<CT>(o.extract(rb, 3, pin, spread(std::ldexp(1.0, k_da))));
+        }
         Vec head_mask(slots, 0.0);
         for (int base = 0; base < slots; base += pin)
             for (int g = 0; g < ng; g++)
@@ -911,7 +894,8 @@ struct Mamba : Block
             }
             CT rb_n = o.replicate(o.mulv(sb, head_mask), gpad);
             CT rc_n = o.replicate(o.mulv(sc, head_mask), gpad);
-            CT state = o.mul(ssm_prev[n], dAr) + o.mul(dtx, rb_n);
+            CT decayed = dAr ? o.mul(ssm_prev[n], *dAr) : o.mulv(ssm_prev[n], tile(static_da, pin, slots));
+            CT state = decayed + o.mul(*dtx, rb_n);
             ssm_new.push_back(state);
             CT contrib = o.mul(state, rc_n);
             hc = hc ? std::make_unique<CT>(*hc + contrib) : std::make_unique<CT>(contrib);
@@ -942,7 +926,7 @@ struct Mamba : Block
         Ops::Refreshed rg = o.boot(o.mulv(o.mul(y, zg), per_group([&](int g) { return std::ldexp(1.0, -kg[g]); })),
                                    pfx + "gated", kg);
         CT gated = o.scale(rg, per_group([&](int g) { return std::ldexp(1.0, kg[g] - down); }));
-        CT normed_g = group_norm(o, gated, gnw, ng, gsize, gpad, f.meta.at("group_norm"), down);
+        CT normed_g = group_norm(o, gated, gnw, ng, gsize, gpad, f.meta.at("group_norm"), down, f.name);
         CT branch = o.matvec(d_out, o.babies(normed_g, d_out), nullptr);
         return {branch + x};
     }
@@ -1060,7 +1044,7 @@ struct Attention : Block
         {
             std::string t = f.name + ":token" + std::to_string(i) + ":";
             ins.push_back(refresh_input ? o.refresh(xs[i], f.bound("input"), t + "input") : xs[i]);
-            CT normed = rms_norm(o, ins[i], f.bound("input"), gain, dm, ph, f.meta.at("norm"));
+            CT normed = rms_norm(o, ins[i], f.bound("input"), gain, dm, ph, f.meta.at("norm"), f.name);
             CT qkv = o.matvec(d_qkv, o.babies(normed, d_qkv), nullptr);
             Ops::Refreshed r = o.boot(qkv, t + "q|k|v", json::array({k_q, k_k, k_v}));
             q.push_back(o.extract(r, 0, pa, Vec(pa, std::ldexp(1.0, k_q))));

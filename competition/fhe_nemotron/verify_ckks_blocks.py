@@ -29,7 +29,7 @@ import numpy as np
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from competition.fhe_nemotron.export_ckks_blocks import DEFAULT_PROMPT, NORM_MODE_CHOICES, export_blocks
+from competition.fhe_nemotron.export_ckks_blocks import DEFAULT_PROMPT, export_blocks
 from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION
 
 _PKG = Path(__file__).resolve().parent
@@ -376,7 +376,7 @@ def summarize_gpu(configs: dict[str, dict[str, Any]], stack: dict[str, Any] | No
         out[label] = {
             "preset": by_type["mlp"]["preset"],
             "mean_refresh_s": t_refresh,
-            "norm_mode": by_type["mlp"]["coefficients"].get("norm_mode", "chebyshev"),
+            "norm": by_type["mlp"]["norm"],
             "per_layer": per,
             "attention_context_tokens": attn["context"],
             "all_passed": receipt["all_passed"],
@@ -537,17 +537,21 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
                          + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
             "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
             "refresh_placement": "fixed sites: every stack layer's residual input (after layer 0); the Mamba scan inputs "
-                                 "in two bootstraps (z gate | x | B,C | dt stacked in four slot tiles, and dA) and the "
-                                 "gated product y z before the group norm; attention "
+                                 "(z gate | x | B,C stacked in slot tiles, one bootstrap with static decay; with "
+                                 "poly_selective decay also dt, and dA in a second) and the gated product y z before the "
+                                 "group norm; attention "
                                  "q | k | v stacked, one bootstrap per token; each tile scaled by 2^k >= 1.25 x the site's "
                                  "max |value| in the PyTorch student on this prompt (calibration); plus auto: sites, a "
                                  "Chebyshev argument (in [-1, 1] by calibration) short of levels. A precise refresh "
-                                 "(corrected: true) bootstraps the first bootstrap's residual x 2^12 a second time",
+                                 "(corrected: true) bootstraps the first bootstrap's residual x 2^12 (by doubling) a second time. A norm's input "
+                                 "is refreshed first only if it lacks the levels for the whole soft norm (Chebyshev "
+                                 "series, Newton steps) and the matvec after it",
             "phases": "prime: one pass on an all-zero token (Galois keys, diagonal depths); on_the_fly: timed pass on "
                       "the real token building and GPU-encoding every weight diagonal as it is used (the old eval time "
                       "without key generation); setup (offline, per run): every diagonal built on the host, GPU-encoded "
                       "shallowest first while the GPU memory budget lasts; online: timed pass on the real token with "
-                      "those pre-encoded diagonals, whose decrypted outputs are compared. Small constants (gains, masks, "
+                      "those pre-encoded diagonals, whose decrypted outputs are compared; diagonals past the GPU budget are "
+                      "GPU-encoded during it (online.ops.diagonal_encodes counts them). Small constants (gains, masks, "
                       "Chebyshev coefficients, biases) are still encoded online in both passes",
             "simulated": [],
             "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
@@ -571,10 +575,10 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
         errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, stem)
         blocks.append({
             "block_name": layer["block_name"], "layer_index": fixture["layer_index"], "block_type": fixture["block_type"],
-            "mode": layer["mode"], "preset": fixture["preset"], "norm": {k: fixture["norm"].get(k) for k in ("mode", "steps")},
+            "mode": layer["mode"], "preset": fixture["preset"], "norm": {k: fixture["norm"][k] for k in ("deg", "newton_steps")},
             "dims": _dims(fixture) | ({"decode": fixture["decode"]} if "decode" in fixture else {}),
             "input": {k: record[k] for k in ("input_source", "prompt_tokens", "token_index", "prefix_tokens", "input_max_abs",
-                                             "reference_output_max_abs", "decode_row_fit") if k in record},
+                                             "reference_output_max_abs", "decode_row_fit", "exact_op_refit") if k in record},
             "coefficients": record["coefficients"], "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
             "gpu": _gpu_entry(layer, fly, run),
             "latency_s": {"online": layer["eval_ms"] / 1000, "on_the_fly": fly["eval_ms"] / 1000,
@@ -616,15 +620,15 @@ def _export(args: argparse.Namespace, fixtures_dir: Path) -> list[dict[str, Any]
         out_dir=fixtures_dir,
         layers=[int(v) for v in args.layers.split(",") if v.strip()],
         model_id=args.model,
-        revision=args.revision,
+        revision=args.revision or None,
         fhe_config=args.fhe_config,
         preset=args.preset,
         prompt=args.prompt,
         attn_seq_len=args.attn_seq_len,
         attn_decode=args.attn_decode,
-        norm_mode=args.norm_mode,
         tiny=args.tiny,
         stack=args.stack,
+        exact_op_deg=args.exact_op_deg,
     )
     (fixtures_dir / "records.json").write_text(json.dumps(records, indent=1) + "\n")
     return records
@@ -677,14 +681,15 @@ def main() -> int:
     parser.add_argument("--revision", default=DEFAULT_BASE_REVISION)
     parser.add_argument("--fhe-config", type=Path, default=None)
     parser.add_argument("--preset", default="medium")
+    parser.add_argument("--exact-op-deg", type=int, default=127,
+                        help="with --fhe-config: highest Chebyshev degree for the activations the circuit holds exact")
     parser.add_argument("--prompt", default=DEFAULT_PROMPT)
     parser.add_argument("--attn-seq-len", type=int, default=8)
     parser.add_argument("--attn-decode", action="store_true", help="attention: last prompt token against a key/value cache")
-    parser.add_argument("--norm-mode", default="chebyshev", choices=NORM_MODE_CHOICES)
     parser.add_argument("--reserve-gb", type=float, default=12.0,
                         help="heongpu: GPU memory left free when pre-encoding weight diagonals")
     parser.add_argument("--precise-refresh", type=int, default=1, choices=[0, 1],
-                        help="heongpu: correct each bootstrap with a second bootstrap of its residual where levels allow")
+                        help="heongpu: correct each bootstrap with a second bootstrap of its residual (scaled by doubling, no level)")
     parser.add_argument("--export-only", action="store_true",
                         help="write the fixtures and a summary of the PyTorch reference, run no CKKS")
     parser.add_argument("--fixtures-from", type=Path, default=None,
@@ -695,8 +700,8 @@ def main() -> int:
     parser.add_argument("--gpu-binary", type=Path, default=None, help="ws5_gpu_verify executable (heongpu backend)")
     args = parser.parse_args()
 
-    if args.backend == "lattigo" and not args.export_only and (args.attn_decode or args.norm_mode != "chebyshev"):
-        raise SystemExit("ckks_verify (lattigo) evaluates prefill attention and Chebyshev norms only")
+    if args.backend == "lattigo" and not args.export_only and (args.attn_decode or args.fhe_config):
+        raise SystemExit("ckks_verify (lattigo) evaluates prefill attention and plain Chebyshev norms only")
     backend = args.profile if args.backend == "lattigo" else "gpu"
     tag = args.tag or f"{'tiny' if args.tiny else 'real'}{'-stack' if args.stack else ''}-{backend}"
     fixtures_dir = args.work_dir / f"fixtures_{tag}"

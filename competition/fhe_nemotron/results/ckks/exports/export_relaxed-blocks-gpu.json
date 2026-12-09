@@ -1,0 +1,104 @@
+[
+  {
+    "block_name": "layer00_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 0.134765625,
+    "reference_output_max_abs": 30.040119171142578,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
+      "method": "calibrate_ckks.build_calibrated_config(coverage='0' (min/max), margin=0.1) on the model's per-op input min/max over the prompt, then per requested layer widened to the student block's own op inputs on that layer's fixture input until a pass widens nothing; attention 1/Z refit on the student's polynomial denominators",
+      "passes_per_layer": {
+        "0": 3,
+        "1": 2,
+        "12": 3
+      },
+      "preset": "relaxed"
+    }
+  },
+  {
+    "block_name": "layer01_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 0.3742666244506836,
+    "reference_output_max_abs": 1.7302162647247314,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 4.072885778148502
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
+      "method": "calibrate_ckks.build_calibrated_config(coverage='0' (min/max), margin=0.1) on the model's per-op input min/max over the prompt, then per requested layer widened to the student block's own op inputs on that layer's fixture input until a pass widens nothing; attention 1/Z refit on the student's polynomial denominators",
+      "passes_per_layer": {
+        "0": 3,
+        "1": 2,
+        "12": 3
+      },
+      "preset": "relaxed"
+    }
+  },
+  {
+    "block_name": "layer12_attention",
+    "block_type": "attention",
+    "input_max_abs": 9.248199462890625,
+    "reference_output_max_abs": 6.089031219482422,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1673.8166678225125
+      },
+      "FHEAttention": {
+        "out_of_range_frac": 0.9403846263885498,
+        "out_of_range_act_frac": 0.9403846263885498,
+        "out_of_range_logit_frac": 0.07272079586982727,
+        "out_of_range_denom_frac": 0.9403846263885498
+      }
+    },
+    "coefficients": {
+      "kind": "WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
+      "method": "calibrate_ckks.build_calibrated_config(coverage='0' (min/max), margin=0.1) on the model's per-op input min/max over the prompt, then per requested layer widened to the student block's own op inputs on that layer's fixture input until a pass widens nothing; attention 1/Z refit on the student's polynomial denominators",
+      "passes_per_layer": {
+        "0": 3,
+        "1": 2,
+        "12": 3
+      },
+      "preset": "relaxed"
+    },
+    "decode_row_fit": {
+      "logit_range_B": 16.0,
+      "denominator_min": 1.009020447731018,
+      "denominator_max": 6.392360687255859,
+      "note": "attention shift, exp domain and 1/Z refit on the decode row; the telemetry above covers every prompt row, of which only the last is exported"
+    }
+  }
+]

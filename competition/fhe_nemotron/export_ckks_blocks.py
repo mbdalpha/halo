@@ -47,7 +47,6 @@ from competition.fhe_nemotron.schema import (
 )
 
 FIXTURE_SCHEMA_VERSION = 3
-NORM_MODE_CHOICES = ("chebyshev", "static", "newton1", "newton2")
 DEFAULT_PROMPT = (
     "The White Circle Halo competition asks whether a small hybrid language model can answer "
     "safety questions while every layer runs under homomorphic encryption."
@@ -138,7 +137,7 @@ def _randomize_tiny(model: nn.Module) -> None:
 
 
 class _MinMax:
-    """Running per-column min and max, the only statistics ``build_calibrated_config(coverage="minmax")`` reads."""
+    """Running per-column min and max, the only statistics ``build_calibrated_config(coverage="0")`` reads."""
 
     def __init__(self, columns: int = 1) -> None:
         self.columns, self.lo, self.hi = columns, None, None
@@ -228,9 +227,10 @@ def _hook_layer(layer: nn.Module, handles: list) -> dict[str, Any]:
 def _finish_layer(rec: dict[str, Any]) -> dict[str, Any]:
     out = {k: (v.finish() if isinstance(v, _MinMax) else v) for k, v in rec.items()}
     if rec["block_type"] == "attention":
+        # calibrate_ckks reads row_max / row_lse per head; _fit_student_denominators reads attn_heads.
         z = out.pop("z_student") or [None] * len(out["row_max"])
         out["attn_heads"] = [{"row_max": m, "row_lse": l, "z_student": zz}
-                             for m, l, zz in zip(out.pop("row_max"), out.pop("row_lse"), z, strict=True)]
+                             for m, l, zz in zip(out["row_max"], out["row_lse"], z, strict=True)]
     return out
 
 
@@ -253,12 +253,31 @@ def profile_prompt(model: nn.Module, input_ids: torch.Tensor, model_id: str, rev
     return {"layers": layers, "final_norm_v": final.finish(), "model": model_id, "revision": revision}
 
 
-def _mamba_steps(mixer: FHEMamba2Mixer, normed: torch.Tensor, cache: _StepCache) -> torch.Tensor:
-    """Run ``normed`` token by token through the polynomial single-token step from ``cache``'s states, the recurrence
-    the CKKS circuit evaluates (the parallel training scan clamps the decay inside a log)."""
+def _mark_prefix(module: nn.Module, start: int, seq: int) -> None:
+    """Mark the plaintext prefix for the next direct call of ``module`` (or its submodules) on ``seq`` tokens at
+    positions ``start..start+seq-1``. The circuit's own hook does this only on a backbone forward; the fixtures call
+    blocks directly. A no-op when the circuit has no plaintext prefix."""
+    prefix = next((m.prefix for m in module.modules() if isinstance(m, FHEPolyModule) and m.prefix is not None), None)
+    if prefix is not None:
+        prefix.mask = (torch.arange(start, start + seq) < prefix.length)[None]
+
+
+def _norm_at(layer: nn.Module, x: torch.Tensor, start: int) -> torch.Tensor:
+    _mark_prefix(layer, start, x.shape[1])
+    return layer.norm(x)
+
+
+def _mamba_steps(mixer: FHEMamba2Mixer, normed: torch.Tensor, cache: _StepCache, start: int = 0) -> torch.Tensor:
+    """Run ``normed`` (positions ``start``...) token by token through the polynomial single-token step from
+    ``cache``'s states, the recurrence the CKKS circuit evaluates (the parallel training scan clamps the decay inside
+    a log)."""
     cache.seen = True
+    outs = []
     with torch.no_grad():
-        return torch.cat([mixer(normed[:, t:t + 1], cache=cache) for t in range(normed.shape[1])], dim=1)
+        for t in range(normed.shape[1]):
+            _mark_prefix(mixer, start + t, 1)
+            outs.append(mixer(normed[:, t:t + 1], cache=cache))
+    return torch.cat(outs, dim=1)
 
 
 def _run_block(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
@@ -266,9 +285,11 @@ def _run_block(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
     runs every token through its polynomial single-token step."""
     mixer = layer.mixer
     with torch.no_grad():
+        normed = _norm_at(layer, x, 0)
         if isinstance(mixer, FHEMamba2Mixer):
-            return x + _mamba_steps(mixer, layer.norm(x), _StepCache(mixer.layer_idx, mixer))
-        out = mixer(layer.norm(x))
+            return x + _mamba_steps(mixer, normed, _StepCache(mixer.layer_idx, mixer))
+        _mark_prefix(mixer, 0, x.shape[1])
+        out = mixer(normed)
     return x + (out[0] if isinstance(out, tuple) else out)
 
 
@@ -313,23 +334,6 @@ def _fit_student_denominators(cfg: FHECircuitConfig, profile: dict[str, Any], ma
             attn.inv_cheb_coeffs[h] = fit_chebyshev_1d(_np_inv, lo, hi, attn.inv_deg)
 
 
-def apply_norm_mode(model: nn.Module, layers: list[int], mode: str) -> None:
-    """Switch the block norm and the Mamba gated group norm of ``layers`` to ``mode`` (see ``NORM_MODE_CHOICES``).
-    The static constant is the geometric centre of each norm's variance domain, ``(v_min v_max)^(-1/4)``; Newton-Schulz
-    starts from ``v_max^(-1/2)``, below every in-domain ``1/sqrt(v)``, where its iteration rises without overshoot."""
-    if mode == "chebyshev":
-        return
-    kind, steps = ("newton", int(mode.removeprefix("newton"))) if mode.startswith("newton") else ("static", 0)
-    backbone, _ = get_nemotron_backbone(model)
-    for idx in layers:
-        layer = backbone.layers[idx]
-        norms = [layer.norm] + ([layer.mixer.norm] if isinstance(layer.mixer, FHEMamba2Mixer) else [])
-        for norm in norms:
-            lo, hi = norm.v_min_buf.double(), norm.v_max_buf.double()
-            scale = (hi.rsqrt() if kind == "newton" else (lo * hi).pow(-0.25)).reshape(-1)
-            norm.set_norm_mode(kind, scale.tolist(), steps)
-
-
 def _drop_nonfinite(tree: Any) -> Any:
     """``tree`` with every non-finite min/max record replaced by None (which ``_union`` skips)."""
     if isinstance(tree, dict):
@@ -360,8 +364,7 @@ def _chained(context: torch.Tensor, last: torch.Tensor | None) -> torch.Tensor:
 
 def calibrate_per_layer(
     stock: nn.Module, input_ids: torch.Tensor, model_id: str, revision: str | None, *, layers: list[int],
-    layer_inputs: dict[int, torch.Tensor], chain: bool, preset: str, margin: float, norm_mode: str = "chebyshev",
-    max_passes: int = 8,
+    layer_inputs: dict[int, torch.Tensor], chain: bool, preset: str, margin: float, max_passes: int = 8,
 ) -> tuple[FHECircuitConfig, dict[str, int]]:
     """Domains that hold every op's input of each requested layer on that layer's real input.
 
@@ -378,11 +381,10 @@ def calibrate_per_layer(
         key = str(i)
         base = profile["layers"][key]
         for n in range(1, max_passes + 1):
-            cfg = build_calibrated_config(profile, preset, coverage="minmax", margin=margin)
+            cfg = build_calibrated_config(profile, preset, coverage="0", margin=margin)
             _fit_student_denominators(cfg, profile, margin)
             student = copy.deepcopy(stock)
             install_fhe_circuit(student, cfg)
-            apply_norm_mode(student, [i], norm_mode)
             student.eval()
             block = get_nemotron_backbone(student)[0].layers[i]
             seen = profile_layer(block, x)
@@ -401,11 +403,10 @@ def calibrate_per_layer(
             del student
         else:
             passes[key] = -max_passes
-            cfg = build_calibrated_config(profile, preset, coverage="minmax", margin=margin)
+            cfg = build_calibrated_config(profile, preset, coverage="0", margin=margin)
             _fit_student_denominators(cfg, profile, margin)
             student = copy.deepcopy(stock)
             install_fhe_circuit(student, cfg)
-            apply_norm_mode(student, [i], norm_mode)
             student.eval()
             block = get_nemotron_backbone(student)[0].layers[i]
         if chain:
@@ -454,18 +455,88 @@ def _values(t: torch.Tensor) -> Any:
 
 
 def _norm_cfg(norm: PolyRMSNorm) -> dict[str, Any]:
-    cfg = {
-        "mode": norm.norm_mode,
+    """The inverse RMS the circuit evaluates: the Chebyshev series in ``v``, then ``newton_steps`` Newton steps
+    ``y <- y (3 - v y^2) / 2`` (WS2's soft norm is degree 15 and one step)."""
+    return {
         "deg": norm.deg,
+        "newton_steps": norm.newton_steps,
         "v_min": _values(norm.v_min_buf),
         "v_max": _values(norm.v_max_buf),
         "eps": norm.variance_epsilon,
         "cheb_coeffs": _values(norm.cheb_coeffs),
     }
-    if norm.norm_mode != "chebyshev":
-        cfg |= {"scale": _values(norm.norm_scale), "steps": norm.ns_steps}
-    return cfg
 
+
+_EXACT_FAMILY_ACTS = {
+    "mlp": lambda mixer: [("relu2", mixer.act_fn)] if isinstance(mixer, FHEMLP) else [],
+    "mamba_silu": lambda mixer: (
+        [("conv_silu", mixer.conv_silu), ("gate_silu", mixer.gate_silu)] if isinstance(mixer, FHEMamba2Mixer) else []),
+}
+
+
+EXACT_OP_DEGREES = (15, 31, 63, 127)
+
+
+def _fit_tracking(act: nn.Module, bound: float, rel_tol: float, max_deg: int) -> tuple[int, list[float], float]:
+    """The lowest degree in ``EXACT_OP_DEGREES`` (up to ``max_deg``) whose Chebyshev fit of ``act``'s exact function on
+    ``[-bound, bound]`` stays within ``rel_tol`` x max |f| on a dense grid; else ``max_deg``. Returns the degree, the
+    coefficients and the fit's sup error relative to max |f|."""
+    grid = np.linspace(-bound, bound, 20001)
+    exact = act._np_exact(grid)
+    scale = float(np.abs(exact).max())
+    for deg in [d for d in EXACT_OP_DEGREES if d < max_deg] + [max_deg]:
+        coeffs = fit_chebyshev_1d(act._np_exact, -bound, bound, deg)
+        err = float(np.abs(np.polynomial.chebyshev.chebval(grid / bound, coeffs) - exact).max()) / scale
+        if err <= rel_tol:
+            break
+    return deg, coeffs, err
+
+
+def _refit_exact_acts(layer: nn.Module, x: torch.Tensor, families: list[str], margin: float, max_deg: int,
+                      rel_tol: float = 1e-3) -> dict[str, Any]:
+    """Polynomials for the activations the source circuit holds exact (P1 keeps ReLU^2 and the Mamba SiLUs in
+    plaintext; an encrypted block must evaluate them) on ``[-b, b]``, ``b`` the largest |input| at an encrypted
+    position of this block's fixture run, widened by ``margin``, at the lowest degree that tracks the exact op (see
+    ``_fit_tracking``). The circuit was trained on the exact ops and its norm domains were calibrated on them: SiLU's
+    poles at +-i pi make a Chebyshev fit on +-18 converge only ~1.19x per degree, and a degree-15 SiLU there sends
+    P1c's layer-0 gated group norm 13x past its domain. No activation's input depends on its own output within a
+    block, so one run sets the domains; a second run checks they hold."""
+    acts = [pair for fam in families for pair in _EXACT_FAMILY_ACTS.get(fam, lambda _m: [])(layer.mixer)]
+    if not acts:
+        return {}
+
+    def max_inputs() -> dict[str, float]:
+        seen = {name: 0.0 for name, _ in acts}
+
+        def hook(name: str, act: nn.Module):
+            def fn(_m, args):
+                v = args[0].detach().float()
+                plain = act._plain_rows(v)
+                seen[name] = max(seen[name], float((v if plain is None else v.masked_fill(plain, 0.0)).abs().max()))
+            return fn
+
+        handles = [act.register_forward_pre_hook(hook(name, act)) for name, act in acts]
+        try:
+            _run_block(layer, x)
+        finally:
+            for h in handles:
+                h.remove()
+        return seen
+
+    seen = max_inputs()
+    fitted = {}
+    for name, act in acts:
+        if isinstance(act.cheb_coeffs, nn.Parameter):
+            raise ValueError(f"{name}: learnable coefficients cannot be refit for the encrypted circuit")
+        bound = (1.0 + margin) * seen[name]
+        deg, coeffs, err = _fit_tracking(act, bound, rel_tol, max_deg)
+        act.bound, act.deg = bound, deg
+        act._register_fp32_buffer("cheb_coeffs", coeffs)
+        fitted[name] = {"deg": deg, "bound": bound, "max_abs_input": seen[name], "fit_sup_error_rel": err}
+    check = max_inputs()
+    if any(check[name] > act.bound for name, act in acts):
+        raise ValueError(f"refit activation domains do not hold on a second run: {check} vs {fitted}")
+    return fitted
 
 
 def _act_cfg(act: nn.Module) -> dict[str, Any]:
@@ -499,9 +570,10 @@ def _export_mlp(layer: nn.Module, x: torch.Tensor) -> Export:
     assert isinstance(mixer, FHEMLP)
     token = x[0, -1]
     _set_collect([norm, mixer], True)
+    last = x.shape[1] - 1
     with torch.no_grad():
-        out = token + mixer(norm(token[None, None]))[0, 0]
-        prefix = x[:, :-1] + mixer(norm(x[:, :-1]))
+        out = token + mixer(_norm_at(layer, token[None, None], last))[0, 0]
+        prefix = x[:, :-1] + mixer(_norm_at(layer, x[:, :-1], 0))
     bounds = {"input": float(token.abs().max())}
     tel = _telemetry([norm, mixer])
     _set_collect([norm, mixer], False)
@@ -545,7 +617,7 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
 
     cache = _StepCache(layer_idx, mixer)
     with torch.no_grad():
-        prefix = x[:, :-1] + _mamba_steps(mixer, norm(x[:, :-1]), cache)
+        prefix = x[:, :-1] + _mamba_steps(mixer, _norm_at(layer, x[:, :-1], 0), cache)
     conv_before = cache.conv_states[layer_idx].clone()
     ssm_before = cache.ssm_states[layer_idx].clone()
 
@@ -566,7 +638,9 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
     gate_hook = gnorm.register_forward_pre_hook(gate_hook_fn)
     _set_collect([norm, mixer], True)
     with torch.no_grad():
-        out = token + mixer(norm(token[None, None]), cache=cache)[0, 0]
+        normed = _norm_at(layer, token[None, None], x.shape[1] - 1)
+        _mark_prefix(mixer, x.shape[1] - 1, 1)
+        out = token + mixer(normed, cache=cache)[0, 0]
     gate_hook.remove()
     gated_groups = torch.stack(gated).amax(0)
     bounds = {"input": float(token.abs().max()), "gated": float(gated_groups.max()),
@@ -667,10 +741,11 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int, decode: b
     decode_fit = None
     if decode:
         with torch.no_grad():
-            decode_fit = _fit_decode_row(mixer, norm(tokens[None]), margin)
+            decode_fit = _fit_decode_row(mixer, _norm_at(layer, tokens[None], 0), margin)
     _set_collect([norm, mixer], True)
     with torch.no_grad():
-        normed = norm(tokens[None])
+        normed = _norm_at(layer, tokens[None], 0)
+        _mark_prefix(mixer, 0, tokens.shape[0])
         out = tokens + mixer(normed)[0][0]
         k_all, v_all = mixer.k_proj(normed)[0], mixer.v_proj(normed)[0]
     encrypted = tokens[-1:] if decode else tokens
@@ -756,10 +831,10 @@ def export_blocks(
     prompt: str = DEFAULT_PROMPT,
     attn_seq_len: int = 8,
     attn_decode: bool = False,
-    norm_mode: str = "chebyshev",
     tiny: bool = False,
     stack: bool = False,
     calibration_margin: float = 0.1,
+    exact_op_deg: int = 127,
 ) -> list[dict[str, Any]]:
     """Export one fixture per layer; returns per-fixture provenance records.
 
@@ -767,8 +842,8 @@ def export_blocks(
     must be 0..k-1 and the last token's input is the polynomial student's own output of the
     previous layer (the embedding for layer 0), so the encrypted token chains exactly; the
     earlier tokens, whose recurrence builds the carried Mamba state, stay the stock hidden states
-    (the untrained student's own recurrence diverges over a long context). ``norm_mode``
-    replaces every exported norm's Chebyshev inverse RMS (see ``apply_norm_mode``).
+    (the untrained student's own recurrence diverges over a long context). With ``fhe_config`` the circuit's
+    plaintext prefix is kept: its positions take the exact ops in the reference, as in judged evaluation.
     """
     from transformers import AutoTokenizer  # noqa: PLC0415
 
@@ -783,29 +858,44 @@ def export_blocks(
         input_ids = tokenizer(prompt, return_tensors="pt").input_ids
     hidden = capture_layer_inputs(model, input_ids, layers)
 
-    if norm_mode not in NORM_MODE_CHOICES:
-        raise ValueError(f"norm_mode {norm_mode!r} is not one of {NORM_MODE_CHOICES}")
+    exact_families: list[str] = []
     if fhe_config is not None:
         cfg = FHECircuitConfig.load(fhe_config)
-        coeff_source = {"kind": "calibrated", "path": str(fhe_config), "sha256": hashlib.sha256(fhe_config.read_bytes()).hexdigest()}
+        exact_families = sorted(cfg.exact_ops)
+        if not attn_decode and any(cfg.layers[str(i)].block_type == "attention" for i in layers):
+            raise ValueError("with a calibrated circuit, attention is exported as a decode row (--attn-decode): its "
+                             "polynomial is fit there, and prefill rows would encrypt the plaintext prefix")
+        # Every op of an encrypted block is polynomial; the ones the source circuit held exact are fit per layer below.
+        cfg.exact_ops = []
+        coeff_source = {
+            "kind": "calibrated circuit",
+            "path": str(fhe_config),
+            "sha256": hashlib.sha256(fhe_config.read_bytes()).hexdigest(),
+            "weights": model_id,
+            "plaintext_prefix_tokens": cfg.plaintext_prefix_tokens,
+            "source_exact_ops": exact_families,
+            "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds "
+                    f"exact (plaintext) are made polynomial here on each layer's fixture input max |input| x "
+                    f"{1 + calibration_margin}, at the lowest degree in {EXACT_OP_DEGREES} (at most {exact_op_deg}) "
+                    "within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its "
+                    "shift, exp domain and 1/Z on the decode row",
+        }
     else:
         # Schema-default (and stock-trajectory) domains overflow the untrained student on real hidden states.
         cfg, passes = calibrate_per_layer(model, input_ids, model_id, revision, layers=layers, layer_inputs=hidden,
-                                          chain=stack, preset=preset, margin=calibration_margin, norm_mode=norm_mode)
+                                          chain=stack, preset=preset, margin=calibration_margin)
         coeff_source = {
-            "kind": "uncalibrated for the gate: WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
-            "method": f"calibrate_ckks.build_calibrated_config(coverage='minmax', margin={calibration_margin}) on the stock "
+            "kind": "WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
+            "method": f"calibrate_ckks.build_calibrated_config(coverage='0' (min/max), margin={calibration_margin}) on the "
                       "model's per-op input min/max over the prompt, then per requested layer widened to the student "
                       "block's own op inputs on that layer's fixture input until a pass widens nothing; attention 1/Z "
                       "refit on the student's polynomial denominators",
             "passes_per_layer": passes,
             "preset": preset,
         }
-    coeff_source["norm_mode"] = norm_mode
     if cfg.poly_alpha != 1.0:
         raise ValueError(f"the encrypted circuit is the alpha=1 polynomial student; config has poly_alpha={cfg.poly_alpha}")
     install_fhe_circuit(model, cfg)
-    apply_norm_mode(model, layers, norm_mode)
     model.eval()
     backbone, _ = get_nemotron_backbone(model)
 
@@ -815,6 +905,7 @@ def export_blocks(
         layer = backbone.layers[idx]
         bt = cfg.layers[str(idx)].block_type
         x = _chained(hidden[idx], last)
+        refit = _refit_exact_acts(layer, x, exact_families, calibration_margin, exact_op_deg)
         if bt == "mlp":
             meta, tensors, prov, following = _export_mlp(layer, x)
         elif bt == "mamba":
@@ -843,6 +934,7 @@ def export_blocks(
             "input_max_abs": float(x[0, -1].abs().max()),
             "reference_output_max_abs": float(np.abs(tensors["expected_output"]).max()),
             "coefficients": coeff_source,
+            **({"exact_op_refit": refit} if refit else {}),
             **prov,
         })
     return records
@@ -863,7 +955,6 @@ def main() -> None:
     parser.add_argument("--prompt", default=DEFAULT_PROMPT)
     parser.add_argument("--attn-seq-len", type=int, default=8)
     parser.add_argument("--attn-decode", action="store_true", help="attention: last prompt token against a key/value cache")
-    parser.add_argument("--norm-mode", default="chebyshev", choices=NORM_MODE_CHOICES)
     parser.add_argument("--tiny", action="store_true", help="random tiny NemotronH instead of the real checkpoint")
     parser.add_argument("--stack", action="store_true", help="chain layers 0..k-1 on the student's own hidden states")
     args = parser.parse_args()
@@ -877,7 +968,6 @@ def main() -> None:
         prompt=args.prompt,
         attn_seq_len=args.attn_seq_len,
         attn_decode=args.attn_decode,
-        norm_mode=args.norm_mode,
         tiny=args.tiny,
         stack=args.stack,
     )
