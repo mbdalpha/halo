@@ -16,6 +16,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from competition.fhe_nemotron import FHECircuitConfig, PolyRMSNorm, compute_ckks_budget, install_fhe_circuit  # noqa: E402
 from competition.fhe_nemotron.seq_calibrate import CalibrationSpec, calibrate_circuit, norm_poly  # noqa: E402
+from competition.fhe_nemotron.poly_ops import PlaintextPrefix  # noqa: E402
 from competition.fhe_nemotron.schema import eval_chebyshev_torch  # noqa: E402
 from competition.fhe_nemotron.tests.test_poly_ops import _stock_nemotron_h, _StockNemotronHRMSNorm  # noqa: E402
 
@@ -91,6 +92,22 @@ class TestNormDesigns(unittest.TestCase):
         self.assertLess(float(h.abs().max()), 3.0)
         med = torch.tensor([float(samples.median())], dtype=torch.float64)
         self.assertLess(abs(float(med.sqrt() * eval_chebyshev_torch(med, lo, hi, coeffs)) - 1.0), 0.3)
+
+    def test_prefix_outlier_far_outside_the_domain_leaves_gradients_finite(self) -> None:
+        """A plaintext-prefix token (exact there) with a variance 1e8 times the domain: the polynomial must not be
+        evaluated on it, or backward sends 0 * inf = NaN through the unselected branch."""
+        norm = PolyRMSNorm(_StockNemotronHRMSNorm(16), deg=15, v_min=0.5, v_max=2.0, train_safety_clamp=False)
+        norm.train()
+        norm.prefix = PlaintextPrefix(1)
+        norm.prefix.mask = torch.tensor([[True, False, False]])
+        x = torch.ones(1, 3, 16, requires_grad=True)
+        with torch.no_grad():
+            x[0, 0] = 1e4
+        out = norm(x)
+        out.square().sum().backward()
+        self.assertTrue(torch.isfinite(out).all())
+        self.assertTrue(torch.isfinite(x.grad).all())
+        self.assertTrue(torch.isfinite(norm.weight.grad).all())
 
     def test_newton_steps_approach_rsqrt_near_the_median(self) -> None:
         samples = torch.exp(torch.randn(10_000)) * 3.0

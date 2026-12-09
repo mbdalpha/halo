@@ -316,6 +316,8 @@ class _PolyElementwiseAct(FHEPolyModule):
             if (self.training and self.train_safety_clamp)
             else x_f
         )
+        if plain is not None:  # exact there; keep the unselected polynomial finite (see PolyRMSNorm._inv_rms)
+            x_eval = torch.where(plain, torch.zeros_like(x_eval), x_eval)
         poly = eval_chebyshev_torch(x_eval, -self.bound, self.bound, self.cheb_coeffs, cast_back=False)
         exact = self._torch_exact(x_f) if (self.alpha < 1.0 or plain is not None) else None
         return self._mix(exact, poly, plain).to(orig_dtype)
@@ -496,7 +498,10 @@ class PolyRMSNorm(FHEPolyModule):
         exact = torch.rsqrt(v) if (self.alpha < 1.0 or plain is not None or guard) else None
         if self.alpha <= 0.0:
             return exact
-        poly_inv = self._poly_inv_rms(v)
+        # Plaintext-prefix positions take the exact value; evaluating the polynomial on their (often massive) variances
+        # would overflow and send 0 * inf = NaN back through the unselected branch.
+        v_poly = v if plain is None else torch.where(plain, 0.5 * (self.v_min_buf + self.v_max_buf), v)
+        poly_inv = self._poly_inv_rms(v_poly)
         if guard:
             # Training only: a variance outside the domain takes the exact rsqrt, as a clamped polynomial would stop
             # normalizing and let activations compound across layers; L_var pulls it back in. Eval never does this.
@@ -646,6 +651,9 @@ class PolyMamba2Decay(FHEPolyModule):
                 u_eval = _ste_cheb_domain_clamp(u, u_lo, u_hi, self.deg)
             else:
                 u_eval = u
+            plain = self._plain_rows(u)
+            if plain is not None:  # exact there; keep the unselected polynomial finite (see PolyRMSNorm._inv_rms)
+                u_eval = torch.where(plain, 0.5 * (u_lo + u_hi), u_eval)
             dt_poly = eval_chebyshev_torch(u_eval, u_lo, u_hi, self.dt_cheb_coeffs, cast_back=False)
             dA_poly = eval_chebyshev_torch(u_eval, u_lo, u_hi, self.dA_cheb_coeffs, cast_back=False)
             return dt_poly, dA_poly, None
@@ -1667,6 +1675,8 @@ class FHEAttention(FHEPolyModule):
                 if (self.training and self.train_safety_clamp)
                 else s_shifted
             )
+            if plain_q is not None:  # exact rows; keep the unselected polynomial finite (see PolyRMSNorm._inv_rms)
+                s_eval = torch.where(plain_q, torch.full_like(s_eval, -0.5 * b_val), s_eval)
             if self.mode == "pow_exp":
                 w_unmasked = 1.0 + s_eval / self.exp_deg
                 for _ in range(self.exp_deg.bit_length() - 1):
