@@ -1,0 +1,127 @@
+{
+ "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+ "student": "/mnt/fhe/runs/pilot2-p1c-norms/checkpoint",
+ "slices": {
+  "wikitext103_test": "first 32 windows x 1024 tokens (BOS + text)",
+  "arc_challenge_test": "first 200 items, letter log-prob argmax, chat template, reasoning off",
+  "gsm8k_test": "first 256 items, greedy, reasoning off, 'The answer is' / last number"
+ },
+ "arms": {
+  "student_plaintext": {
+   "wikitext_ppl": {
+    "ppl": 12.838546358720508,
+    "nll": 2.552452079915205,
+    "tokens": 32608,
+    "nonfinite_positions": 0,
+    "wall_s": 2.6
+   },
+   "arc": {
+    "acc": 0.835,
+    "correct": 167,
+    "n": 200,
+    "wall_s": 9.2
+   },
+   "gsm8k": {
+    "acc": 0.76171875,
+    "correct": 195,
+    "n": 256,
+    "max_new_tokens": 256,
+    "use_cache": true,
+    "wall_s": 69.1,
+    "samples": [
+     {
+      "gold": "18",
+      "got": "18",
+      "ok": true,
+      "tail": "\n13 - 4 = 9 eggs left.\n\nStep 4: Calculate the money earned from selling the remaining eggs.  \nShe sells each egg for $2.  \n9 eggs \u00d7 $2 = $18.\n\nThe answer is 18."
+     },
+     {
+      "gold": "3",
+      "got": "3",
+      "ok": true,
+      "tail": "tep 3: Add the blue and white fibers together to find the total number of bolts.  \nTotal bolts = blue fibers + white fibers = 2 + 1 = 3 bolts.\n\nThe answer is 3."
+     },
+     {
+      "gold": "70000",
+      "got": "-10000",
+      "ok": false,
+      "tail": "of $80,000 = 1.5 \u00d7 $80,000 = $120,000.\n\nStep 3: Calculate the profit.  \nProfit = New value \u2212 Total cost = $120,000 \u2212 $130,000 = \u2212$10,000.\n\nThe answer is -10000."
+     },
+     {
+      "gold": "540",
+      "got": "540",
+      "ok": true,
+      "tail": "of each sprint.  \nEach sprint is 60 meters.\n\nStep 5: Calculate the total distance per week.  \n9 sprints \u00d7 60 meters per sprint = 540 meters.\n\nThe answer is 540."
+     }
+    ]
+   }
+  },
+  "student_fhe_recal": {
+   "wikitext_ppl": {
+    "ppl": 13.470622267529231,
+    "nll": 2.600511185905299,
+    "tokens": 32608,
+    "nonfinite_positions": 0,
+    "wall_s": 3.0,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0,
+     "out_of_range_act_frac": 0.0,
+     "median_var_ratio": 3.5060026427006727,
+     "p99_var_ratio": 54.69573284308818
+    }
+   },
+   "arc": {
+    "acc": 0.785,
+    "correct": 157,
+    "n": 200,
+    "wall_s": 13.6
+   },
+   "gsm8k": {
+    "acc": 0.828125,
+    "correct": 53,
+    "n": 64,
+    "max_new_tokens": 256,
+    "use_cache": false,
+    "wall_s": 375.9,
+    "samples": [
+     {
+      "gold": "18",
+      "got": "18",
+      "ok": true,
+      "tail": " + 4 = 7 eggs.  \nThe number of eggs left to sell is 16 - 7 = 9 eggs.  \nShe sells each egg for $2.  \nSo, her daily earnings are 9 \u00d7 $2 = $18.  \nThe answer is 18."
+     },
+     {
+      "gold": "3",
+      "got": "3",
+      "ok": true,
+      "tail": " = 1. So, 1 bolt of white fiber is needed.\n\nStep 3: Add the blue and white fibers together.  \n2 bolts (blue) + 1 bolt (white) = 3 bolts total.\n\nThe answer is 3."
+     },
+     {
+      "gold": "70000",
+      "got": "70000",
+      "ok": true,
+      "tail": "f the house is $80,000 + $120,000 = $200,000.\n\nStep 3: Find the profit.  \nProfit = New value - Total cost = $200,000 - $130,000 = $70,000.\n\nThe answer is 70000."
+     },
+     {
+      "gold": "540",
+      "got": "540",
+      "ok": true,
+      "tail": "h sprint is 60 meters.\n\nStep 5: Calculate the total distance run per week.  \nTotal distance = 9 sprints \u00d7 60 meters per sprint = 540 meters.\n\nThe answer is 540."
+     }
+    ]
+   },
+   "circuit": {
+    "path": "/mnt/fhe/runs/gate-p1c-recal/diag/fhe_circuit_config_g15.json",
+    "exact_ops": [
+     "attn",
+     "mamba_silu",
+     "mlp"
+    ],
+    "total_ckks_levels": 789,
+    "estimated_refreshes_per_token": 72,
+    "median_norm_var_ratio": 1000000.0012368812,
+    "p99_norm_var_ratio": 1000000.0519597162
+   }
+  }
+ }
+}

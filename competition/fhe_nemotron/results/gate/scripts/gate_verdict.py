@@ -17,7 +17,7 @@ def acc(arm: dict, task: str) -> float | None:
 def verdict(refs: dict, name: str, pilot: dict, base_fhe_arm: str) -> dict:
     base = refs["arms"]["base_plaintext"]
     base_fhe = refs["arms"][base_fhe_arm]
-    fhe = pilot["arms"]["student_fhe_pilot"]
+    fhe = next(arm for name, arm in pilot["arms"].items() if name.startswith("student_fhe_"))
     plain = pilot["arms"]["student_plaintext"]
     base_ppl = base["wikitext_ppl"]["ppl"]
     ratio = fhe["wikitext_ppl"].get("telemetry", {}).get("median_var_ratio")
@@ -38,6 +38,7 @@ def verdict(refs: dict, name: str, pilot: dict, base_fhe_arm: str) -> dict:
             "base_fhe": {"arm": base_fhe_arm, "ppl": base_fhe["wikitext_ppl"]["ppl"], "arc": acc(base_fhe, "arc"),
                          "gsm8k": acc(base_fhe, "gsm8k")},
             "student_fhe": {"ppl": fhe["wikitext_ppl"]["ppl"], "arc": acc(fhe, "arc"), "gsm8k": acc(fhe, "gsm8k"),
+                            "nonfinite_positions": fhe["wikitext_ppl"]["nonfinite_positions"],
                             "telemetry": fhe["wikitext_ppl"].get("telemetry"), "circuit": fhe.get("circuit")},
             "student_plaintext": {"ppl": plain["wikitext_ppl"]["ppl"], "arc": acc(plain, "arc"),
                                   "gsm8k": acc(plain, "gsm8k")},
