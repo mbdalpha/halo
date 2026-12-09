@@ -82,9 +82,8 @@ run before any scoring.
   numeric     an answer ("answer", "final_answer", "target", "expected") that parses as a number, GSM8K's
               "... #### 42" included; the model's \\boxed{} or last number must equal it.
   short_answer  any other answer string, or a list of accepted strings (also as "answers"); the model's
-              \\boxed{}, "Answer:" line or final line
-              must match one after lowercasing and dropping punctuation and articles ("match": "exact" compares
-              stripped strings instead).
+              \\boxed{}, "Answer:" line or final line must match one after lowercasing and dropping punctuation
+              and articles ("match": "exact" compares stripped strings instead).
   perplexity  a "text" field and no answer; adds to the file's perplexity.
 """
 
