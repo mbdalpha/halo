@@ -12,15 +12,6 @@ import (
 	"github.com/tuneinsight/lattigo/v6/utils/bignum"
 )
 
-// ChebPolySpec defines a 1D Chebyshev polynomial sum_{k=0}^{d} c_k T_k(t)
-// where t = (2*x - (hi + lo)) / (hi - lo) maps [lo, hi] -> [-1, 1].
-type ChebPolySpec struct {
-	Deg    int       `json:"deg"`
-	Lo     float64   `json:"lo"`
-	Hi     float64   `json:"hi"`
-	Coeffs []float64 `json:"cheb_coeffs"`
-}
-
 // EvalChebyshevPlain evaluates a Chebyshev polynomial in float64 via exact Clenshaw recurrence.
 func EvalChebyshevPlain(x, lo, hi float64, coeffs []float64) float64 {
 	if len(coeffs) == 0 {
@@ -122,7 +113,8 @@ func EvalChebyshevNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, coeffs []floa
 		return nil, fmt.Errorf("empty Chebyshev coefficients")
 	}
 	deg := len(coeffs) - 1
-	if err := ctx.RequireLevel(t, ChebDepth(deg)); err != nil {
+	t, err := ctx.Ready(t, ChebDepth(deg))
+	if err != nil {
 		return nil, fmt.Errorf("cheb(deg=%d): %w", deg, err)
 	}
 
@@ -160,13 +152,6 @@ func EvalChebyshevNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, coeffs []floa
 
 // EvalChebyshev evaluates a 1D Chebyshev polynomial on [lo, hi] directly on ct.
 func EvalChebyshev(ctx *CKKSContext, ct *rlwe.Ciphertext, lo, hi float64, coeffs []float64) (*rlwe.Ciphertext, error) {
-	extra := 0
-	if math.Abs(lo+1.0) >= 1e-12 || math.Abs(hi-1.0) >= 1e-12 {
-		extra = 1
-	}
-	if err := ctx.RequireLevel(ct, ChebDepth(len(coeffs)-1)+extra); err != nil {
-		return nil, fmt.Errorf("cheb [%g,%g] deg=%d: %w", lo, hi, len(coeffs)-1, err)
-	}
 	t, err := NormalizeToChebDomain(ctx, ct, lo, hi)
 	if err != nil {
 		return nil, err
@@ -182,7 +167,8 @@ func EvalChebyshevVectorNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, polys [
 		return nil, fmt.Errorf("empty polynomial vector")
 	}
 	deg := len(polys[0]) - 1
-	if err := ctx.RequireLevel(t, ChebDepth(deg)); err != nil {
+	t, err := ctx.Ready(t, ChebDepth(deg))
+	if err != nil {
 		return nil, fmt.Errorf("cheb vector(deg=%d): %w", deg, err)
 	}
 
@@ -267,7 +253,8 @@ func EvalChebyshevVectorPairNormalized(
 		outB, err := EvalChebyshevVectorNormalized(ctx, t, polysB, mapping)
 		return outA, outB, err
 	}
-	if err := ctx.RequireLevel(t, ChebDepth(deg)); err != nil {
+	t, err := ctx.Ready(t, ChebDepth(deg))
+	if err != nil {
 		return nil, nil, fmt.Errorf("cheb pair(deg=%d): %w", deg, err)
 	}
 

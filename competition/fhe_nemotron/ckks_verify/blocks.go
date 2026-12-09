@@ -115,38 +115,71 @@ type BlockFixture struct {
 
 // BlockReceipt is what one encrypted block evaluation measured.
 type BlockReceipt struct {
-	BlockName            string       `json:"block_name"`
-	BlockType            string       `json:"block_type"`
-	LayerIndex           int          `json:"layer_index"`
-	Mode                 string       `json:"mode"`
-	Preset               string       `json:"preset"`
-	Profile              string       `json:"profile"`
-	RingDegree           int          `json:"ring_degree"`
-	Slots                int          `json:"slots"`
-	MaxLevel             int          `json:"max_level"`
-	LevelsConsumed       int          `json:"levels_consumed"`
-	Bootstraps           int          `json:"bootstraps"`
-	GaloisKeys           int          `json:"galois_keys"`
-	Workers              int          `json:"workers"`
-	MaxAbsError          float64      `json:"max_abs_error"`
-	RMSE                 float64      `json:"rmse"`
-	RelativeL2Error      float64      `json:"relative_l2_error"`
-	StateMaxAbsError     float64      `json:"state_max_abs_error,omitempty"`
-	StateRMSE            float64      `json:"state_rmse,omitempty"`
-	StateRelativeL2Error float64      `json:"state_relative_l2_error,omitempty"`
-	NumCheckedValues     int          `json:"num_checked_values"`
-	KeygenTimeS          float64      `json:"keygen_time_s"`
-	EncryptTimeS         float64      `json:"encrypt_time_s"`
-	EvalTimeS            float64      `json:"eval_time_s"`
-	DecryptTimeS         float64      `json:"decrypt_time_s"`
-	WallTimeS            float64      `json:"wall_time_s"`
-	FixtureSHA256        string       `json:"fixture_sha256"`
-	Tolerance            float64      `json:"tolerance"`
-	Passed               bool         `json:"passed"`
-	SecuritySpec         SecuritySpec `json:"security_spec"`
+	BlockName      string             `json:"block_name"`
+	BlockType      string             `json:"block_type"`
+	LayerIndex     int                `json:"layer_index"`
+	Mode           string             `json:"mode"`
+	Preset         string             `json:"preset"`
+	Profile        string             `json:"profile"`
+	RingDegree     int                `json:"ring_degree"`
+	Slots          int                `json:"slots"`
+	MaxLevel       int                `json:"max_level"`
+	LevelsConsumed int                `json:"levels_consumed"`
+	GaloisKeys     int                `json:"galois_keys"`
+	Workers        int                `json:"workers"`
+	RefreshStats                      // bootstraps (bootstrapping profiles only)
+	PhaseTimesS    map[string]float64 `json:"phase_times_s,omitempty"`
+	BlockErrors                       // vs the fixture's expected output and SSM state
+	KeygenTimeS    float64            `json:"keygen_time_s"`
+	EncryptTimeS   float64            `json:"encrypt_time_s"`
+	EvalTimeS      float64            `json:"eval_time_s"`
+	DecryptTimeS   float64            `json:"decrypt_time_s"`
+	WallTimeS      float64            `json:"wall_time_s"`
+	FixtureSHA256  string             `json:"fixture_sha256"`
+	Tolerance      float64            `json:"tolerance"`
+	Passed         bool               `json:"passed"`
+	SecuritySpec   SecuritySpec       `json:"security_spec"`
 
 	Observed      []float64 `json:"-"`
 	ObservedState []float64 `json:"-"`
+}
+
+// BlockErrors compares decrypted outputs (and the Mamba SSM state) with the fixture.
+type BlockErrors struct {
+	MaxAbsError          float64 `json:"max_abs_error"`
+	RMSE                 float64 `json:"rmse"`
+	RelativeL2Error      float64 `json:"relative_l2_error"`
+	StateMaxAbsError     float64 `json:"state_max_abs_error,omitempty"`
+	StateRMSE            float64 `json:"state_rmse,omitempty"`
+	StateRelativeL2Error float64 `json:"state_relative_l2_error,omitempty"`
+	NumCheckedValues     int     `json:"num_checked_values"`
+}
+
+func compareBlock(f *BlockFixture, observed, obsState []float64) (BlockErrors, error) {
+	var e BlockErrors
+	expected, err := f.Tensor("expected_output")
+	if err != nil {
+		return e, err
+	}
+	if e.MaxAbsError, e.RMSE, e.RelativeL2Error, err = ComputeErrorMetrics(observed, expected); err != nil {
+		return e, err
+	}
+	e.NumCheckedValues = len(expected)
+	if obsState != nil {
+		expState, err := f.Tensor("expected_ssm_state")
+		if err != nil {
+			return e, err
+		}
+		if e.StateMaxAbsError, e.StateRMSE, e.StateRelativeL2Error, err = ComputeErrorMetrics(obsState, expState); err != nil {
+			return e, err
+		}
+		e.NumCheckedValues += len(expState)
+	}
+	return e, nil
+}
+
+func (e BlockErrors) within(tol float64) bool {
+	return e.MaxAbsError < tol && e.StateMaxAbsError < tol
 }
 
 // LoadBlockFixture reads a manifest and its weights file and digests both.
@@ -258,9 +291,7 @@ func ComputeErrorMetrics(observed, expected []float64) (maxAbs, rmse, relL2 floa
 }
 
 type blockTimer struct {
-	start                       time.Time
-	keygen, encrypt, eval, decr float64
-	mark                        time.Time
+	start, mark time.Time
 }
 
 func newBlockTimer() *blockTimer {
@@ -275,844 +306,247 @@ func (t *blockTimer) lap() float64 {
 	return d
 }
 
-func buildReceipt(f *BlockFixture, ctx *CKKSContext, mode string, t *blockTimer, tol float64,
-	observed, expected, obsState, expState []float64,
-) (*BlockReceipt, error) {
-	maxAbs, rmse, relL2, err := ComputeErrorMetrics(observed, expected)
+// encryptTokens encrypts the fixture input, one ciphertext per token tiled with period NextPow2(hidden).
+func encryptTokens(ctx *CKKSContext, f *BlockFixture) ([]*rlwe.Ciphertext, error) {
+	input, err := f.Tensor("input")
 	if err != nil {
 		return nil, err
 	}
-	r := &BlockReceipt{
-		BlockName:        f.BlockName,
-		BlockType:        f.BlockType,
-		LayerIndex:       f.LayerIndex,
-		Mode:             mode,
-		Preset:           f.Preset,
-		Profile:          ctx.Spec.Profile,
-		RingDegree:       ctx.Spec.RingDegree,
-		Slots:            ctx.Slots,
-		MaxLevel:         ctx.Params.MaxLevel(),
-		LevelsConsumed:   ctx.LevelsConsumed(),
-		GaloisKeys:       ctx.GaloisKeys,
-		Workers:          ctx.Workers,
-		MaxAbsError:      maxAbs,
-		RMSE:             rmse,
-		RelativeL2Error:  relL2,
-		NumCheckedValues: len(expected) + len(expState),
-		KeygenTimeS:      t.keygen,
-		EncryptTimeS:     t.encrypt,
-		EvalTimeS:        t.eval,
-		DecryptTimeS:     t.decr,
-		WallTimeS:        time.Since(t.start).Seconds(),
-		FixtureSHA256:    f.FixtureSHA256,
-		Tolerance:        tol,
-		SecuritySpec:     ctx.Spec,
-		Observed:         observed,
-		ObservedState:    obsState,
+	d := f.HiddenSize
+	if d <= 0 || len(input)%d != 0 {
+		return nil, fmt.Errorf("input length %d is not a multiple of hidden_size %d", len(input), d)
 	}
-	r.Passed = maxAbs < tol
-	if len(expState) > 0 {
-		if r.StateMaxAbsError, r.StateRMSE, r.StateRelativeL2Error, err = ComputeErrorMetrics(obsState, expState); err != nil {
+	cts := make([]*rlwe.Ciphertext, len(input)/d)
+	for i := range cts {
+		if cts[i], err = ctx.Encrypt(TileVector(input[i*d:(i+1)*d], NextPow2(d), ctx.Slots)); err != nil {
 			return nil, err
 		}
-		r.Passed = r.Passed && r.StateMaxAbsError < tol
 	}
-	return r, nil
+	return cts, nil
 }
 
-// HomomorphicPolyRMSNorm evaluates gain * x * p(sum(x^2)/d + eps) on x tiled with period tileSize.
-func HomomorphicPolyRMSNorm(ctx *CKKSContext, x *rlwe.Ciphertext, gain []float64, d, tileSize int, cfg *NormConfig) (*rlwe.Ciphertext, error) {
-	span := cfg.VMax - cfg.VMin
-	if span <= 0 {
-		return nil, fmt.Errorf("invalid PolyRMSNorm interval [%.6g, %.6g]", cfg.VMin, cfg.VMax)
-	}
-	// An exact power-of-two gain keeps x^2 well above the CKKS noise when the variance is tiny.
-	amp := math.Exp2(math.Max(0, math.Floor(-math.Log2(cfg.VMax)/2.0)))
-	ampX := x
-	if amp > 1 {
-		var err error
-		if ampX, err = ctx.Eval.MulNew(x, int64(amp)); err != nil {
-			return nil, fmt.Errorf("rms amplify: %w", err)
+func decryptTokens(ctx *CKKSContext, cts []*rlwe.Ciphertext, d int) ([]float64, error) {
+	out := make([]float64, 0, len(cts)*d)
+	for _, ct := range cts {
+		dec, err := ctx.Decrypt(ct, d)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, dec...)
 	}
-	sq, err := ctx.MulRelinRescale(ampX, ampX)
-	if err != nil {
-		return nil, fmt.Errorf("rms square: %w", err)
-	}
-	sumSq, err := ctx.SumWithinBlocks(sq, tileSize)
-	if err != nil {
-		return nil, fmt.Errorf("rms inner sum: %w", err)
-	}
-	t, err := ctx.MulScalarRescale(sumSq, 2.0/(span*amp*amp*float64(d)), ctx.Params.DefaultScale())
-	if err != nil {
-		return nil, fmt.Errorf("rms scale mean sq: %w", err)
-	}
-	if err := ctx.Eval.Add(t, (2.0*cfg.Eps-cfg.VMin-cfg.VMax)/span, t); err != nil {
-		return nil, fmt.Errorf("rms offset: %w", err)
-	}
-	scaled := make([]float64, len(cfg.ChebCoeffs))
-	for i, c := range cfg.ChebCoeffs {
-		scaled[i] = c / amp
-	}
-	invRMS, err := EvalChebyshevNormalized(ctx, t, scaled)
-	if err != nil {
-		return nil, fmt.Errorf("rms chebyshev: %w", err)
-	}
-	weighted, err := ctx.MulPlainRescale(ampX, TileVector(gain, tileSize, ctx.Slots), ctx.Params.DefaultScale())
-	if err != nil {
-		return nil, fmt.Errorf("rms gain: %w", err)
-	}
-	return ctx.MulRelinRescale(weighted, invRMS)
+	return out, nil
 }
 
-// HomomorphicGroupPolyRMSNorm normalizes nGroups groups of groupSize channels, group g packed
-// at [g*groupPad, g*groupPad+groupSize) and tiled with period len(packedGain).
-func HomomorphicGroupPolyRMSNorm(ctx *CKKSContext, x *rlwe.Ciphertext, packedGain []float64, nGroups, groupSize, groupPad int, cfg *GroupNormConfig) (*rlwe.Ciphertext, error) {
-	if len(cfg.VMin) != nGroups || len(cfg.VMax) != nGroups || len(cfg.ChebCoeffs) != nGroups {
-		return nil, fmt.Errorf("group norm expects %d groups, got vmin=%d vmax=%d coeffs=%d", nGroups, len(cfg.VMin), len(cfg.VMax), len(cfg.ChebCoeffs))
-	}
-	period := len(packedGain)
-	maxV := 0.0
-	for _, v := range cfg.VMax {
-		maxV = math.Max(maxV, v)
-	}
-	amp := math.Exp2(math.Max(0, math.Floor(-math.Log2(maxV)/2.0)))
-	ampX := x
-	if amp > 1 {
-		var err error
-		if ampX, err = ctx.Eval.MulNew(x, int64(amp)); err != nil {
-			return nil, fmt.Errorf("group rms amplify: %w", err)
-		}
-	}
-	sq, err := ctx.MulRelinRescale(ampX, ampX)
-	if err != nil {
-		return nil, fmt.Errorf("group rms square: %w", err)
-	}
-	sumHead, err := ctx.SumWithinBlocks(sq, groupPad)
-	if err != nil {
-		return nil, fmt.Errorf("group rms block sum: %w", err)
-	}
-	maskScale := make([]float64, ctx.Slots)
-	offset := make([]float64, ctx.Slots)
-	for base := 0; base < ctx.Slots; base += period {
-		for g := 0; g < nGroups; g++ {
-			span := cfg.VMax[g] - cfg.VMin[g]
-			if span <= 0 {
-				return nil, fmt.Errorf("invalid group %d norm interval [%.6g, %.6g]", g, cfg.VMin[g], cfg.VMax[g])
-			}
-			maskScale[base+g*groupPad] = 2.0 / (span * amp * amp * float64(groupSize))
-			for j := 0; j < groupPad; j++ {
-				offset[base+g*groupPad+j] = (2.0*cfg.Eps - cfg.VMin[g] - cfg.VMax[g]) / span
-			}
-		}
-	}
-	masked, err := ctx.MulPlainRescale(sumHead, maskScale, ctx.Params.DefaultScale())
-	if err != nil {
-		return nil, fmt.Errorf("group rms mask+scale: %w", err)
-	}
-	t, err := ctx.ReplicateWithinBlock(masked, groupPad)
-	if err != nil {
-		return nil, fmt.Errorf("group rms replicate: %w", err)
-	}
-	if err := ctx.Eval.Add(t, offset, t); err != nil {
-		return nil, fmt.Errorf("group rms add offset: %w", err)
-	}
-	polys := make([][]float64, nGroups)
-	mapping := make(map[int][]int, nGroups)
-	for g := 0; g < nGroups; g++ {
-		polys[g] = make([]float64, len(cfg.ChebCoeffs[g]))
-		for k, c := range cfg.ChebCoeffs[g] {
-			polys[g][k] = c / amp
-		}
-		for base := 0; base < ctx.Slots; base += period {
-			for j := 0; j < groupSize; j++ {
-				mapping[g] = append(mapping[g], base+g*groupPad+j)
-			}
-		}
-	}
-	invRMS, err := EvalChebyshevVectorNormalized(ctx, t, polys, mapping)
-	if err != nil {
-		return nil, fmt.Errorf("group rms cheb vector: %w", err)
-	}
-	weighted, err := ctx.MulPlainRescale(ampX, TileVector(packedGain, period, ctx.Slots), ctx.Params.DefaultScale())
-	if err != nil {
-		return nil, fmt.Errorf("group rms gain: %w", err)
-	}
-	return ctx.MulRelinRescale(weighted, invRMS)
-}
-
-// VerifyMLPBlock runs x + down(PolyReLU2(up(PolyRMSNorm(x)))) on one encrypted token.
-func VerifyMLPBlock(f *BlockFixture, profile ProfileName, tol float64, workers int) (*BlockReceipt, error) {
-	tm := newBlockTimer()
-	dModel, dInter := f.HiddenSize, f.IntermediateSize
-	if dModel <= 0 || dInter <= 0 || f.Norm == nil || f.ReLU2 == nil {
-		return nil, fmt.Errorf("invalid MLP fixture metadata")
-	}
-	pHid, pInter := NextPow2(dModel), NextPow2(dInter)
-	slots := max(pHid, pInter)
-	ts, err := f.tensors("input", "norm_weight", "up_proj", "down_proj", "up_bias?", "down_bias?", "expected_output")
-	if err != nil {
-		return nil, err
-	}
-
-	rots := CollectBlockSumRotations(nil, pHid, false)
-	rots = CollectMatVecRotations(rots, pHid, pInter)
-	rots = CollectMatVecRotations(rots, pInter, pHid)
-	ctx, err := NewCKKSContext(profile, slots, rots, workers)
-	if err != nil {
-		return nil, err
-	}
-	tm.keygen = tm.lap()
-
-	// PolyReLU2 runs on [-1, 1]: fold 1/bound into up_proj.
-	invR := 1.0 / f.ReLU2.Bound
-	upScaled := scaled(ts["up_proj"], invR)
-	upBias := scaled(ts["up_bias"], invR)
-
-	xCt, err := ctx.Encrypt(TileVector(ts["input"], pHid, slots))
-	if err != nil {
-		return nil, err
-	}
-	tm.encrypt = tm.lap()
-
-	normed, err := HomomorphicPolyRMSNorm(ctx, xCt, ts["norm_weight"], dModel, pHid, f.Norm)
-	if err != nil {
-		return nil, fmt.Errorf("MLP PolyRMSNorm: %w", err)
-	}
-	babies, err := ctx.BabySteps(normed, pHid, pInter)
-	if err != nil {
-		return nil, err
-	}
-	upCt, err := ctx.MatVecBSGS(normed, babies, upScaled, dInter, dModel, pHid, pInter, upBias, ctx.Params.DefaultScale())
-	if err != nil {
-		return nil, fmt.Errorf("MLP up_proj: %w", err)
-	}
-	actCt, err := EvalChebyshevNormalized(ctx, upCt, f.ReLU2.ChebCoeffs)
-	if err != nil {
-		return nil, fmt.Errorf("MLP PolyReLU2: %w", err)
-	}
-	if babies, err = ctx.BabySteps(actCt, pInter, pHid); err != nil {
-		return nil, err
-	}
-	downCt, err := ctx.MatVecBSGS(actCt, babies, ts["down_proj"], dModel, dInter, pInter, pHid, ts["down_bias"], xCt.Scale)
-	if err != nil {
-		return nil, fmt.Errorf("MLP down_proj: %w", err)
-	}
-	outCt, err := ctx.AddAligned(downCt, xCt)
-	if err != nil {
-		return nil, fmt.Errorf("MLP residual: %w", err)
-	}
-	tm.eval = tm.lap()
-
-	observed, err := ctx.Decrypt(outCt, dModel)
-	if err != nil {
-		return nil, err
-	}
-	tm.decr = tm.lap()
-	return buildReceipt(f, ctx, "poly_relu2", tm, tol, observed, ts["expected_output"], nil, nil)
-}
-
-func scaled(v []float64, s float64) []float64 {
-	if v == nil {
-		return nil
-	}
-	out := make([]float64, len(v))
-	for i, x := range v {
-		out[i] = x * s
-	}
-	return out
-}
-
-// VerifyMamba2Block runs one single-token recurrent step of the Mamba-2 block with an
-// encrypted input, encrypted conv state and encrypted SSM state:
-// PolyRMSNorm -> in_proj -> conv1d -> PolySiLU -> PolyMamba2Decay -> h = h*dA + dt*x*B ->
-// y = h.C + D*x -> GroupPolyRMSNorm(y * PolySiLU(z)) -> out_proj + residual.
-func VerifyMamba2Block(f *BlockFixture, profile ProfileName, tol float64, workers int) (*BlockReceipt, error) {
-	tm := newBlockTimer()
-	dModel, nHeads, headDim := f.HiddenSize, f.MambaNumHeads, f.MambaHeadDim
-	nGroups, dState, convK := f.NGroups, f.SSMStateSize, f.ConvKernel
-	if dModel <= 0 || nHeads <= 0 || headDim <= 0 || nGroups <= 0 || dState <= 0 || convK <= 0 || nHeads%nGroups != 0 {
-		return nil, fmt.Errorf("invalid Mamba-2 fixture dimensions")
-	}
-	if f.Norm == nil || f.ConvSiLU == nil || f.GateSiLU == nil || f.MambaDecay == nil || f.GroupNorm == nil {
-		return nil, fmt.Errorf("missing Mamba-2 polynomial configs")
-	}
-	decay := f.MambaDecay
-	if decay.Mode != "poly_selective" && decay.Mode != "static" {
-		return nil, fmt.Errorf("unknown Mamba decay mode %q", decay.Mode)
-	}
-
-	dInner := nHeads * headDim
-	headsPerGroup := nHeads / nGroups
-	groupSize := headsPerGroup * headDim
-	convDim := dInner + 2*nGroups*dState
-	pHid := NextPow2(dModel)
-	groupPad := max(NextPow2(groupSize), NextPow2(dState))
-	pInner := NextPow2(nGroups) * groupPad
-	slots := max(pHid, pInner)
-	innerSlot := func(h, p int) int { return (h/headsPerGroup)*groupPad + (h%headsPerGroup)*headDim + p }
-	bcSlot := func(g, n int) int { return g*groupPad + n }
-
-	ts, err := f.tensors("input", "norm_weight", "in_proj", "conv_weight", "conv_bias", "dt_bias", "D",
-		"group_norm_weight", "out_proj", "conv_state", "ssm_state", "expected_output", "expected_ssm_state?")
-	if err != nil {
-		return nil, err
-	}
-	inProj, convWeight, convBias := ts["in_proj"], ts["conv_weight"], ts["conv_bias"]
-	if len(inProj) != (dInner+convDim+nHeads)*dModel || len(convWeight) != convDim*convK ||
-		len(ts["conv_state"]) != (convK-1)*convDim || len(ts["ssm_state"]) != dInner*dState {
-		return nil, fmt.Errorf("Mamba-2 tensor sizes do not match the fixture dimensions")
-	}
-
-	rots := CollectBlockSumRotations(nil, pHid, false)
-	rots = CollectMatVecRotations(rots, pHid, pInner)
-	rots = CollectMatVecRotations(rots, pInner, pHid)
-	rots = CollectBlockSumRotations(rots, groupPad, true)
-	ctx, err := NewCKKSContext(profile, slots, rots, workers)
-	if err != nil {
-		return nil, err
-	}
-	tm.keygen = tm.lap()
-
-	// in_proj rows are [z | x B C | dt]; repack each output into the group-aligned pInner layout.
-	// z and the conv taps are scaled by 1/bound so PolySiLU runs on [-1, 1]; dt is mapped to [-1, 1].
-	rowOf := func(r int) []float64 { return inProj[r*dModel : (r+1)*dModel] }
-	pack := func(dst []float64, slot int, row []float64, s float64) {
-		for c, w := range row {
-			dst[slot*dModel+c] = w * s
-		}
-	}
-	wZ := make([]float64, pInner*dModel)
-	wX := make([]float64, pInner*dModel)
-	wB := make([]float64, pInner*dModel)
-	wC := make([]float64, pInner*dModel)
-	wDt := make([]float64, pInner*dModel)
-	dtOffset := make([]float64, pInner)
-	invGate := 1.0 / f.GateSiLU.Bound
-	for h := 0; h < nHeads; h++ {
-		for p := 0; p < headDim; p++ {
-			ch, s := h*headDim+p, innerSlot(h, p)
-			pack(wZ, s, rowOf(ch), invGate)
-			pack(wX, s, rowOf(dInner+ch), 1)
-			if decay.Mode == "poly_selective" {
-				span := decay.UMax[h] - decay.UMin[h]
-				pack(wDt, s, rowOf(dInner+convDim+h), 2.0/span)
-				dtOffset[s] = (2.0*ts["dt_bias"][h] - (decay.UMax[h] + decay.UMin[h])) / span
-			}
-		}
-	}
-	for g := 0; g < nGroups; g++ {
-		for n := 0; n < dState; n++ {
-			gn, s := g*dState+n, bcSlot(g, n)
-			pack(wB, s, rowOf(2*dInner+gn), 1)
-			pack(wC, s, rowOf(2*dInner+nGroups*dState+gn), 1)
-		}
-	}
-
-	// convSlot[ch] is the pInner slot of conv channel ch within its x, B or C ciphertext.
-	convPart := make([]int, convDim)
-	convSlot := make([]int, convDim)
-	for h := 0; h < nHeads; h++ {
-		for p := 0; p < headDim; p++ {
-			convPart[h*headDim+p], convSlot[h*headDim+p] = 0, innerSlot(h, p)
-		}
-	}
-	for g := 0; g < nGroups; g++ {
-		for n := 0; n < dState; n++ {
-			convPart[dInner+g*dState+n], convSlot[dInner+g*dState+n] = 1, bcSlot(g, n)
-			convPart[dInner+nGroups*dState+g*dState+n], convSlot[dInner+nGroups*dState+g*dState+n] = 2, bcSlot(g, n)
-		}
-	}
-	invConv := 1.0 / f.ConvSiLU.Bound
-	var convW [3][][]float64
-	var convB [3][]float64
-	var prevVals [3][][]float64
-	for part := 0; part < 3; part++ {
-		convB[part] = make([]float64, pInner)
-		convW[part] = make([][]float64, convK)
-		for k := range convW[part] {
-			convW[part][k] = make([]float64, pInner)
-		}
-		prevVals[part] = make([][]float64, convK-1)
-		for k := range prevVals[part] {
-			prevVals[part][k] = make([]float64, pInner)
-		}
-	}
-	for ch := 0; ch < convDim; ch++ {
-		part, s := convPart[ch], convSlot[ch]
-		convB[part][s] = convBias[ch] * invConv
-		for k := 0; k < convK; k++ {
-			convW[part][k][s] = convWeight[ch*convK+k] * invConv
-		}
-		for k := 0; k < convK-1; k++ {
-			prevVals[part][k][s] = ts["conv_state"][k*convDim+ch]
-		}
-	}
-
-	dPacked := make([]float64, pInner)
-	gnWeight := make([]float64, pInner)
-	wOut := make([]float64, dModel*pInner)
-	for h := 0; h < nHeads; h++ {
-		for p := 0; p < headDim; p++ {
-			ch, s := h*headDim+p, innerSlot(h, p)
-			dPacked[s] = ts["D"][h]
-			gnWeight[s] = ts["group_norm_weight"][ch]
-			for r := 0; r < dModel; r++ {
-				wOut[r*pInner+s] = ts["out_proj"][r*dInner+ch]
-			}
-		}
-	}
-
-	xCt, err := ctx.Encrypt(TileVector(ts["input"], pHid, slots))
-	if err != nil {
-		return nil, err
-	}
-	var convPrev [3][]*rlwe.Ciphertext
-	for part := 0; part < 3; part++ {
-		convPrev[part] = make([]*rlwe.Ciphertext, convK-1)
-		for k := 0; k < convK-1; k++ {
-			if convPrev[part][k], err = ctx.Encrypt(TileVector(prevVals[part][k], pInner, slots)); err != nil {
-				return nil, err
-			}
-		}
-	}
-	ssmPrev := make([]*rlwe.Ciphertext, dState)
-	for n := 0; n < dState; n++ {
-		sv := make([]float64, pInner)
-		for h := 0; h < nHeads; h++ {
-			for p := 0; p < headDim; p++ {
-				sv[innerSlot(h, p)] = ts["ssm_state"][(h*headDim+p)*dState+n]
-			}
-		}
-		if ssmPrev[n], err = ctx.Encrypt(TileVector(sv, pInner, slots)); err != nil {
-			return nil, err
-		}
-	}
-	tm.encrypt = tm.lap()
-
-	normed, err := HomomorphicPolyRMSNorm(ctx, xCt, ts["norm_weight"], dModel, pHid, f.Norm)
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 PolyRMSNorm: %w", err)
-	}
-	babies, err := ctx.BabySteps(normed, pHid, pInner)
-	if err != nil {
-		return nil, err
-	}
-	project := func(w, bias []float64) (*rlwe.Ciphertext, error) {
-		return ctx.MatVecBSGS(normed, babies, w, pInner, dModel, pHid, pInner, bias, ctx.Params.DefaultScale())
-	}
-	zNorm, err := project(wZ, nil)
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 W_z: %w", err)
-	}
-	var raw [3]*rlwe.Ciphertext
-	for part, w := range [3][]float64{wX, wB, wC} {
-		if raw[part], err = project(w, nil); err != nil {
-			return nil, fmt.Errorf("Mamba2 in_proj part %d: %w", part, err)
-		}
-	}
-
-	// Depthwise conv over [prev_0 .. prev_{K-2}, current], tap K-1 on the current token.
-	var act [3]*rlwe.Ciphertext
-	for part := 0; part < 3; part++ {
-		acc, err := ctx.MulPlainRescale(raw[part], TileVector(convW[part][convK-1], pInner, slots), ctx.Params.DefaultScale())
-		if err != nil {
-			return nil, err
-		}
-		for k := 0; k < convK-1; k++ {
-			prev := convPrev[part][k].CopyNew()
-			ctx.Eval.DropLevel(prev, prev.Level()-raw[part].Level())
-			term, err := ctx.MulPlainRescale(prev, TileVector(convW[part][k], pInner, slots), ctx.Params.DefaultScale())
-			if err != nil {
-				return nil, err
-			}
-			if acc, err = ctx.AddAligned(acc, term); err != nil {
-				return nil, err
-			}
-		}
-		if err := ctx.Eval.Add(acc, TileVector(convB[part], pInner, slots), acc); err != nil {
-			return nil, err
-		}
-		if act[part], err = EvalChebyshevNormalized(ctx, acc, f.ConvSiLU.ChebCoeffs); err != nil {
-			return nil, fmt.Errorf("Mamba2 conv PolySiLU part %d: %w", part, err)
-		}
-	}
-	xAct, bAct, cAct := act[0], act[1], act[2]
-	zGate, err := EvalChebyshevNormalized(ctx, zNorm, f.GateSiLU.ChebCoeffs)
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 gate PolySiLU: %w", err)
-	}
-
-	var dtX, dACt *rlwe.Ciphertext
-	var dAStatic []float64
-	if decay.Mode == "poly_selective" {
-		uNorm, err := project(wDt, dtOffset)
-		if err != nil {
-			return nil, fmt.Errorf("Mamba2 W_dt: %w", err)
-		}
-		headMap := make(map[int][]int, nHeads)
-		for h := 0; h < nHeads; h++ {
-			for base := 0; base < slots; base += pInner {
-				for p := 0; p < headDim; p++ {
-					headMap[h] = append(headMap[h], base+innerSlot(h, p))
-				}
-			}
-		}
-		dtCt, dA, err := EvalChebyshevVectorPairNormalized(ctx, uNorm, decay.DtChebCoeffs, decay.DAChebCoeffs, headMap)
-		if err != nil {
-			return nil, fmt.Errorf("Mamba2 PolyMamba2Decay: %w", err)
-		}
-		dACt = dA
-		if dtX, err = ctx.MulRelinRescale(dtCt, xAct); err != nil {
-			return nil, fmt.Errorf("Mamba2 dt*x: %w", err)
-		}
-	} else {
-		if len(decay.StaticDt) != nHeads || len(decay.StaticDA) != nHeads {
-			return nil, fmt.Errorf("static decay requires %d heads", nHeads)
-		}
-		dtP := make([]float64, pInner)
-		dAP := make([]float64, pInner)
-		for h := 0; h < nHeads; h++ {
-			for p := 0; p < headDim; p++ {
-				dtP[innerSlot(h, p)] = decay.StaticDt[h]
-				dAP[innerSlot(h, p)] = decay.StaticDA[h]
-			}
-		}
-		dAStatic = TileVector(dAP, pInner, slots)
-		if dtX, err = ctx.MulPlainRescale(xAct, TileVector(dtP, pInner, slots), ctx.Params.DefaultScale()); err != nil {
-			return nil, fmt.Errorf("Mamba2 dt*x: %w", err)
-		}
-	}
-
-	// B[g, n] and C[g, n] sit at slot g*groupPad + n. Rotating left by n (one key, n steps)
-	// brings them to the group head, where a mask and a replication spread them over the group.
-	shifted := [2][]*rlwe.Ciphertext{make([]*rlwe.Ciphertext, dState), make([]*rlwe.Ciphertext, dState)}
-	for i, src := range []*rlwe.Ciphertext{bAct, cAct} {
-		shifted[i][0] = src
-		for n := 1; n < dState; n++ {
-			if shifted[i][n], err = ctx.RotateLeft(shifted[i][n-1], 1); err != nil {
-				return nil, err
-			}
-		}
-	}
-	headMask := make([]float64, slots)
-	for base := 0; base < slots; base += pInner {
-		for g := 0; g < nGroups; g++ {
-			headMask[base+g*groupPad] = 1
-		}
-	}
-	ssmNew := make([]*rlwe.Ciphertext, dState)
-	contrib := make([]*rlwe.Ciphertext, dState)
-	err = ctx.ParallelFor(dState, func(n int, w *CKKSContext) error {
-		var rep [2]*rlwe.Ciphertext
-		for i := range rep {
-			masked, err := w.MulPlainRescale(shifted[i][n], headMask, w.Params.DefaultScale())
-			if err != nil {
-				return err
-			}
-			if rep[i], err = w.ReplicateWithinBlock(masked, groupPad); err != nil {
-				return err
-			}
-		}
-		dBx, err := w.MulRelinRescale(dtX, rep[0])
-		if err != nil {
-			return fmt.Errorf("dt*x*B[%d]: %w", n, err)
-		}
-		var decayed *rlwe.Ciphertext
-		if decay.Mode == "poly_selective" {
-			decayed, err = w.MulRelinRescale(ssmPrev[n], dACt)
-		} else {
-			prev := ssmPrev[n].CopyNew()
-			w.Eval.DropLevel(prev, prev.Level()-(dBx.Level()+1))
-			decayed, err = w.MulPlainRescale(prev, dAStatic, dBx.Scale)
-		}
-		if err != nil {
-			return fmt.Errorf("state*dA[%d]: %w", n, err)
-		}
-		if ssmNew[n], err = w.AddAligned(decayed, dBx); err != nil {
-			return fmt.Errorf("state[%d]: %w", n, err)
-		}
-		if contrib[n], err = w.MulRelinRescale(ssmNew[n], rep[1]); err != nil {
-			return fmt.Errorf("state*C[%d]: %w", n, err)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 recurrence: %w", err)
-	}
-	yAcc, err := ctx.MulPlainRescale(xAct, TileVector(dPacked, pInner, slots), ctx.Params.DefaultScale())
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 D*x: %w", err)
-	}
-	for n := 0; n < dState; n++ {
-		if yAcc, err = ctx.AddAligned(yAcc, contrib[n]); err != nil {
-			return nil, fmt.Errorf("Mamba2 y[%d]: %w", n, err)
-		}
-	}
-
-	// norm_before_gate=False: normalize y * PolySiLU(z).
-	gCt, err := ctx.MulRelinRescale(yAcc, zGate)
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 gate: %w", err)
-	}
-	normedG, err := HomomorphicGroupPolyRMSNorm(ctx, gCt, gnWeight, nGroups, groupSize, groupPad, f.GroupNorm)
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 GroupPolyRMSNorm: %w", err)
-	}
-	if babies, err = ctx.BabySteps(normedG, pInner, pHid); err != nil {
-		return nil, err
-	}
-	branch, err := ctx.MatVecBSGS(normedG, babies, wOut, dModel, pInner, pInner, pHid, nil, xCt.Scale)
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 out_proj: %w", err)
-	}
-	outCt, err := ctx.AddAligned(branch, xCt)
-	if err != nil {
-		return nil, fmt.Errorf("Mamba2 residual: %w", err)
-	}
-	tm.eval = tm.lap()
-
-	observed, err := ctx.Decrypt(outCt, dModel)
-	if err != nil {
-		return nil, err
-	}
-	var obsState []float64
-	if ts["expected_ssm_state"] != nil {
-		obsState = make([]float64, dInner*dState)
-		for n := 0; n < dState; n++ {
-			dec, err := ctx.Decrypt(ssmNew[n], pInner)
-			if err != nil {
-				return nil, err
-			}
-			for h := 0; h < nHeads; h++ {
-				for p := 0; p < headDim; p++ {
-					obsState[(h*headDim+p)*dState+n] = dec[innerSlot(h, p)]
-				}
-			}
-		}
-	}
-	tm.decr = tm.lap()
-	return buildReceipt(f, ctx, decay.Mode, tm, tol, observed, ts["expected_output"], obsState, ts["expected_ssm_state"])
-}
-
-// VerifyAttentionBlock runs causal NoPE polynomial attention over SeqLen encrypted tokens:
-// PolyRMSNorm -> Q/K/V -> s = scaling * q.k -> w = p(s - m) -> out = (sum w V) * q(sum w) -> o_proj + residual.
-func VerifyAttentionBlock(f *BlockFixture, profile ProfileName, tol float64, workers int) (*BlockReceipt, error) {
-	tm := newBlockTimer()
-	dModel, nHeads, nKV, headDim, seqLen := f.HiddenSize, f.NumAttentionHeads, f.NumKeyValueHeads, f.HeadDim, f.SeqLen
-	if dModel <= 0 || nHeads <= 0 || nKV <= 0 || headDim <= 0 || seqLen <= 0 || nHeads%nKV != 0 {
-		return nil, fmt.Errorf("invalid Attention fixture dimensions")
-	}
-	if f.Norm == nil || f.Attn == nil || f.AttentionScaling <= 0 {
-		return nil, fmt.Errorf("attention fixture needs norm, attn and attention_scaling")
-	}
-	cfg := f.Attn
-	if len(cfg.ShiftM) != nHeads || len(cfg.InvSumMin) != nHeads || len(cfg.InvSumMax) != nHeads || len(cfg.InvChebCoeffs) != nHeads {
-		return nil, fmt.Errorf("attention config needs %d per-head entries", nHeads)
-	}
-	kvRepeat := nHeads / nKV
-	pHid := NextPow2(dModel)
-	dPad := NextPow2(headDim)
-	pAttn := NextPow2(nHeads) * dPad
-	slots := max(pHid, pAttn)
-
-	ts, err := f.tensors("input", "norm_weight", "q_proj", "k_proj", "v_proj", "o_proj", "expected_output")
-	if err != nil {
-		return nil, err
-	}
-
-	rots := CollectBlockSumRotations(nil, pHid, false)
-	rots = CollectMatVecRotations(rots, pHid, pAttn)
-	rots = CollectMatVecRotations(rots, pAttn, pHid)
-	rots = CollectBlockSumRotations(rots, dPad, true)
-	ctx, err := NewCKKSContext(profile, slots, rots, workers)
-	if err != nil {
-		return nil, err
-	}
-	tm.keygen = tm.lap()
-
-	wQ := make([]float64, pAttn*dModel)
-	wK := make([]float64, pAttn*dModel)
-	wV := make([]float64, pAttn*dModel)
-	wO := make([]float64, dModel*pAttn)
-	nQ := nHeads * headDim
-	for h := 0; h < nHeads; h++ {
-		kvH := h / kvRepeat
-		for d := 0; d < headDim; d++ {
-			s := h*dPad + d
-			for c := 0; c < dModel; c++ {
-				wQ[s*dModel+c] = ts["q_proj"][(h*headDim+d)*dModel+c] * f.AttentionScaling
-				wK[s*dModel+c] = ts["k_proj"][(kvH*headDim+d)*dModel+c]
-				wV[s*dModel+c] = ts["v_proj"][(kvH*headDim+d)*dModel+c]
-			}
-			for r := 0; r < dModel; r++ {
-				wO[r*pAttn+s] = ts["o_proj"][r*nQ+h*headDim+d]
-			}
-		}
-	}
-
-	// Score s - m_h is mapped from [-B, 0] to [-1, 1] at each head's first slot, then spread over the head.
-	B := cfg.LogitRangeB
-	scoreScale := make([]float64, slots)
-	scoreOffset := make([]float64, slots)
-	invScale := make([]float64, slots)
-	invOffset := make([]float64, slots)
-	headSlots := make(map[int][]int, nHeads)
-	for base := 0; base < slots; base += pAttn {
-		for h := 0; h < nHeads; h++ {
-			zSpan := cfg.InvSumMax[h] - cfg.InvSumMin[h]
-			if zSpan <= 0 {
-				return nil, fmt.Errorf("invalid inv_sum interval for head %d", h)
-			}
-			scoreScale[base+h*dPad] = 2.0 / B
-			for d := 0; d < dPad; d++ {
-				i := base + h*dPad + d
-				scoreOffset[i] = (B - 2.0*cfg.ShiftM[h]) / B
-				invScale[i] = 2.0 / zSpan
-				invOffset[i] = -(cfg.InvSumMax[h] + cfg.InvSumMin[h]) / zSpan
-				if d < headDim {
-					headSlots[h] = append(headSlots[h], i)
-				}
-			}
-		}
-	}
-
-	xCts := make([]*rlwe.Ciphertext, seqLen)
-	for i := range xCts {
-		if xCts[i], err = ctx.Encrypt(TileVector(ts["input"][i*dModel:(i+1)*dModel], pHid, slots)); err != nil {
-			return nil, err
-		}
-	}
-	tm.encrypt = tm.lap()
-
-	qCts := make([]*rlwe.Ciphertext, seqLen)
-	kCts := make([]*rlwe.Ciphertext, seqLen)
-	vCts := make([]*rlwe.Ciphertext, seqLen)
-	for i := 0; i < seqLen; i++ {
-		normed, err := HomomorphicPolyRMSNorm(ctx, xCts[i], ts["norm_weight"], dModel, pHid, f.Norm)
-		if err != nil {
-			return nil, fmt.Errorf("Attn token %d PolyRMSNorm: %w", i, err)
-		}
-		babies, err := ctx.BabySteps(normed, pHid, pAttn)
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range []struct {
-			w   []float64
-			dst []*rlwe.Ciphertext
-		}{{wQ, qCts}, {wK, kCts}, {wV, vCts}} {
-			if p.dst[i], err = ctx.MatVecBSGS(normed, babies, p.w, pAttn, dModel, pHid, pAttn, nil, ctx.Params.DefaultScale()); err != nil {
-				return nil, fmt.Errorf("Attn token %d projection: %w", i, err)
-			}
-		}
-	}
-
-	type pair struct{ i, j int }
-	var pairs []pair
-	for i := 0; i < seqLen; i++ {
-		for j := 0; j <= i; j++ {
-			pairs = append(pairs, pair{i, j})
-		}
-	}
-	weights := make([]*rlwe.Ciphertext, len(pairs))
-	weighted := make([]*rlwe.Ciphertext, len(pairs))
-	err = ctx.ParallelFor(len(pairs), func(k int, w *CKKSContext) error {
-		i, j := pairs[k].i, pairs[k].j
-		prod, err := w.MulRelinRescale(qCts[i], kCts[j])
-		if err != nil {
-			return fmt.Errorf("Q[%d]*K[%d]: %w", i, j, err)
-		}
-		headSum, err := w.SumWithinBlocks(prod, dPad)
-		if err != nil {
-			return err
-		}
-		masked, err := w.MulPlainRescale(headSum, scoreScale, w.Params.DefaultScale())
-		if err != nil {
-			return err
-		}
-		t, err := w.ReplicateWithinBlock(masked, dPad)
-		if err != nil {
-			return err
-		}
-		if err := w.Eval.Add(t, scoreOffset, t); err != nil {
-			return err
-		}
-		if weights[k], err = EvalChebyshevNormalized(w, t, cfg.ExpChebCoeffs); err != nil {
-			return fmt.Errorf("score poly (%d,%d): %w", i, j, err)
-		}
-		if weighted[k], err = w.MulRelinRescale(weights[k], vCts[j]); err != nil {
-			return fmt.Errorf("w*V (%d,%d): %w", i, j, err)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("Attn scores: %w", err)
-	}
-
-	outCts := make([]*rlwe.Ciphertext, seqLen)
-	k := 0
-	for i := 0; i < seqLen; i++ {
-		z, num := weights[k], weighted[k]
-		for j := 1; j <= i; j++ {
-			if z, err = ctx.AddAligned(z, weights[k+j]); err != nil {
-				return nil, err
-			}
-			if num, err = ctx.AddAligned(num, weighted[k+j]); err != nil {
-				return nil, err
-			}
-		}
-		k += i + 1
-		tZ, err := ctx.MulPlainRescale(z, invScale, ctx.Params.DefaultScale())
-		if err != nil {
-			return nil, fmt.Errorf("Attn inv_sum scale(%d): %w", i, err)
-		}
-		if err := ctx.Eval.Add(tZ, invOffset, tZ); err != nil {
-			return nil, err
-		}
-		invZ, err := EvalChebyshevVectorNormalized(ctx, tZ, cfg.InvChebCoeffs, headSlots)
-		if err != nil {
-			return nil, fmt.Errorf("Attn PolyInvSum(%d): %w", i, err)
-		}
-		ctxOut, err := ctx.MulRelinRescale(num, invZ)
-		if err != nil {
-			return nil, fmt.Errorf("Attn num*invZ(%d): %w", i, err)
-		}
-		babies, err := ctx.BabySteps(ctxOut, pAttn, pHid)
-		if err != nil {
-			return nil, err
-		}
-		branch, err := ctx.MatVecBSGS(ctxOut, babies, wO, dModel, pAttn, pAttn, pHid, nil, xCts[i].Scale)
-		if err != nil {
-			return nil, fmt.Errorf("Attn o_proj(%d): %w", i, err)
-		}
-		if outCts[i], err = ctx.AddAligned(branch, xCts[i]); err != nil {
-			return nil, fmt.Errorf("Attn residual(%d): %w", i, err)
-		}
-	}
-	tm.eval = tm.lap()
-
-	observed := make([]float64, seqLen*dModel)
-	for i := 0; i < seqLen; i++ {
-		dec, err := ctx.Decrypt(outCts[i], dModel)
-		if err != nil {
-			return nil, err
-		}
-		copy(observed[i*dModel:], dec)
-	}
-	tm.decr = tm.lap()
-	return buildReceipt(f, ctx, cfg.Mode, tm, tol, observed, ts["expected_output"], nil, nil)
-}
-
-// VerifyFixture dispatches a fixture to its block verifier.
+// VerifyFixture evaluates one block on fresh encryptions of its fixture input and state.
 func VerifyFixture(f *BlockFixture, profile ProfileName, tol float64, workers int) (*BlockReceipt, error) {
-	switch f.BlockType {
-	case "mlp":
-		return VerifyMLPBlock(f, profile, tol, workers)
-	case "mamba":
-		return VerifyMamba2Block(f, profile, tol, workers)
-	case "attention":
-		return VerifyAttentionBlock(f, profile, tol, workers)
-	default:
-		return nil, fmt.Errorf("unsupported block_type %q (expected mlp, mamba or attention)", f.BlockType)
+	tm := newBlockTimer()
+	c, err := newCircuit(f)
+	if err != nil {
+		return nil, err
 	}
+	ctx, err := NewCKKSContext(profile, c.padSlots(), c.rotations(), workers)
+	if err != nil {
+		return nil, err
+	}
+	keygen := tm.lap()
+	xs, err := encryptTokens(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.encryptState(ctx); err != nil {
+		return nil, err
+	}
+	encrypt := tm.lap()
+	outs, err := c.eval(ctx, xs)
+	if err != nil {
+		return nil, err
+	}
+	eval := tm.lap()
+	observed, err := decryptTokens(ctx, outs, f.HiddenSize)
+	if err != nil {
+		return nil, err
+	}
+	obsState, err := c.decryptState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	decrypt := tm.lap()
+	errs, err := compareBlock(f, observed, obsState)
+	if err != nil {
+		return nil, err
+	}
+	return &BlockReceipt{
+		BlockName:      f.BlockName,
+		BlockType:      f.BlockType,
+		LayerIndex:     f.LayerIndex,
+		Mode:           c.mode(),
+		Preset:         f.Preset,
+		Profile:        ctx.Spec.Profile,
+		RingDegree:     ctx.Spec.RingDegree,
+		Slots:          ctx.Slots,
+		MaxLevel:       ctx.Params.MaxLevel(),
+		LevelsConsumed: ctx.LevelsConsumed(),
+		GaloisKeys:     ctx.GaloisKeys,
+		Workers:        ctx.Workers,
+		RefreshStats:   ctx.RefreshStats(),
+		PhaseTimesS:    c.phases(),
+		BlockErrors:    errs,
+		KeygenTimeS:    keygen,
+		EncryptTimeS:   encrypt,
+		EvalTimeS:      eval,
+		DecryptTimeS:   decrypt,
+		WallTimeS:      time.Since(tm.start).Seconds(),
+		FixtureSHA256:  f.FixtureSHA256,
+		Tolerance:      tol,
+		Passed:         errs.within(tol),
+		SecuritySpec:   ctx.Spec,
+		Observed:       observed,
+		ObservedState:  obsState,
+	}, nil
+}
+
+// StackLayerReceipt is one layer of a chained encrypted run.
+type StackLayerReceipt struct {
+	BlockName      string  `json:"block_name"`
+	BlockType      string  `json:"block_type"`
+	LayerIndex     int     `json:"layer_index"`
+	Mode           string  `json:"mode"`
+	FixtureSHA256  string  `json:"fixture_sha256"`
+	StateEncryptS  float64 `json:"state_encrypt_time_s"`
+	EvalTimeS      float64 `json:"eval_time_s"`
+	Bootstraps     int     `json:"bootstraps"`
+	BootstrapTimeS float64 `json:"bootstrap_time_s"`
+	OutputLevel    int     `json:"output_level"`
+	BlockErrors
+
+	Observed      []float64 `json:"-"`
+	ObservedState []float64 `json:"-"`
+}
+
+// StackReceipt is one token pushed through consecutive layers without decrypting in between.
+type StackReceipt struct {
+	Profile           string               `json:"profile"`
+	RingDegree        int                  `json:"ring_degree"`
+	Slots             int                  `json:"slots"`
+	MaxLevel          int                  `json:"max_level"`
+	GaloisKeys        int                  `json:"galois_keys"`
+	BootstrapKeyBytes int                  `json:"bootstrap_key_bytes"`
+	Workers           int                  `json:"workers"`
+	KeygenTimeS       float64              `json:"keygen_time_s"`
+	EncryptTimeS      float64              `json:"input_encrypt_time_s"`
+	EvalTimeS         float64              `json:"eval_time_s"`
+	DecryptTimeS      float64              `json:"decrypt_time_s"`
+	WallTimeS         float64              `json:"wall_time_s"`
+	RefreshStats                           // totals over the stack
+	Layers            []*StackLayerReceipt `json:"layers"`
+	Tolerance         float64              `json:"tolerance"`
+	Passed            bool                 `json:"passed"`
+	SecuritySpec      SecuritySpec         `json:"security_spec"`
+}
+
+// VerifyStack encrypts the first fixture's input once and feeds each layer's encrypted output to
+// the next. Every fixture's expected output must be the next fixture's input (the student chain).
+// Intermediate outputs are decrypted only after the whole stack ran, to measure the error per layer.
+func VerifyStack(fixtures []*BlockFixture, profile ProfileName, tol float64, workers int) (*StackReceipt, error) {
+	tm := newBlockTimer()
+	circuits := make([]circuit, len(fixtures))
+	slots := 0
+	var rots []int
+	for i, f := range fixtures {
+		c, err := newCircuit(f)
+		if err != nil {
+			return nil, err
+		}
+		if f.BlockType == "attention" {
+			return nil, fmt.Errorf("stack runs one token; %s is attention over %d tokens", f.BlockName, f.SeqLen)
+		}
+		if i > 0 {
+			if err := requireChained(fixtures[i-1], f); err != nil {
+				return nil, err
+			}
+		}
+		circuits[i] = c
+		slots = max(slots, c.padSlots())
+		rots = append(rots, c.rotations()...)
+	}
+	ctx, err := NewCKKSContext(profile, slots, rots, workers)
+	if err != nil {
+		return nil, err
+	}
+	rec := &StackReceipt{
+		Profile: ctx.Spec.Profile, RingDegree: ctx.Spec.RingDegree, Slots: slots, MaxLevel: ctx.Params.MaxLevel(),
+		GaloisKeys: ctx.GaloisKeys, BootstrapKeyBytes: ctx.BootstrapKeyBytes(), Workers: workers,
+		Tolerance: tol, SecuritySpec: ctx.Spec,
+	}
+	rec.KeygenTimeS = tm.lap()
+	xs, err := encryptTokens(ctx, fixtures[0])
+	if err != nil {
+		return nil, err
+	}
+	rec.EncryptTimeS = tm.lap()
+
+	outputs := make([][]*rlwe.Ciphertext, len(circuits))
+	for i, c := range circuits {
+		f := c.fixture()
+		layer := &StackLayerReceipt{BlockName: f.BlockName, BlockType: f.BlockType, LayerIndex: f.LayerIndex, Mode: c.mode(), FixtureSHA256: f.FixtureSHA256}
+		if err := c.encryptState(ctx); err != nil {
+			return nil, err
+		}
+		layer.StateEncryptS = tm.lap()
+		before := ctx.RefreshStats()
+		if outputs[i], err = c.eval(ctx, xs); err != nil {
+			return nil, fmt.Errorf("stack layer %s: %w", f.BlockName, err)
+		}
+		layer.EvalTimeS = tm.lap()
+		after := ctx.RefreshStats()
+		layer.Bootstraps = after.Bootstraps - before.Bootstraps
+		layer.BootstrapTimeS = after.BootstrapTimeS - before.BootstrapTimeS
+		layer.OutputLevel = outputs[i][0].Level()
+		fmt.Fprintf(os.Stderr, "[stack] %s eval=%.1fs bootstraps=%d (%.1fs) output_level=%d\n",
+			f.BlockName, layer.EvalTimeS, layer.Bootstraps, layer.BootstrapTimeS, layer.OutputLevel)
+		rec.EvalTimeS += layer.EvalTimeS
+		rec.Layers = append(rec.Layers, layer)
+		ctx.ForgetRefreshes()
+		xs = outputs[i]
+	}
+
+	for i, c := range circuits {
+		layer := rec.Layers[i]
+		if layer.Observed, err = decryptTokens(ctx, outputs[i], c.fixture().HiddenSize); err != nil {
+			return nil, err
+		}
+		if layer.ObservedState, err = c.decryptState(ctx); err != nil {
+			return nil, err
+		}
+		if layer.BlockErrors, err = compareBlock(c.fixture(), layer.Observed, layer.ObservedState); err != nil {
+			return nil, err
+		}
+	}
+	rec.Passed = rec.Layers[len(rec.Layers)-1].within(tol)
+	rec.DecryptTimeS = tm.lap()
+	rec.RefreshStats = ctx.RefreshStats()
+	rec.WallTimeS = time.Since(tm.start).Seconds()
+	return rec, nil
+}
+
+// requireChained fails unless next's input is prev's expected output, so the stack compares every
+// layer with the PyTorch student run on the same chain.
+func requireChained(prev, next *BlockFixture) error {
+	out, err := prev.Tensor("expected_output")
+	if err != nil {
+		return err
+	}
+	in, err := next.Tensor("input")
+	if err != nil {
+		return err
+	}
+	if len(out) != len(in) {
+		return fmt.Errorf("stack: %s output has %d values, %s input has %d", prev.BlockName, len(out), next.BlockName, len(in))
+	}
+	for i := range out {
+		if math.Abs(out[i]-in[i]) > 1e-9*math.Max(1, math.Abs(out[i])) {
+			return fmt.Errorf("stack: %s input[%d]=%.9g is not %s expected_output %.9g", next.BlockName, i, in[i], prev.BlockName, out[i])
+		}
+	}
+	return nil
 }

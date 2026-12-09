@@ -1,17 +1,21 @@
 """Export polynomial-student blocks, evaluate them on CKKS ciphertexts, compare, write a receipt.
 
     python competition/fhe_nemotron/verify_ckks_blocks.py --layers 0,1,12 --work-dir /tmp/ckks
+    python competition/fhe_nemotron/verify_ckks_blocks.py --layers 0,1,2,3 --stack --profile boot16 --work-dir /tmp/ckks
 
 runs ``export_ckks_blocks.export_blocks``, builds and runs ``ckks_verify`` (Go, Lattigo v6) on
 the fixtures, compares the decrypted outputs with the PyTorch student's outputs in float64, and
-writes ``receipt_<tag>.json`` plus the verifier log to ``--out-dir``.
+writes ``receipt_<tag>.json`` plus the verifier log to ``--out-dir``. ``--stack`` pushes one
+encrypted token through the layers without decrypting in between.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
+import math
 import os
 import platform
 import subprocess
@@ -61,51 +65,72 @@ def _git_state() -> dict[str, Any]:
     return {"commit": git("rev-parse", "HEAD") or None, "dirty": bool(git("status", "--porcelain", "--", "."))}
 
 
-def _block_entry(record: dict[str, Any], go_block: dict[str, Any], decrypted_dir: Path, tol: float) -> dict[str, Any]:
-    fixture_path = Path(record["fixture"])
+def _ckks_params(spec: dict[str, Any], go: dict[str, Any]) -> dict[str, Any]:
+    out = {
+        "profile": spec["profile"],
+        "security_bits_claimed": spec["security_bits"],
+        "log_n": spec["log_n"],
+        "ring_degree": spec["ring_degree"],
+        "slots_used": go["slots"],
+        "log_default_scale": spec["log_default_scale"],
+        "log_qp": spec["log_qp"],
+        "max_128bit_log_qp": spec["max_128bit_log_qp"],
+        "max_128bit_log_qp_source": spec["max_128bit_log_qp_source"],
+        "secret_distribution": spec["secret_distribution"],
+        "error_sigma": spec["error_sigma"],
+        "max_level": go["max_level"],
+        "galois_keys": go["galois_keys"],
+        "bootstrapping": spec["bootstrapping"],
+    }
+    if spec["bootstrapping"]:
+        out |= {
+            "bootstrapping_log_qp": spec["boot_log_qp"],
+            "bootstrapping_depth": spec["boot_depth"],
+            "ephemeral_secret_hamming_weight": spec["ephemeral_secret_hamming_weight"],
+            "bootstrapping_log_message_ratio": spec["boot_log_message_ratio"],
+        }
+    return out
+
+
+def _layer_errors(fixture_path: Path, decrypted_dir: Path, name: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
     fixture = json.loads(fixture_path.read_text())
     bin_path = fixture_path.with_name(fixture["weights_file"])
-    name = fixture["block_name"]
     expected = _load_tensor(fixture, bin_path, "expected_output").reshape(-1)
-    observed = np.fromfile(decrypted_dir / f"{name}.output.f64", dtype="<f8")
-    errors = _errors(observed, expected)
-    passed = errors["max_abs_error"] < tol
+    errors = _errors(np.fromfile(decrypted_dir / f"{name}.output.f64", dtype="<f8"), expected)
     state_errors = None
     if "expected_ssm_state" in fixture["tensors"]:
         exp_state = _load_tensor(fixture, bin_path, "expected_ssm_state").reshape(-1)
-        obs_state = np.fromfile(decrypted_dir / f"{name}.ssm_state.f64", dtype="<f8")
-        state_errors = _errors(obs_state, exp_state)
-        passed = passed and state_errors["max_abs_error"] < tol
-    spec = go_block["security_spec"]
-    dims = {k: fixture[k] for k in (
-        "hidden_size", "intermediate_size", "mamba_num_heads", "mamba_head_dim", "n_groups", "ssm_state_size",
-        "conv_kernel", "num_attention_heads", "num_key_value_heads", "head_dim", "seq_len",
-    ) if k in fixture}
+        state_errors = _errors(np.fromfile(decrypted_dir / f"{name}.ssm_state.f64", dtype="<f8"), exp_state)
+    return errors, state_errors
+
+
+def _dims(fixture: dict[str, Any]) -> dict[str, Any]:
+    keys = ("hidden_size", "intermediate_size", "mamba_num_heads", "mamba_head_dim", "n_groups", "ssm_state_size",
+            "conv_kernel", "num_attention_heads", "num_key_value_heads", "head_dim", "seq_len")
+    return {k: fixture[k] for k in keys if k in fixture}
+
+
+def _block_entry(record: dict[str, Any], go_block: dict[str, Any], decrypted_dir: Path, tol: float) -> dict[str, Any]:
+    fixture_path = Path(record["fixture"])
+    fixture = json.loads(fixture_path.read_text())
+    name = fixture["block_name"]
+    errors, state_errors = _layer_errors(fixture_path, decrypted_dir, name)
+    passed = errors["max_abs_error"] < tol and (state_errors is None or state_errors["max_abs_error"] < tol)
     return {
         "block_name": name,
         "layer_index": fixture["layer_index"],
         "block_type": fixture["block_type"],
         "mode": go_block["mode"],
         "preset": fixture["preset"],
-        "dims": dims,
-        "input": {k: record[k] for k in ("input_source", "prompt_tokens", "token_index", "prefix_tokens") if k in record},
+        "dims": _dims(fixture),
+        "input": {k: record[k] for k in ("input_source", "prompt_tokens", "token_index", "prefix_tokens", "input_max_abs") if k in record},
         "coefficients": record["coefficients"],
         "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
-        "ckks": {
-            "profile": spec["profile"],
-            "log_n": spec["log_n"],
-            "ring_degree": spec["ring_degree"],
-            "slots_used": go_block["slots"],
-            "log_default_scale": spec["log_default_scale"],
-            "log_qp": spec["log_qp"],
-            "max_128bit_log_qp": spec["max_128bit_log_qp"],
-            "max_128bit_log_qp_source": spec["max_128bit_log_qp_source"],
-            "secret_distribution": spec["secret_distribution"],
-            "error_sigma": spec["error_sigma"],
-            "max_level": go_block["max_level"],
+        "ckks": _ckks_params(go_block["security_spec"], go_block) | {
             "levels_consumed": go_block["levels_consumed"],
             "bootstraps": go_block["bootstraps"],
-            "galois_keys": go_block["galois_keys"],
+            "bootstrap_time_s": go_block["bootstrap_time_s"],
+            "max_refresh_log_range": go_block["max_refresh_log_range"],
         },
         "errors_vs_pytorch_student": errors,
         "ssm_state_errors_vs_pytorch_student": state_errors,
@@ -116,6 +141,7 @@ def _block_entry(record: dict[str, Any], go_block: dict[str, Any], decrypted_dir
             "eval": go_block["eval_time_s"],
             "decrypt": go_block["decrypt_time_s"],
             "block_wall": go_block["wall_time_s"],
+            "phases": go_block.get("phase_times_s"),
         },
         "fixture_sha256": go_block["fixture_sha256"],
         "tolerance_max_abs": tol,
@@ -123,13 +149,177 @@ def _block_entry(record: dict[str, Any], go_block: dict[str, Any], decrypted_dir
     }
 
 
+def _stack_entry(records: list[dict[str, Any]], go_stack: dict[str, Any], decrypted_dir: Path, tol: float) -> dict[str, Any]:
+    layers = []
+    for record, go_layer in zip(records, go_stack["layers"], strict=True):
+        name = go_layer["block_name"]
+        errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, f"stack_{name}")
+        layers.append({
+            "block_name": name,
+            "layer_index": go_layer["layer_index"],
+            "block_type": go_layer["block_type"],
+            "mode": go_layer["mode"],
+            "input": {k: record[k] for k in ("input_source", "prompt_tokens", "prefix_tokens", "input_max_abs") if k in record},
+            "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
+            "eval_time_s": go_layer["eval_time_s"],
+            "state_encrypt_time_s": go_layer["state_encrypt_time_s"],
+            "bootstraps": go_layer["bootstraps"],
+            "bootstrap_time_s": go_layer["bootstrap_time_s"],
+            "output_level": go_layer["output_level"],
+            "errors_vs_pytorch_student": errors,
+            "ssm_state_errors_vs_pytorch_student": state_errors,
+            "fixture_sha256": go_layer["fixture_sha256"],
+        })
+    final = layers[-1]["errors_vs_pytorch_student"]["max_abs_error"]
+    return {
+        "layers_run": [l["layer_index"] for l in layers],
+        "ckks": _ckks_params(go_stack["security_spec"], go_stack) | {
+            "bootstrap_key_bytes": go_stack["bootstrap_key_bytes"],
+            "bootstraps": go_stack["bootstraps"],
+            "bootstrap_time_s": go_stack["bootstrap_time_s"],
+            "max_refresh_log_range": go_stack["max_refresh_log_range"],
+        },
+        "coefficients": records[0]["coefficients"],
+        "timing_s": {
+            "keygen": go_stack["keygen_time_s"],
+            "input_encrypt": go_stack["input_encrypt_time_s"],
+            "eval_total": go_stack["eval_time_s"],
+            "decrypt_all_layers": go_stack["decrypt_time_s"],
+            "wall": go_stack["wall_time_s"],
+        },
+        "layers": layers,
+        "tolerance_max_abs_final_layer": tol,
+        "passed": final < tol,
+    }
+
+
+NEMOTRON_LAYER_COUNTS = {"mamba": 21, "mlp": 17, "attention": 4}
+ATTENTION_CONTEXTS = (8, 128, 512, 2048)
+
+
+def extrapolate(stack: dict[str, Any], attention: dict[str, Any], leveled: dict[str, Any]) -> dict[str, Any]:
+    """Per-token cost of all 42 layers from measured per-layer numbers (see ``method``)."""
+    layers = stack["stack"]["layers"]
+    ck = stack["stack"]["ckks"]
+    t_boot = ck["bootstrap_time_s"] / ck["bootstraps"]
+
+    def per_type(kind: str) -> dict[str, float]:
+        ls = [l for l in layers if l["block_type"] == kind]
+        return {
+            "layers_measured": [l["layer_index"] for l in ls],
+            "eval_s": float(np.mean([l["eval_time_s"] for l in ls])),
+            "bootstraps": float(np.mean([l["bootstraps"] for l in ls])),
+        }
+
+    mamba, mlp = per_type("mamba"), per_type("mlp")
+    blocks = {b["block_type"]: b for b in leveled["blocks"]}
+    d_state = blocks["mamba"]["dims"]["ssm_state_size"]
+    d_inner = blocks["mamba"]["dims"]["mamba_num_heads"] * blocks["mamba"]["dims"]["mamba_head_dim"]
+    state_refresh = {"ciphertexts": d_state, "time_s": d_state * t_boot}
+
+    attn = attention["blocks"][0]
+    ph = attn["timing_s"]["phases"]
+    tokens, pairs = ph["tokens"], ph["pairs"]
+    a_tok = (ph["project_s"] + ph["finalize_s"]) / tokens
+    a_pair = ph["pairs_s"] / pairs
+    a_boot_tok = (ph["project_bootstraps"] + ph["finalize_bootstraps"]) / tokens
+    a_boot_pair = ph["pairs_bootstraps"] / pairs
+
+    n = NEMOTRON_LAYER_COUNTS
+    per_context = {}
+    for ctx_len in ATTENTION_CONTEXTS:
+        attn_s = a_tok + ctx_len * a_pair
+        total = n["mamba"] * (mamba["eval_s"] + state_refresh["time_s"]) + n["mlp"] * mlp["eval_s"] + n["attention"] * attn_s
+        boots = (n["mamba"] * (mamba["bootstraps"] + d_state) + n["mlp"] * mlp["bootstraps"]
+                 + n["attention"] * (a_boot_tok + ctx_len * a_boot_pair))
+        per_context[str(ctx_len)] = {
+            "attention_layer_s": attn_s,
+            "total_s_per_token": total,
+            "bootstraps_per_token": boots,
+            "share_mamba_state_refresh": n["mamba"] * state_refresh["time_s"] / total,
+        }
+    depth = {k: blocks[k]["ckks"]["levels_consumed"] for k in ("mamba", "mlp", "attention")}
+    total_depth = sum(n[k] * depth[k] for k in depth)
+    usable = ck["max_level"] - 1
+    return {
+        "method": (
+            "Measured on one Modal CPU container (see host). Mamba and MLP: mean measured eval time and bootstraps of the "
+            "layers in the bootstrapped one-token stack (includes their refreshes and on-the-fly weight encoding). Mamba "
+            "carried state: the step leaves the new SSM state (one ciphertext per state index n) below the levels the next "
+            "token's state update needs, so each Mamba layer must refresh ssm_state_size ciphertexts per token; costed as "
+            "that count times the mean measured bootstrap time, not executed. Attention: a decode step at context L costs "
+            "the measured per-token projection and normalization time plus L times the measured per-pair score time, from "
+            "the bootstrapped attention block (prefill of seq_len tokens, pairs run on the container's workers). "
+            "Excluded: embedding lookup and final norm/LM head (client side), key generation, client encryption."
+        ),
+        "layer_counts": n,
+        "measured_mean_bootstrap_s": t_boot,
+        "mamba_step": mamba,
+        "mamba_state_refresh_per_layer": state_refresh | {
+            "note": f"denser packing would need ceil({d_inner}*{d_state}/32768)={math.ceil(d_inner * d_state / 32768)} "
+                    "full-slot bootstraps instead; not measured",
+        },
+        "mlp": mlp,
+        "attention": {
+            "measured_seq_len": int(tokens),
+            "per_token_project_and_finalize_s": a_tok,
+            "per_pair_s": a_pair,
+            "bootstraps_per_token": a_boot_tok,
+            "bootstraps_per_pair": a_boot_pair,
+        },
+        "per_token_by_attention_context": per_context,
+        "levels": {
+            "per_layer_depth_leveled_full16": depth,
+            "total_depth_42_layers": total_depth,
+            "usable_levels_per_refresh_boot16": usable,
+            "sequential_refresh_lower_bound": math.ceil(total_depth / usable),
+            "spec_claim_total_levels_medium": 612,
+            "spec_claim_refreshes_per_token_medium": "56-62",
+        },
+    }
+
+
+def _execution(profile: str, stack: bool) -> dict[str, Any]:
+    booted = profile == "boot16"
+    simulated = []
+    if booted:
+        simulated.append(
+            "refresh range: before each bootstrap the verifier decrypts the ciphertext with the secret key to pick the "
+            "power-of-two divisor 2^k >= 1.25 max|m| (receipt: max_refresh_log_range). The bootstrap itself is real; a "
+            "deployment would use a calibrated constant k per site instead of this peek."
+        )
+    return {
+        "scheme": f"CKKS, Lattigo v6.2.0, {'real bootstrapping (lazy: a ciphertext is bootstrapped when the next operation lacks levels, at most once per ciphertext)' if booted else 'leveled (no bootstrapping)'}",
+        "encrypted": "block inputs, Mamba conv and SSM states" + ("; one token through consecutive layers, never decrypted between layers" if stack else ""),
+        "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
+        "simulated": simulated,
+        "caveat": "keygen, evaluation and decryption run in one process; the evaluator decrypts nothing except as listed under simulated",
+        "timing_note": "eval time includes on-the-fly plaintext encoding of every weight diagonal (a deployment pre-encodes them)",
+    }
+
+
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "extrapolate":
+        ex = argparse.ArgumentParser(description="42-layer per-token cost from receipts")
+        ex.add_argument("cmd")
+        ex.add_argument("--stack", type=Path, required=True, help="bootstrapped stack receipt")
+        ex.add_argument("--attention", type=Path, required=True, help="bootstrapped attention block receipt")
+        ex.add_argument("--leveled", type=Path, required=True, help="leveled per-block receipt (depths)")
+        ex.add_argument("--out", type=Path, required=True)
+        a = ex.parse_args()
+        load = lambda p: json.loads(p.read_text())  # noqa: E731
+        result = extrapolate(load(a.stack), load(a.attention), load(a.leveled))
+        result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (a.stack, a.attention, a.leveled)}
+        a.out.write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result["per_token_by_attention_context"], indent=1))
+        return 0
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--layers", default="0,1,12")
     parser.add_argument("--work-dir", type=Path, required=True, help="fixtures, binary and decrypted outputs (large; keep out of git)")
     parser.add_argument("--out-dir", type=Path, default=_PKG / "results" / "ckks")
-    parser.add_argument("--tag", default=None, help="receipt name suffix; defaults to <real|tiny>-<profile>")
-    parser.add_argument("--profile", default="full16", choices=["fast14", "fast15", "full16"])
+    parser.add_argument("--tag", default=None, help="receipt name suffix; defaults to <real|tiny>[-stack]-<profile>")
+    parser.add_argument("--profile", default="full16", choices=["fast14", "fast15", "full16", "boot16"])
+    parser.add_argument("--stack", action="store_true", help="push one encrypted token through layers 0..k-1")
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--tol", type=float, default=1e-4)
     parser.add_argument("--model", default=DEFAULT_BASE_MODEL)
@@ -141,9 +331,9 @@ def main() -> int:
     parser.add_argument("--tiny", action="store_true")
     args = parser.parse_args()
 
-    tag = args.tag or f"{'tiny' if args.tiny else 'real'}-{args.profile}"
-    fixtures_dir = args.work_dir / "fixtures"
-    decrypted_dir = args.work_dir / "decrypted"
+    tag = args.tag or f"{'tiny' if args.tiny else 'real'}{'-stack' if args.stack else ''}-{args.profile}"
+    fixtures_dir = args.work_dir / f"fixtures_{tag}"
+    decrypted_dir = args.work_dir / f"decrypted_{tag}"
     decrypted_dir.mkdir(parents=True, exist_ok=True)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     started = time.time()
@@ -159,6 +349,7 @@ def main() -> int:
         prompt=args.prompt,
         attn_seq_len=args.attn_seq_len,
         tiny=args.tiny,
+        stack=args.stack,
     )
     export_s = time.time() - t0
 
@@ -168,7 +359,7 @@ def main() -> int:
     build_s = time.time() - t0
 
     t0 = time.time()
-    go_report_path = args.work_dir / "go_report.json"
+    go_report_path = args.work_dir / f"go_report_{tag}.json"
     log_path = args.out_dir / f"verifier_{tag}.log"
     cmd = [
         str(binary),
@@ -178,6 +369,7 @@ def main() -> int:
         "--workers", str(args.workers),
         "--out", str(go_report_path),
         "--decrypted-dir", str(decrypted_dir),
+        *(["--stack"] if args.stack else []),
     ]
     with log_path.open("w") as log:
         proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -187,43 +379,56 @@ def main() -> int:
         raise SystemExit(f"ckks_verify failed with exit code {proc.returncode}; log at {log_path}")
 
     go_report = json.loads(go_report_path.read_text())
-    go_blocks = {b["block_name"]: b for b in go_report["blocks"]}
-    blocks = [_block_entry(r, go_blocks[r["block_name"]], decrypted_dir, args.tol) for r in records]
-    receipt = {
+    receipt: dict[str, Any] = {
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "command": [Path(sys.argv[0]).name, *sys.argv[1:]],
         "git": _git_state(),
         "model": {"id": args.model if not args.tiny else "tiny random NemotronH", "revision": args.revision if not args.tiny else None},
-        "execution": {
-            "scheme": "CKKS, Lattigo v6.2.0, leveled (no bootstrapping)",
-            "encrypted": "block inputs, Mamba conv and SSM states; every activation stays a ciphertext until the final decrypt",
-            "plaintext": "weights and polynomial coefficients (server-side constants)",
-            "simulated": [],
-            "caveat": "keygen, evaluation and decryption run in one process; the evaluator never decrypts intermediates",
-        },
+        "execution": _execution(args.profile, args.stack),
         "comparison": "decrypted CKKS output vs the PyTorch polynomial student (alpha=1, eval mode, fp32) on the same input, compared in float64",
         "tolerance_max_abs": args.tol,
-        "all_passed": all(b["passed"] for b in blocks),
         "host": {
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
+            "cpu_model": _cpu_model(),
             "go_workers": go_report["workers"],
             "go_version": go_report["go_version"],
             "go_max_rss_bytes": go_report["max_rss_bytes"],
         },
         "timing_s": {"export": export_s, "go_build": build_s, "ckks_verify": go_s, "total": time.time() - started},
-        "blocks": blocks,
     }
+    if args.stack:
+        receipt["stack"] = _stack_entry(records, go_report["stack"], decrypted_dir, args.tol)
+        receipt["all_passed"] = receipt["stack"]["passed"]
+        for layer in receipt["stack"]["layers"]:
+            e = layer["errors_vs_pytorch_student"]
+            print(f"stack {layer['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
+                  f"eval={layer['eval_time_s']:.1f}s bootstraps={layer['bootstraps']}")
+    else:
+        go_blocks = {b["block_name"]: b for b in go_report["blocks"]}
+        receipt["blocks"] = [_block_entry(r, go_blocks[r["block_name"]], decrypted_dir, args.tol) for r in records]
+        receipt["all_passed"] = all(b["passed"] for b in receipt["blocks"])
+        for b in receipt["blocks"]:
+            e = b["errors_vs_pytorch_student"]
+            print(
+                f"{b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
+                f"levels={b['ckks']['levels_consumed']}/{b['ckks']['max_level']} bootstraps={b['ckks']['bootstraps']} "
+                f"eval={b['timing_s']['eval']:.1f}s passed={b['passed']}"
+            )
     receipt_path = args.out_dir / f"receipt_{tag}.json"
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
-    for b in blocks:
-        e = b["errors_vs_pytorch_student"]
-        print(
-            f"{b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
-            f"levels={b['ckks']['levels_consumed']}/{b['ckks']['max_level']} eval={b['timing_s']['eval']:.1f}s passed={b['passed']}"
-        )
     print(f"receipt: {receipt_path}")
     return 0 if receipt["all_passed"] else 1
+
+
+def _cpu_model() -> str | None:
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return None
 
 
 if __name__ == "__main__":

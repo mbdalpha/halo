@@ -6,7 +6,9 @@ import (
 	"math/bits"
 	"sort"
 	"sync"
+	"time"
 
+	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
 )
@@ -44,6 +46,36 @@ func (t *levelTracker) record(level int) {
 	t.mu.Unlock()
 }
 
+// maxRefreshLogRange bounds log2 of the message range a refresh accepts: the bootstrapping input
+// scale 2^(40+k) must stay below Q[0]/2^LogMessageRatio = 2^52.
+const maxRefreshLogRange = 11
+
+type refreshEntry struct {
+	once sync.Once
+	ct   *rlwe.Ciphertext
+	err  error
+}
+
+// refresher bootstraps ciphertexts that ran out of levels. Each input ciphertext is refreshed at
+// most once (callers share the result), and Bootstrap calls are serialized on one evaluator.
+type refresher struct {
+	boot      *bootstrapping.Evaluator
+	keyBytes  int
+	mu        sync.Mutex
+	cacheMu   sync.Mutex
+	cache     map[*rlwe.Ciphertext]*refreshEntry
+	count     int
+	seconds   float64
+	logRanges []int
+}
+
+// RefreshStats is a snapshot of the refresher counters.
+type RefreshStats struct {
+	Bootstraps     int     `json:"bootstraps"`
+	BootstrapTimeS float64 `json:"bootstrap_time_s"`
+	MaxLogRange    int     `json:"max_refresh_log_range"`
+}
+
 // CKKSContext holds one key set and an encoder/evaluator pair. ShallowCopy gives a
 // worker its own encoder and evaluator over the same keys, so workers can run in parallel.
 type CKKSContext struct {
@@ -61,11 +93,12 @@ type CKKSContext struct {
 	Workers    int
 	GaloisKeys int
 	levels     *levelTracker
+	refr       *refresher
 	pool       []*CKKSContext
 }
 
 // NewCKKSContext generates a fresh secret key, a relinearization key and one Galois key
-// per distinct rotation offset (mod slots).
+// per distinct rotation offset (mod slots), plus bootstrapping keys on a bootstrapping profile.
 func NewCKKSContext(profile ProfileName, slots int, rotOffsets []int, workers int) (*CKKSContext, error) {
 	params, spec, err := NewParametersForProfile(profile)
 	if err != nil {
@@ -95,6 +128,24 @@ func NewCKKSContext(profile ProfileName, slots int, rotOffsets []int, workers in
 	rlk := keygen.GenRelinearizationKeyNew(sk)
 	evk := rlwe.NewMemEvaluationKeySet(rlk, keygen.GenGaloisKeysNew(galEls, sk)...)
 
+	logSlots := bits.TrailingZeros(uint(slots))
+	var refr *refresher
+	if spec.Bootstrapping {
+		btp, err := NewBootstrappingParameters(params, &spec, logSlots)
+		if err != nil {
+			return nil, err
+		}
+		keys, _, err := btp.GenEvaluationKeys(sk)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrapping keys: %w", err)
+		}
+		boot, err := bootstrapping.NewEvaluator(btp, keys)
+		if err != nil {
+			return nil, fmt.Errorf("bootstrapping evaluator: %w", err)
+		}
+		refr = &refresher{boot: boot, keyBytes: keys.BinarySize(), cache: map[*rlwe.Ciphertext]*refreshEntry{}}
+	}
+
 	return &CKKSContext{
 		Params:     params,
 		Spec:       spec,
@@ -106,10 +157,11 @@ func NewCKKSContext(profile ProfileName, slots int, rotOffsets []int, workers in
 		pk:         pk,
 		sk:         sk,
 		Slots:      slots,
-		LogSlots:   bits.TrailingZeros(uint(slots)),
+		LogSlots:   logSlots,
 		Workers:    workers,
 		GaloisKeys: len(galEls),
 		levels:     &levelTracker{min: params.MaxLevel()},
+		refr:       refr,
 	}, nil
 }
 
@@ -177,12 +229,127 @@ func (c *CKKSContext) LevelsConsumed() int {
 	return c.Params.MaxLevel() - c.levels.min
 }
 
-// RequireLevel fails when ct cannot afford `need` more rescales; the profiles are leveled.
-func (c *CKKSContext) RequireLevel(ct *rlwe.Ciphertext, need int) error {
-	if ct.Level() < need {
-		return fmt.Errorf("ciphertext at level %d but the next operation needs %d levels; profile %s has %d levels and no bootstrapping", ct.Level(), need, c.Spec.Profile, c.Params.MaxLevel())
+// reserve is the level a bootstrapping context keeps under every ciphertext: a refresh spends it
+// to set an exact power-of-two scale before Bootstrap.
+func (c *CKKSContext) reserve() int {
+	if c.refr == nil {
+		return 0
 	}
-	return nil
+	return 1
+}
+
+// Ready returns ct, or its refresh, with at least `need` levels to spend. A leveled profile
+// fails instead of refreshing.
+func (c *CKKSContext) Ready(ct *rlwe.Ciphertext, need int) (*rlwe.Ciphertext, error) {
+	if ct.Level() >= need+c.reserve() {
+		return ct, nil
+	}
+	if c.refr == nil {
+		return nil, fmt.Errorf("ciphertext at level %d but the next operation needs %d levels; profile %s has %d levels and no bootstrapping", ct.Level(), need, c.Spec.Profile, c.Params.MaxLevel())
+	}
+	if need+c.reserve() > c.Params.MaxLevel() {
+		return nil, fmt.Errorf("operation needs %d levels, more than a refresh gives (%d)", need, c.Params.MaxLevel()-c.reserve())
+	}
+	r := c.refr
+	r.cacheMu.Lock()
+	e := r.cache[ct]
+	if e == nil {
+		e = &refreshEntry{}
+		r.cache[ct] = e
+	}
+	r.cacheMu.Unlock()
+	e.once.Do(func() { e.ct, e.err = c.bootstrap(ct) })
+	return e.ct, e.err
+}
+
+// Fresh returns ct with every level a refresh gives (a no-op on a fresh encryption).
+func (c *CKKSContext) Fresh(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+	return c.Ready(ct, c.Params.MaxLevel()-c.reserve())
+}
+
+// bootstrap refreshes ct. The message is divided by 2^k for Bootstrap and multiplied back
+// exactly afterwards, with 2^k >= 1.25 max|m|. k is read with the secret key; a deployment uses
+// a calibrated bound instead, and the receipts record every k.
+func (c *CKKSContext) bootstrap(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+	if ct.Level() < 1 {
+		return nil, fmt.Errorf("refresh needs a level-1 ciphertext to set an exact scale, got level 0")
+	}
+	in := ct.CopyNew()
+	c.Eval.DropLevel(in, in.Level()-1)
+	if err := c.Eval.SetScale(in, c.Params.DefaultScale()); err != nil {
+		return nil, fmt.Errorf("refresh scale: %w", err)
+	}
+	vals, err := c.Decrypt(in, in.Slots())
+	if err != nil {
+		return nil, err
+	}
+	maxAbs := 0.0
+	for _, v := range vals {
+		maxAbs = math.Max(maxAbs, math.Abs(v))
+	}
+	k := max(0, int(math.Ceil(math.Log2(1.25*maxAbs))))
+	if k > maxRefreshLogRange {
+		return nil, fmt.Errorf("refresh input max|m|=%.4g exceeds the bootstrappable range 2^%d", maxAbs, maxRefreshLogRange)
+	}
+	in.Scale = in.Scale.Mul(rlwe.NewScale(math.Exp2(float64(k))))
+
+	r := c.refr
+	r.mu.Lock()
+	start := time.Now()
+	out, err := r.boot.Bootstrap(in)
+	r.count++
+	r.seconds += time.Since(start).Seconds()
+	r.logRanges = append(r.logRanges, k)
+	r.mu.Unlock()
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: %w", err)
+	}
+	if k > 0 {
+		if err := c.Eval.Mul(out, int64(1)<<k, out); err != nil {
+			return nil, fmt.Errorf("refresh rescale-up: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// RefreshStats returns the bootstrap counters so far (zero on a leveled profile).
+func (c *CKKSContext) RefreshStats() RefreshStats {
+	if c.refr == nil {
+		return RefreshStats{}
+	}
+	c.refr.mu.Lock()
+	defer c.refr.mu.Unlock()
+	s := RefreshStats{Bootstraps: c.refr.count, BootstrapTimeS: c.refr.seconds}
+	for _, k := range c.refr.logRanges {
+		s.MaxLogRange = max(s.MaxLogRange, k)
+	}
+	return s
+}
+
+// ForgetRefreshes drops the refresh cache so refreshed ciphertexts can be collected.
+func (c *CKKSContext) ForgetRefreshes() {
+	if c.refr != nil {
+		c.refr.cacheMu.Lock()
+		c.refr.cache = map[*rlwe.Ciphertext]*refreshEntry{}
+		c.refr.cacheMu.Unlock()
+	}
+}
+
+// BootstrapKeyBytes is the serialized size of the bootstrapping keys (0 when leveled).
+func (c *CKKSContext) BootstrapKeyBytes() int {
+	if c.refr == nil {
+		return 0
+	}
+	return c.refr.keyBytes
+}
+
+// DropTo lowers a copy of ct to level (a no-op copy when ct is already at or below it).
+func (c *CKKSContext) DropTo(ct *rlwe.Ciphertext, level int) *rlwe.Ciphertext {
+	out := ct.CopyNew()
+	if d := out.Level() - level; d > 0 {
+		c.Eval.DropLevel(out, d)
+	}
+	return out
 }
 
 // Encrypt encodes vals (zero-padded to c.Slots) at the top level and encrypts under the public key.
@@ -220,7 +387,8 @@ func TileVector(src []float64, tileSize, totalSlots int) []float64 {
 
 // MulPlainRescale multiplies ct by vec, encoded at the scale that makes the rescaled result exactly targetScale.
 func (c *CKKSContext) MulPlainRescale(ct *rlwe.Ciphertext, vec []float64, targetScale rlwe.Scale) (*rlwe.Ciphertext, error) {
-	if err := c.RequireLevel(ct, 1); err != nil {
+	ct, err := c.Ready(ct, 1)
+	if err != nil {
 		return nil, err
 	}
 	pt := ckks.NewPlaintext(c.Params, ct.Level())
@@ -252,16 +420,18 @@ func (c *CKKSContext) MulScalarRescale(ct *rlwe.Ciphertext, scalar float64, targ
 
 // MulRelinRescale multiplies two ciphertexts at their common level, relinearizes and rescales.
 func (c *CKKSContext) MulRelinRescale(a, b *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
+	a, err := c.Ready(a, 1)
+	if err != nil {
+		return nil, err
+	}
+	if b, err = c.Ready(b, 1); err != nil {
+		return nil, err
+	}
 	aUse, bUse := a, b
 	if a.Level() > b.Level() {
-		aUse = a.CopyNew()
-		c.Eval.DropLevel(aUse, aUse.Level()-b.Level())
+		aUse = c.DropTo(a, b.Level())
 	} else if b.Level() > a.Level() {
-		bUse = b.CopyNew()
-		c.Eval.DropLevel(bUse, bUse.Level()-a.Level())
-	}
-	if err := c.RequireLevel(aUse, 1); err != nil {
-		return nil, err
+		bUse = c.DropTo(b, a.Level())
 	}
 	out, err := c.Eval.MulRelinNew(aUse, bUse)
 	if err != nil {
@@ -276,20 +446,22 @@ func (c *CKKSContext) MulRelinRescale(a, b *rlwe.Ciphertext) (*rlwe.Ciphertext, 
 
 // AddAligned adds two ciphertexts at their common level, first bringing a to b's scale when they differ.
 func (c *CKKSContext) AddAligned(a, b *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
-	aUse, bUse := a.CopyNew(), b.CopyNew()
-	if aUse.Level() > bUse.Level() {
-		c.Eval.DropLevel(aUse, aUse.Level()-bUse.Level())
-	} else if bUse.Level() > aUse.Level() {
-		c.Eval.DropLevel(bUse, bUse.Level()-aUse.Level())
-	}
-	if !aUse.Scale.InDelta(bUse.Scale, float64(rlwe.ScalePrecision-12)) {
-		if err := c.RequireLevel(aUse, 1); err != nil {
+	var aUse *rlwe.Ciphertext
+	if a.Scale.InDelta(b.Scale, float64(rlwe.ScalePrecision-12)) {
+		aUse = a.CopyNew()
+	} else {
+		ready, err := c.Ready(a, 1)
+		if err != nil {
 			return nil, err
 		}
-		if err := c.Eval.SetScale(aUse, bUse.Scale); err != nil {
+		aUse = c.DropTo(ready, b.Level()+1)
+		if err := c.Eval.SetScale(aUse, b.Scale); err != nil {
 			return nil, fmt.Errorf("align scale in AddAligned: %w", err)
 		}
-		c.Eval.DropLevel(bUse, bUse.Level()-aUse.Level())
+	}
+	bUse := c.DropTo(b, aUse.Level())
+	if aUse.Level() > bUse.Level() {
+		c.Eval.DropLevel(aUse, aUse.Level()-bUse.Level())
 	}
 	out, err := c.Eval.AddNew(aUse, bUse)
 	if err != nil {
@@ -371,9 +543,13 @@ func CollectMatVecRotations(dst []int, inPad, outPad int) []int {
 	return dst
 }
 
-// BabySteps returns rotations 0..baby-1 of ct, each one rotation by 1 of the previous,
-// so the whole BSGS needs Galois keys for 1 and the baby step only.
+// BabySteps returns rotations 0..baby-1 of ct (refreshed if it has no level to spend), each one
+// rotation by 1 of the previous, so the whole BSGS needs Galois keys for 1 and the baby step only.
 func (c *CKKSContext) BabySteps(ct *rlwe.Ciphertext, inPad, outPad int) ([]*rlwe.Ciphertext, error) {
+	ct, err := c.Ready(ct, 1)
+	if err != nil {
+		return nil, err
+	}
 	_, baby, _ := matVecDiags(inPad, outPad)
 	rots := make([]*rlwe.Ciphertext, baby)
 	rots[0] = ct
@@ -389,10 +565,9 @@ func (c *CKKSContext) BabySteps(ct *rlwe.Ciphertext, inPad, outPad int) ([]*rlwe
 
 // MatVecBSGS computes y = W x (+ bias) in one level (Halevi-Shoup diagonals, baby-step giant-step).
 // x is padded to inPad and tiled across c.Slots; W is row-major [dOut x dIn]; y comes out padded
-// to outPad and tiled across c.Slots. babies are BabySteps(ct, inPad, outPad), shareable across
+// to outPad and tiled across c.Slots. babies are BabySteps(x, inPad, outPad), shareable across
 // projections of the same input. The result has scale targetScale exactly.
 func (c *CKKSContext) MatVecBSGS(
-	ct *rlwe.Ciphertext,
 	babies []*rlwe.Ciphertext,
 	W []float64,
 	dOut, dIn, inPad, outPad int,
@@ -405,12 +580,13 @@ func (c *CKKSContext) MatVecBSGS(
 	if dIn > inPad || dOut > outPad || c.Slots%inPad != 0 || c.Slots%outPad != 0 {
 		return nil, fmt.Errorf("matvec shape [%d x %d] does not fit pads in=%d out=%d slots=%d", dOut, dIn, inPad, outPad, c.Slots)
 	}
-	if err := c.RequireLevel(ct, 1); err != nil {
-		return nil, err
-	}
 	_, baby, giants := matVecDiags(inPad, outPad)
-	if len(babies) != baby || babies[0] != ct {
+	if len(babies) != baby {
 		return nil, fmt.Errorf("matvec needs %d baby steps of its input, got %d", baby, len(babies))
+	}
+	ct := babies[0]
+	if ct.Level() < 1+c.reserve() {
+		return nil, fmt.Errorf("matvec input at level %d; BabySteps should have refreshed it", ct.Level())
 	}
 
 	slots := c.Slots

@@ -2,14 +2,18 @@
 
     modal run competition/fhe_nemotron/ckks_verify/modal_app.py::check
     modal run competition/fhe_nemotron/ckks_verify/modal_app.py::verify --args "--layers 0,1,12"
+    modal run competition/fhe_nemotron/ckks_verify/modal_app.py::verify_all
 
 ``verify`` runs ``verify_ckks_blocks.py`` in the container and copies its receipt and
-log back under ``competition/fhe_nemotron/results/ckks/``.
+log back under ``competition/fhe_nemotron/results/ckks/``. ``verify_all`` runs the per-block
+leveled check, the bootstrapped stack and the bootstrapped attention block in parallel
+containers. Only HF_TOKEN is forwarded from the local environment.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 from pathlib import Path
@@ -43,19 +47,20 @@ image = (
 )
 
 hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache", create_if_missing=True)
+hf_secret = modal.Secret.from_dict({"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN") else {})
 app = modal.App("ws5-ckks-verify", image=image)
 
 
-@app.function(cpu=8, memory=16384, timeout=3600)
-def go_check() -> str:
-    cmd = "go version && go vet ./... && go test -count=1 -v -timeout 50m ./..."
+@app.function(cpu=8, memory=49152, timeout=3600)
+def go_check(run: str = "") -> str:
+    cmd = "go version && go vet ./... && go test -count=1 -v -timeout 50m" + (f" -run {shlex.quote(run)}" if run else "") + " ./..."
     proc = subprocess.run(
         ["bash", "-c", cmd], cwd=f"{_REMOTE_PKG}/ckks_verify", capture_output=True, text=True
     )
     return f"exit={proc.returncode}\n{proc.stdout}\n{proc.stderr}"
 
 
-@app.function(cpu=16, memory=98304, timeout=4 * 3600, volumes={"/hf": hf_cache})
+@app.function(cpu=16, memory=98304, timeout=4 * 3600, volumes={"/hf": hf_cache}, secrets=[hf_secret])
 def run_verify(args: str) -> dict[str, str]:
     out_dir = Path("/tmp/ckks_out")
     cmd = [
@@ -70,7 +75,13 @@ def run_verify(args: str) -> dict[str, str]:
     proc = subprocess.run(
         cmd,
         cwd=_REMOTE_REPO,
-        env={"PATH": "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin", "HF_HOME": "/hf", "GOFLAGS": "-mod=mod", "HOME": "/root"},
+        env={
+            "PATH": "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin",
+            "HF_HOME": "/hf",
+            "GOFLAGS": "-mod=mod",
+            "HOME": "/root",
+            **({"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN") else {}),
+        },
         capture_output=True,
         text=True,
     )
@@ -81,8 +92,8 @@ def run_verify(args: str) -> dict[str, str]:
 
 
 @app.local_entrypoint()
-def check() -> None:
-    print(go_check.remote())
+def check(run: str = "") -> None:
+    print(go_check.remote(run))
 
 
 def _local_git_state() -> dict[str, object]:
@@ -96,17 +107,9 @@ def _local_git_state() -> dict[str, object]:
     }
 
 
-@app.local_entrypoint()
-def verify(
-    args: str = "--layers 0,1,12",
-    cpu: float = 16,
-    memory_mib: int = 98304,
-    dest: str = str(_PKG / "results" / "ckks"),
-) -> None:
-    git_state = _local_git_state()
-    files = run_verify.with_options(cpu=cpu, memory=memory_mib).remote(args)
+def _save(files: dict[str, str], git_state: dict[str, object], cpu: float, memory_mib: int, dest: str) -> None:
     receipts = [n for n in files if n.startswith("receipt_")]
-    tag = receipts[0][len("receipt_") : -len(".json")] if receipts else "failed"
+    tag = receipts[0][len("receipt_") : -len(".json")] if receipts else f"failed-{len(files)}"
     files[f"modal_{tag}.log"] = files.pop("modal_run.log")
     Path(dest).mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
@@ -117,4 +120,31 @@ def verify(
             text = json.dumps(receipt, indent=2) + "\n"
         (Path(dest) / name).write_text(text)
         print(f"wrote {Path(dest) / name}")
-    print(files[f"modal_{tag}.log"][-6000:])
+    print(files[f"modal_{tag}.log"][-4000:])
+
+
+@app.local_entrypoint()
+def verify(
+    args: str = "--layers 0,1,12",
+    cpu: float = 16,
+    memory_mib: int = 98304,
+    dest: str = str(_PKG / "results" / "ckks"),
+) -> None:
+    git_state = _local_git_state()
+    _save(run_verify.with_options(cpu=cpu, memory=memory_mib).remote(args), git_state, cpu, memory_mib, dest)
+
+
+RUNS = (
+    "--layers 0,1,12 --profile full16",
+    "--layers 0,1,2,3 --stack --profile boot16",
+    "--layers 12 --profile boot16",
+)
+
+
+@app.local_entrypoint()
+def verify_all(cpu: float = 16, memory_mib: int = 98304, dest: str = str(_PKG / "results" / "ckks"), extra: str = "") -> None:
+    git_state = _local_git_state()
+    fn = run_verify.with_options(cpu=cpu, memory=memory_mib)
+    calls = [fn.spawn(f"{run} --workers {int(cpu)} {extra}".strip()) for run in RUNS]
+    for call in calls:
+        _save(call.get(), git_state, cpu, memory_mib, dest)

@@ -4,12 +4,13 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/tuneinsight/lattigo/v6/circuits/ckks/bootstrapping"
 	"github.com/tuneinsight/lattigo/v6/core/rlwe"
 	"github.com/tuneinsight/lattigo/v6/ring"
 	"github.com/tuneinsight/lattigo/v6/schemes/ckks"
 )
 
-// ProfileName identifies a leveled 128-bit CKKS parameter set (no bootstrapping).
+// ProfileName identifies a 128-bit CKKS parameter set.
 type ProfileName string
 
 const (
@@ -19,7 +20,13 @@ const (
 	ProfileFast15 ProfileName = "fast15"
 	// ProfileFull16 is LogN=16 (32,768 slots), 28 levels at scale 2^45, LogQP 1540 <= 1747.
 	ProfileFull16 ProfileName = "full16"
+	// ProfileBoot16 is LogN=16 with bootstrapping: Lattigo's dense-secret N16QP1767H32768H32 set with
+	// one residual prime removed so the bootstrapping modulus stays under the 128-bit bound.
+	// 12 residual levels at scale 2^40.
+	ProfileBoot16 ProfileName = "boot16"
 )
+
+const logN16Bound128, logN16BoundSource = 1747.0, "OpenFHE HEStd_128_classic table for ring dimension 65536, uniform ternary secret"
 
 // SecuritySpec records the RLWE parameters of a profile and the LogQP bound it is held to.
 type SecuritySpec struct {
@@ -38,6 +45,11 @@ type SecuritySpec struct {
 	SecretDistribution string  `json:"secret_distribution"`
 	ErrorSigma         float64 `json:"error_sigma"`
 	Bootstrapping      bool    `json:"bootstrapping"`
+	// Set for ProfileBoot16: the bootstrapping circuit's own modulus, which bounds the security.
+	BootLogQP             float64 `json:"boot_log_qp,omitempty"`
+	BootDepth             int     `json:"boot_depth,omitempty"`
+	EphemeralSecretWeight int     `json:"ephemeral_secret_hamming_weight,omitempty"`
+	BootLogMessageRatio   int     `json:"boot_log_message_ratio,omitempty"`
 }
 
 func chainLogQ(first, rest, levels int) []int {
@@ -64,9 +76,13 @@ func NewParametersForProfile(profile ProfileName) (ckks.Parameters, SecuritySpec
 		bound, source = 881, "HE Standard (2018) Table 1, 128-bit classical, ternary secret"
 	case ProfileFull16:
 		lit = ckks.ParametersLiteral{LogN: 16, LogQ: chainLogQ(60, 45, 28), LogP: []int{55, 55, 55, 55}, LogDefaultScale: 45}
-		bound, source = 1747, "OpenFHE HEStd_128_classic table for ring dimension 65536 (lattice-estimator extrapolation)"
+		bound, source = logN16Bound128, logN16BoundSource
+	case ProfileBoot16:
+		lit = bootstrapping.N16QP1767H32768H32.SchemeParams
+		lit.LogQ = chainLogQ(60, 40, 12)
+		bound, source = logN16Bound128, logN16BoundSource
 	default:
-		return ckks.Parameters{}, SecuritySpec{}, fmt.Errorf("unknown CKKS profile %q (choose fast14, fast15 or full16)", profile)
+		return ckks.Parameters{}, SecuritySpec{}, fmt.Errorf("unknown CKKS profile %q (choose fast14, fast15, full16 or boot16)", profile)
 	}
 	lit.RingType = ring.Standard
 	lit.Xs = rlwe.DefaultXs
@@ -99,6 +115,26 @@ func NewParametersForProfile(profile ProfileName) (ckks.Parameters, SecuritySpec
 		BoundSource:        source,
 		SecretDistribution: fmt.Sprintf("%T%+v", params.Xs(), params.Xs()),
 		ErrorSigma:         sigma,
-		Bootstrapping:      false,
+		Bootstrapping:      profile == ProfileBoot16,
 	}, nil
+}
+
+// NewBootstrappingParameters returns the bootstrapping parameters of ProfileBoot16 for ciphertexts
+// with 2^logSlots slots, refusing any set whose bootstrapping modulus exceeds the 128-bit bound.
+func NewBootstrappingParameters(params ckks.Parameters, spec *SecuritySpec, logSlots int) (bootstrapping.Parameters, error) {
+	lit := bootstrapping.N16QP1767H32768H32.BootstrappingParams
+	lit.LogSlots = &logSlots
+	btp, err := bootstrapping.NewParametersFromLiteral(params, lit)
+	if err != nil {
+		return bootstrapping.Parameters{}, fmt.Errorf("build bootstrapping params: %w", err)
+	}
+	logQP := btp.BootstrappingParameters.LogQP()
+	if logQP > spec.Max128BitLogQP {
+		return bootstrapping.Parameters{}, fmt.Errorf("bootstrapping LogQP=%.2f exceeds the 128-bit bound %.0f", logQP, spec.Max128BitLogQP)
+	}
+	spec.BootLogQP = math.Round(logQP*100) / 100
+	spec.BootDepth = btp.BootstrappingParameters.MaxLevel() - params.MaxLevel()
+	spec.EphemeralSecretWeight = btp.EphemeralSecretWeight
+	spec.BootLogMessageRatio = btp.Mod1ParametersLiteral.LogMessageRatio
+	return btp, nil
 }
