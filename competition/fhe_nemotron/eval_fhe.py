@@ -142,8 +142,8 @@ class ScoreSettings:
     max_new_tokens: dict[str, int] = field(
         default_factory=lambda: {"numeric": 512, "short_answer": 256, "ifeval": 768, "fresh_eval_v1": 768}
     )
-    batch_size: int = 128
-    prefill_token_budget: int = 65536
+    batch_size: int = 64
+    prefill_token_budget: int = 49152
     # rows x prompt_len^2: the circuit's attention holds fp32 [rows, heads, T, T] scores during prefill.
     attention_score_budget: int = 2**25
     ppl_window: int = 1024
@@ -1151,7 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--limit", type=int, default=None, help="cap items per task for a smoke run")
     parser.add_argument("--batch-size", type=int, default=ScoreSettings.batch_size)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", force=True)
     out = args.out or Path(
         tempfile.gettempdir(),
         "fhe_nemotron_eval",

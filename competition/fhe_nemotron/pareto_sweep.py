@@ -206,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--batch-size", type=int, default=ScoreSettings.batch_size)
     parser.add_argument("--join-only", action="store_true", help="only join the reports already in --reports-dir")
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", force=True)
 
     models = {"base": args.base_model, **({"ours": args.ours_model} if args.ours_model else {})}
     circuit_dirs = {"base": args.base_circuit_dir, "ours": args.ours_circuit_dir}
