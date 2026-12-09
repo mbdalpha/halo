@@ -27,7 +27,14 @@ if __package__ in (None, ""):
 
 from competition.fhe_nemotron.calibrate_ckks import build_calibrated_config
 from competition.fhe_nemotron.patch_student import get_nemotron_backbone, install_fhe_circuit
-from competition.fhe_nemotron.poly_ops import FHEAttention, FHEMamba2Mixer, FHEMLP, FHEPolyModule, PolyRMSNorm
+from competition.fhe_nemotron.poly_ops import (
+    FHEAttention,
+    FHEMamba2Mixer,
+    FHEMLP,
+    FHEPolyModule,
+    PolyRMSNorm,
+    _repeat_kv,
+)
 from competition.fhe_nemotron.schema import (
     DEFAULT_BASE_MODEL,
     DEFAULT_BASE_REVISION,
@@ -35,10 +42,12 @@ from competition.fhe_nemotron.schema import (
     _infer_block_type,
     _np_inv,
     eval_chebyshev_torch,
+    fit_attention_exp_chebyshev,
     fit_chebyshev_1d,
 )
 
-FIXTURE_SCHEMA_VERSION = 2
+FIXTURE_SCHEMA_VERSION = 3
+NORM_MODE_CHOICES = ("chebyshev", "static", "newton1", "newton2")
 DEFAULT_PROMPT = (
     "The White Circle Halo competition asks whether a small hybrid language model can answer "
     "safety questions while every layer runs under homomorphic encryption."
@@ -168,17 +177,26 @@ def _hook_layer(layer: nn.Module, handles: list) -> dict[str, Any]:
             "time_step_limit": [float(v) for v in mixer.time_step_limit],
         }
 
+        student = isinstance(mixer, FHEMamba2Mixer)
+
         def in_proj_hook(_m, _a, out):
             gate, xbc, dt_raw = out.split([inner, conv_dim, heads], dim=-1)
             rec["gate_silu_x"].add(gate)
-            pre = F.conv1d(xbc.transpose(1, 2), conv.weight, conv.bias, padding=conv.kernel_size[0] - 1,
-                           groups=conv_dim)[..., : xbc.shape[1]]
-            rec["conv_silu_x"].add(pre)
+            if not student:
+                pre = F.conv1d(xbc.transpose(1, 2), conv.weight, conv.bias, padding=conv.kernel_size[0] - 1,
+                               groups=conv_dim)[..., : xbc.shape[1]]
+                rec["conv_silu_x"].add(pre)
             rec["decay_u"].add(dt_raw.float() + mixer.dt_bias.float())
+
+        if student:
+            # The student's SiLU sees the convolution over its cached inputs, also on a single-token step.
+            handles.append(mixer.conv_silu.register_forward_pre_hook(lambda _m, args: rec["conv_silu_x"].add(args[0])))
+
+        apply_gate = getattr(mixer.norm, "_apply_gate", F.silu)
 
         def group_norm_hook(_m, args):
             y, gate = args[0].float(), args[1].float()
-            g = (y * F.silu(gate)).reshape(*y.shape[:-1], -1, mixer.norm.group_size)
+            g = (y * apply_gate(gate)).reshape(*y.shape[:-1], -1, mixer.norm.group_size)
             rec["group_norm_v"].add(g.square().mean(-1) + float(mixer.norm.variance_epsilon))
 
         handles.append(mixer.in_proj.register_forward_hook(in_proj_hook))
@@ -235,17 +253,21 @@ def profile_prompt(model: nn.Module, input_ids: torch.Tensor, model_id: str, rev
     return {"layers": layers, "final_norm_v": final.finish(), "model": model_id, "revision": revision}
 
 
+def _mamba_steps(mixer: FHEMamba2Mixer, normed: torch.Tensor, cache: _StepCache) -> torch.Tensor:
+    """Run ``normed`` token by token through the polynomial single-token step from ``cache``'s states, the recurrence
+    the CKKS circuit evaluates (the parallel training scan clamps the decay inside a log)."""
+    cache.seen = True
+    with torch.no_grad():
+        return torch.cat([mixer(normed[:, t:t + 1], cache=cache) for t in range(normed.shape[1])], dim=1)
+
+
 def _run_block(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
     """One block's full-sequence output ``x + mixer(norm(x))``, computed as the fixtures compute it: a Mamba block
-    prefills all but the last token and runs the last one through its polynomial single-token step."""
+    runs every token through its polynomial single-token step."""
     mixer = layer.mixer
     with torch.no_grad():
         if isinstance(mixer, FHEMamba2Mixer):
-            cache = _StepCache(mixer.layer_idx, mixer)
-            prefix = mixer(layer.norm(x[:, :-1]), cache=cache)
-            cache.seen = True
-            step = mixer(layer.norm(x[:, -1:]), cache=cache)
-            return x + torch.cat([prefix, step], dim=1)
+            return x + _mamba_steps(mixer, layer.norm(x), _StepCache(mixer.layer_idx, mixer))
         out = mixer(layer.norm(x))
     return x + (out[0] if isinstance(out, tuple) else out)
 
@@ -291,38 +313,88 @@ def _fit_student_denominators(cfg: FHECircuitConfig, profile: dict[str, Any], ma
             attn.inv_cheb_coeffs[h] = fit_chebyshev_1d(_np_inv, lo, hi, attn.inv_deg)
 
 
+def apply_norm_mode(model: nn.Module, layers: list[int], mode: str) -> None:
+    """Switch the block norm and the Mamba gated group norm of ``layers`` to ``mode`` (see ``NORM_MODE_CHOICES``).
+    The static constant is the geometric centre of each norm's variance domain, ``(v_min v_max)^(-1/4)``; Newton-Schulz
+    starts from ``v_max^(-1/2)``, below every in-domain ``1/sqrt(v)``, where its iteration rises without overshoot."""
+    if mode == "chebyshev":
+        return
+    kind, steps = ("newton", int(mode.removeprefix("newton"))) if mode.startswith("newton") else ("static", 0)
+    backbone, _ = get_nemotron_backbone(model)
+    for idx in layers:
+        layer = backbone.layers[idx]
+        norms = [layer.norm] + ([layer.mixer.norm] if isinstance(layer.mixer, FHEMamba2Mixer) else [])
+        for norm in norms:
+            lo, hi = norm.v_min_buf.double(), norm.v_max_buf.double()
+            scale = (hi.rsqrt() if kind == "newton" else (lo * hi).pow(-0.25)).reshape(-1)
+            norm.set_norm_mode(kind, scale.tolist(), steps)
+
+
+def _drop_nonfinite(tree: Any) -> Any:
+    """``tree`` with every non-finite min/max record replaced by None (which ``_union`` skips)."""
+    if isinstance(tree, dict):
+        if "min" in tree and "max" in tree:
+            return tree if math.isfinite(tree["min"]) and math.isfinite(tree["max"]) else None
+        return {k: _drop_nonfinite(v) for k, v in tree.items()}
+    if isinstance(tree, list):
+        return [_drop_nonfinite(v) for v in tree]
+    return tree
+
+
+def _find_nonfinite(tree: Any, path: str = "") -> str | None:
+    """The path of the first non-finite min/max record, or None (time_step_limit may legitimately hold inf)."""
+    if isinstance(tree, dict):
+        if "min" in tree and "max" in tree:
+            return None if math.isfinite(tree["min"]) and math.isfinite(tree["max"]) else path
+        return next((p for k, v in tree.items() if (p := _find_nonfinite(v, f"{path}/{k}"))), None)
+    if isinstance(tree, list):
+        return next((p for i, v in enumerate(tree) if (p := _find_nonfinite(v, f"{path}[{i}]"))), None)
+    return None
+
+
+def _chained(context: torch.Tensor, last: torch.Tensor | None) -> torch.Tensor:
+    """A stack layer's input: the stock hidden states of the earlier tokens (the context its carried state comes
+    from) and, as the last token, the previous student layer's output."""
+    return context if last is None else torch.cat([context[:, :-1], last], dim=1)
+
+
 def calibrate_per_layer(
     stock: nn.Module, input_ids: torch.Tensor, model_id: str, revision: str | None, *, layers: list[int],
-    layer_inputs: dict[int, torch.Tensor] | None, preset: str, margin: float, max_passes: int = 8,
+    layer_inputs: dict[int, torch.Tensor], chain: bool, preset: str, margin: float, norm_mode: str = "chebyshev",
+    max_passes: int = 8,
 ) -> tuple[FHECircuitConfig, dict[str, int]]:
     """Domains that hold every op's input of each requested layer on that layer's real input.
 
     Starts from the stock model's per-op ranges on the prompt. For each layer in order it installs the circuit on a
-    copy, runs the student's block on its input (``layer_inputs[i]``, the stock hidden state, or for a stack the
-    previous student block's output starting from the embedding) and widens that layer's ranges until a pass widens
-    nothing. Returns the config and, per layer, the passes it took (negative: not settled after ``max_passes``)."""
+    copy, runs the student's block on its input (``layer_inputs[i]``, the stock hidden state; with ``chain`` its last
+    token is the previous student block's output, see ``_chained``) and sets that layer's ranges to the stock ranges
+    widened by the student's op inputs, until a pass reproduces them. Returns the config and, per layer, the passes
+    it took (negative: not settled after ``max_passes``)."""
     profile = profile_prompt(stock, input_ids, model_id, revision)
-    backbone, _ = get_nemotron_backbone(stock)
     passes: dict[str, int] = {}
-    if layer_inputs is None:
-        with torch.no_grad():
-            x = backbone.embeddings(input_ids).to(torch.float32)
+    last = None
     for i in layers:
-        if layer_inputs is not None:
-            x = layer_inputs[i]
+        x = _chained(layer_inputs[i], last)
         key = str(i)
+        base = profile["layers"][key]
         for n in range(1, max_passes + 1):
             cfg = build_calibrated_config(profile, preset, coverage="minmax", margin=margin)
             _fit_student_denominators(cfg, profile, margin)
             student = copy.deepcopy(stock)
             install_fhe_circuit(student, cfg)
+            apply_norm_mode(student, [i], norm_mode)
             student.eval()
             block = get_nemotron_backbone(student)[0].layers[i]
             seen = profile_layer(block, x)
-            widened = _union(profile["layers"][key], seen)
-            if _has_nonfinite(widened):
-                raise ValueError(f"layer {i}: the student's op inputs are not finite on this prompt (pass {n})")
+            # The next ranges are the stock ranges widened by this pass's inputs alone: an op fed from far outside an
+            # earlier op's domain sees garbage (or overflows), which must not stay in its range once that domain
+            # widens. Settled when a pass reproduces its own ranges.
+            bad = _find_nonfinite(seen)
+            widened = _union(base, _drop_nonfinite(seen))
             if widened == profile["layers"][key]:
+                if bad:
+                    raise ValueError(f"layer {i}: the student's op input {bad} is not finite on this prompt and no "
+                                     f"range widens (pass {n})")
                 passes[key] = n
                 break
             profile["layers"][key] = widened
@@ -333,23 +405,17 @@ def calibrate_per_layer(
             _fit_student_denominators(cfg, profile, margin)
             student = copy.deepcopy(stock)
             install_fhe_circuit(student, cfg)
+            apply_norm_mode(student, [i], norm_mode)
             student.eval()
             block = get_nemotron_backbone(student)[0].layers[i]
-        if layer_inputs is None:
-            x = _run_block(block, x)
+        if chain:
+            last = _run_block(block, x)[:, -1:]
+            if not bool(torch.isfinite(last).all()):
+                raise ValueError(f"layer {i}: the student's output for the chained token is not finite (passes "
+                                 f"{passes[key]}, input max |x| {float(x[0, -1].abs().max()):.4g}, ranges "
+                                 f"{json.dumps(profile['layers'][key])[:2000]})")
         del student
     return cfg, passes
-
-
-def _has_nonfinite(tree: Any) -> bool:
-    """Whether any min/max record is non-finite (time_step_limit may legitimately hold inf)."""
-    if isinstance(tree, dict):
-        if "min" in tree and "max" in tree:
-            return not (math.isfinite(tree["min"]) and math.isfinite(tree["max"]))
-        return any(_has_nonfinite(v) for v in tree.values())
-    if isinstance(tree, list):
-        return any(_has_nonfinite(v) for v in tree)
-    return False
 
 
 def capture_layer_inputs(model: nn.Module, input_ids: torch.Tensor, layers: list[int]) -> dict[int, torch.Tensor]:
@@ -388,13 +454,18 @@ def _values(t: torch.Tensor) -> Any:
 
 
 def _norm_cfg(norm: PolyRMSNorm) -> dict[str, Any]:
-    return {
+    cfg = {
+        "mode": norm.norm_mode,
         "deg": norm.deg,
         "v_min": _values(norm.v_min_buf),
         "v_max": _values(norm.v_max_buf),
         "eps": norm.variance_epsilon,
         "cheb_coeffs": _values(norm.cheb_coeffs),
     }
+    if norm.norm_mode != "chebyshev":
+        cfg |= {"scale": _values(norm.norm_scale), "steps": norm.ns_steps}
+    return cfg
+
 
 
 def _act_cfg(act: nn.Module) -> dict[str, Any]:
@@ -474,8 +545,7 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
 
     cache = _StepCache(layer_idx, mixer)
     with torch.no_grad():
-        prefix = x[:, :-1] + mixer(norm(x[:, :-1]), cache=cache)
-    cache.seen = True
+        prefix = x[:, :-1] + _mamba_steps(mixer, norm(x[:, :-1]), cache)
     conv_before = cache.conv_states[layer_idx].clone()
     ssm_before = cache.ssm_states[layer_idx].clone()
 
@@ -487,14 +557,20 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
         "z_gate": (mixer.gate_silu, lambda o: {"": o}),
         "decay": (mixer.decay, lambda o: {"dt": o[0], "dA": o[1]}),
     })
-    gated: list[float] = []
-    gate_hook = gnorm.register_forward_pre_hook(
-        lambda _m, args: gated.append(float((args[0].float() * gnorm._apply_gate(args[1])).abs().max())))
+    gated: list[torch.Tensor] = []
+
+    def gate_hook_fn(_m, args):
+        g = (args[0].float() * gnorm._apply_gate(args[1])).abs()
+        gated.append(g.reshape(-1, mixer.n_groups, gnorm.group_size).amax(dim=(0, 2)))
+
+    gate_hook = gnorm.register_forward_pre_hook(gate_hook_fn)
     _set_collect([norm, mixer], True)
     with torch.no_grad():
         out = token + mixer(norm(token[None, None]), cache=cache)[0, 0]
     gate_hook.remove()
-    bounds = {"input": float(token.abs().max()), "gated": max(gated), **probe.close()}
+    gated_groups = torch.stack(gated).amax(0)
+    bounds = {"input": float(token.abs().max()), "gated": float(gated_groups.max()),
+              "gated_groups": gated_groups.tolist(), **probe.close()}
     tel = _telemetry([norm, mixer])
     _set_collect([norm, mixer], False)
 
@@ -548,23 +624,57 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
     return meta, tensors, prov, following
 
 
-def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int) -> Export:
-    """Fixture over the first seq_len tokens; returns their student outputs as the following hidden state."""
+def _fit_decode_row(mixer: FHEAttention, normed: torch.Tensor, margin: float) -> dict[str, Any]:
+    """Calibrate the attention circuit on the decode row (the last token's query against every key): each head's
+    shift is that row's largest logit, the exp domain ``[-B, 0]`` widens to hold its smallest, and each head's 1/Z
+    polynomial is fitted on ``[Z / (1 + margin), Z (1 + margin)]``. Returns what it set."""
+    if mixer.mode != "bounded_poly_exp" or isinstance(mixer.exp_cheb_coeffs, nn.Parameter):
+        raise ValueError("the decode-row fit supports bounded_poly_exp attention with frozen coefficients")
+    t = normed.shape[1]
+    q = mixer.q_proj(normed[:, -1:]).view(1, 1, mixer.num_heads, mixer.head_dim).transpose(1, 2).float()
+    k = mixer.k_proj(normed).view(1, t, mixer.num_key_value_heads, mixer.head_dim).transpose(1, 2).float()
+    s = (q @ _repeat_kv(k, mixer.num_key_value_groups).transpose(-1, -2))[0, :, 0] * mixer.scaling
+    m = s.amax(-1)
+    big_b = max(float(mixer.logit_range_B), float((m - s.amin(-1)).max()) * (1.0 + margin))
+    exp_coeffs = fit_attention_exp_chebyshev(mixer.mode, big_b, mixer.exp_deg)
+    z = eval_chebyshev_torch(s - m[:, None], -big_b, 0.0, exp_coeffs, cast_back=False).sum(-1)
+    if bool((z <= 0).any()):
+        raise ValueError("a head's polynomial softmax denominator is not positive on the decode row")
+    lo, hi = z / (1.0 + margin), z * (1.0 + margin)
+    inv = [fit_chebyshev_1d(_np_inv, float(a), float(b), mixer.inv_deg) for a, b in zip(lo, hi, strict=True)]
+    mixer.logit_range_B = big_b
+    for name, value in (("shift_m", m), ("exp_cheb_coeffs", exp_coeffs), ("inv_sum_min", lo), ("inv_sum_max", hi),
+                        ("inv_cheb_coeffs", inv)):
+        mixer._register_fp32_buffer(name, value)
+    return {"logit_range_B": big_b, "denominator_min": float(z.min()), "denominator_max": float(z.max())}
+
+
+def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int, decode: bool, margin: float) -> Export:
+    """Prefill fixture over the first seq_len tokens, or a decode fixture: the last prompt token against the keys and
+    values of all the earlier ones (carried as an encrypted cache). Returns the student outputs of the tokens covered
+    as the following hidden state."""
     norm, mixer = layer.norm, layer.mixer
     assert isinstance(mixer, FHEAttention)
     for proj in (mixer.q_proj, mixer.k_proj, mixer.v_proj, mixer.o_proj):
         if proj.bias is not None:
             raise ValueError("ckks_verify supports bias-free attention projections")
-    tokens = x[0, :seq_len]
+    tokens = x[0] if decode else x[0, :seq_len]
     probe = _MaxAbs({
         "q": (mixer.q_proj, lambda o: {"": o * mixer.scaling}),
         "k": (mixer.k_proj, lambda o: {"": o}),
         "v": (mixer.v_proj, lambda o: {"": o}),
     })
+    decode_fit = None
+    if decode:
+        with torch.no_grad():
+            decode_fit = _fit_decode_row(mixer, norm(tokens[None]), margin)
     _set_collect([norm, mixer], True)
     with torch.no_grad():
-        out = tokens + mixer(norm(tokens[None]))[0][0]
-    bounds = {"input": float(tokens.abs().max()), **probe.close()}
+        normed = norm(tokens[None])
+        out = tokens + mixer(normed)[0][0]
+        k_all, v_all = mixer.k_proj(normed)[0], mixer.v_proj(normed)[0]
+    encrypted = tokens[-1:] if decode else tokens
+    bounds = {"input": float(encrypted.abs().max()), **probe.close()}
     tel = _telemetry([norm, mixer])
     _set_collect([norm, mixer], False)
     meta = {
@@ -574,6 +684,7 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int) -> Export
         "num_key_value_heads": mixer.num_key_value_heads,
         "head_dim": mixer.head_dim,
         "seq_len": int(tokens.shape[0]),
+        "decode": decode,
         "attention_scaling": mixer.scaling,
         "norm": _norm_cfg(norm),
         "attn": {
@@ -590,15 +701,23 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int) -> Export
         "refresh_bounds": bounds,
     }
     tensors = {
-        "input": _f64(tokens),
+        "input": _f64(encrypted),
         "norm_weight": _f64(norm.weight),
         "q_proj": _f64(mixer.q_proj.weight),
         "k_proj": _f64(mixer.k_proj.weight),
         "v_proj": _f64(mixer.v_proj.weight),
         "o_proj": _f64(mixer.o_proj.weight),
-        "expected_output": _f64(out),
+        "expected_output": _f64(out[-1:] if decode else out),
     }
-    return meta, tensors, {"token_index": [0, int(tokens.shape[0]) - 1], "pytorch_domain_telemetry": tel}, out[None]
+    if decode:
+        tensors |= {"k_cache": _f64(k_all[:-1]), "v_cache": _f64(v_all[:-1])}
+    last = int(tokens.shape[0]) - 1
+    prov = {"token_index": last if decode else [0, last], "pytorch_domain_telemetry": tel}
+    if decode_fit is not None:
+        prov["decode_row_fit"] = decode_fit | {
+            "note": "attention shift, exp domain and 1/Z refit on the decode row; the telemetry above covers every "
+                    "prompt row, of which only the last is exported"}
+    return meta, tensors, prov, out[None]
 
 
 def write_fixture(out_dir: Path, name: str, meta: dict[str, Any], tensors: dict[str, np.ndarray]) -> Path:
@@ -636,15 +755,20 @@ def export_blocks(
     preset: str = "medium",
     prompt: str = DEFAULT_PROMPT,
     attn_seq_len: int = 8,
+    attn_decode: bool = False,
+    norm_mode: str = "chebyshev",
     tiny: bool = False,
     stack: bool = False,
     calibration_margin: float = 0.1,
 ) -> list[dict[str, Any]]:
     """Export one fixture per layer; returns per-fixture provenance records.
 
-    Without ``stack`` each layer's input is the stock model's hidden state entering it. With
-    ``stack`` the layers must be 0..k-1 and each input is the polynomial student's own output of
-    the previous layer (the embedding for layer 0), so the fixtures chain exactly.
+    Each layer's input is the stock model's hidden state entering it. With ``stack`` the layers
+    must be 0..k-1 and the last token's input is the polynomial student's own output of the
+    previous layer (the embedding for layer 0), so the encrypted token chains exactly; the
+    earlier tokens, whose recurrence builds the carried Mamba state, stay the stock hidden states
+    (the untrained student's own recurrence diverges over a long context). ``norm_mode``
+    replaces every exported norm's Chebyshev inverse RMS (see ``apply_norm_mode``).
     """
     from transformers import AutoTokenizer  # noqa: PLC0415
 
@@ -657,16 +781,17 @@ def export_blocks(
     else:
         tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
         input_ids = tokenizer(prompt, return_tensors="pt").input_ids
-    hidden = {} if stack else capture_layer_inputs(model, input_ids, layers)
+    hidden = capture_layer_inputs(model, input_ids, layers)
 
+    if norm_mode not in NORM_MODE_CHOICES:
+        raise ValueError(f"norm_mode {norm_mode!r} is not one of {NORM_MODE_CHOICES}")
     if fhe_config is not None:
         cfg = FHECircuitConfig.load(fhe_config)
         coeff_source = {"kind": "calibrated", "path": str(fhe_config), "sha256": hashlib.sha256(fhe_config.read_bytes()).hexdigest()}
     else:
         # Schema-default (and stock-trajectory) domains overflow the untrained student on real hidden states.
-        cfg, passes = calibrate_per_layer(model, input_ids, model_id, revision, layers=layers,
-                                          layer_inputs=None if stack else hidden, preset=preset,
-                                          margin=calibration_margin)
+        cfg, passes = calibrate_per_layer(model, input_ids, model_id, revision, layers=layers, layer_inputs=hidden,
+                                          chain=stack, preset=preset, margin=calibration_margin, norm_mode=norm_mode)
         coeff_source = {
             "kind": "uncalibrated for the gate: WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
             "method": f"calibrate_ckks.build_calibrated_config(coverage='minmax', margin={calibration_margin}) on the stock "
@@ -676,20 +801,20 @@ def export_blocks(
             "passes_per_layer": passes,
             "preset": preset,
         }
+    coeff_source["norm_mode"] = norm_mode
     if cfg.poly_alpha != 1.0:
         raise ValueError(f"the encrypted circuit is the alpha=1 polynomial student; config has poly_alpha={cfg.poly_alpha}")
     install_fhe_circuit(model, cfg)
+    apply_norm_mode(model, layers, norm_mode)
     model.eval()
     backbone, _ = get_nemotron_backbone(model)
-    if stack:
-        with torch.no_grad():
-            following = backbone.embeddings(input_ids).to(torch.float32)
 
     records = []
+    last = None
     for idx in layers:
         layer = backbone.layers[idx]
         bt = cfg.layers[str(idx)].block_type
-        x = following if stack else hidden[idx]
+        x = _chained(hidden[idx], last)
         if bt == "mlp":
             meta, tensors, prov, following = _export_mlp(layer, x)
         elif bt == "mamba":
@@ -697,12 +822,15 @@ def export_blocks(
         else:
             if stack:
                 raise ValueError(f"layer {idx} is attention; the one-token stack covers Mamba and MLP layers")
-            meta, tensors, prov, following = _export_attention(layer, x, attn_seq_len)
+            meta, tensors, prov, following = _export_attention(layer, x, attn_seq_len, attn_decode, calibration_margin)
+        if stack:
+            last = following[:, -1:]
         name = f"{'stack_' if stack else ''}layer{idx:02d}_{bt}"
         meta = {"layer_index": idx, "preset": cfg.preset, **meta}
         path = write_fixture(out_dir, name, meta, tensors)
         if stack:
-            source = "token embedding" if idx == 0 else f"polynomial student output of layer {idx - 1}"
+            source = ("token embedding" if idx == 0 else f"polynomial student output of layer {idx - 1}") + (
+                "; the carried state's earlier tokens are the stock model's hidden states")
         else:
             source = "tiny random NemotronH hidden state" if tiny else "stock model hidden state entering the layer"
         records.append({
@@ -713,6 +841,7 @@ def export_blocks(
             "input_source": source,
             "prompt_tokens": int(input_ids.shape[1]),
             "input_max_abs": float(x[0, -1].abs().max()),
+            "reference_output_max_abs": float(np.abs(tensors["expected_output"]).max()),
             "coefficients": coeff_source,
             **prov,
         })
@@ -733,6 +862,8 @@ def main() -> None:
     parser.add_argument("--preset", default="medium")
     parser.add_argument("--prompt", default=DEFAULT_PROMPT)
     parser.add_argument("--attn-seq-len", type=int, default=8)
+    parser.add_argument("--attn-decode", action="store_true", help="attention: last prompt token against a key/value cache")
+    parser.add_argument("--norm-mode", default="chebyshev", choices=NORM_MODE_CHOICES)
     parser.add_argument("--tiny", action="store_true", help="random tiny NemotronH instead of the real checkpoint")
     parser.add_argument("--stack", action="store_true", help="chain layers 0..k-1 on the student's own hidden states")
     args = parser.parse_args()
@@ -745,6 +876,8 @@ def main() -> None:
         preset=args.preset,
         prompt=args.prompt,
         attn_seq_len=args.attn_seq_len,
+        attn_decode=args.attn_decode,
+        norm_mode=args.norm_mode,
         tiny=args.tiny,
         stack=args.stack,
     )

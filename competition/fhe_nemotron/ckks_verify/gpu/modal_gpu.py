@@ -1,12 +1,16 @@
 """Run ckks_verify's circuits on an NVIDIA GPU with HEonGPU (pinned commit) on Modal.
 
     modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::bench
-    modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::verify_all
+    modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::export_check --args "--layers 0,1,12 --attn-decode"
+    modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::campaign --runs "<args>;<args>"
+    modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::tests
 
-``bench`` times single CKKS primitives (heongpu_bench.cpp). ``verify_all`` exports the fixtures
-on the container's CPU, runs ws5_gpu_verify (per-block layers 0, 1, 12 and the one-token stack of
-layers 0-3) on the GPU, compares the decrypted outputs with the PyTorch student and copies the
-receipts back under competition/fhe_nemotron/results/ckks/. Only HF_TOKEN is forwarded.
+``bench`` times single CKKS primitives (heongpu_bench.cpp). ``export_check`` exports fixtures on a
+CPU container and reports the PyTorch reference (no CKKS). ``campaign`` runs verify_ckks_blocks
+once per ``;``-separated argument string, each on its own GPU container in parallel: it exports the
+fixtures on the container's CPU, runs ws5_gpu_verify on the GPU, compares the decrypted outputs with
+the PyTorch student and copies the receipts back under competition/fhe_nemotron/results/ckks/.
+Only HF_TOKEN is forwarded.
 """
 
 from __future__ import annotations
@@ -49,6 +53,7 @@ image = (
     .add_local_dir(str(_PKG), _REMOTE_PKG, ignore=["results/**", "writeup/**", "eval_data_prereg/**", "**/__pycache__/**"])
 )
 hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache", create_if_missing=True)
+fixtures = modal.Volume.from_name("ws5-ckks-fixtures", create_if_missing=True)
 hf_secret = modal.Secret.from_dict({"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN") else {})
 app = modal.App("ws5-gpu", image=image)
 
@@ -63,13 +68,13 @@ def bench(args: str = "12 20 5") -> str:
     return f"exit={run.returncode}\n{run.stdout[-6000:]}\n{run.stderr[-3000:]}"
 
 
-@app.function(gpu="H100", cpu=8, memory=65536, timeout=3 * 3600, volumes={"/hf": hf_cache}, secrets=[hf_secret])
-def run_verify(args: str) -> dict[str, str]:
+def _verify(args: list[str], gpu_binary: bool, work_dir: str = "/tmp/ckks_work") -> dict[str, str]:
     out_dir = Path("/tmp/ckks_out")
     smi = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
-                         capture_output=True, text=True).stdout.strip()
-    cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary",
-           str(_binary("ws5_gpu_verify")), "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir), *shlex.split(args)]
+                         capture_output=True, text=True).stdout.strip() if gpu_binary else "no GPU"
+    backend = ["--backend", "heongpu", "--gpu-binary", str(_binary("ws5_gpu_verify"))] if gpu_binary else []
+    cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", *backend, "--work-dir", work_dir,
+           "--out-dir", str(out_dir), *args]
     proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True,
                           env={**os.environ, "HF_HOME": "/hf", "PYTHONPATH": "/repo"})
     hf_cache.commit()
@@ -80,33 +85,70 @@ def run_verify(args: str) -> dict[str, str]:
     return files
 
 
-RUNS = ("--layers 0,1,12", "--layers 0,1,2,3 --stack")
+@app.function(gpu="H100", cpu=8, memory=98304, timeout=3600, volumes={"/hf": hf_cache, "/fix": fixtures},
+              secrets=[hf_secret])
+def run_verify(args: str) -> dict[str, str]:
+    fixtures.reload()
+    return _verify(shlex.split(args), gpu_binary=True)
 
 
-def _save(files: dict[str, str], dest: Path, gpu_type: str) -> None:
+@app.function(cpu=8, memory=65536, timeout=3600, volumes={"/hf": hf_cache, "/fix": fixtures}, secrets=[hf_secret])
+def run_export(args: str, work_dir: str = "/tmp/ckks_work") -> dict[str, str]:
+    files = _verify(["--export-only", *shlex.split(args)], gpu_binary=False, work_dir=work_dir)
+    fixtures.commit()
+    return files
+
+
+@app.function(cpu=4, memory=16384, timeout=1800)
+def run_tests(target: str) -> str:
+    proc = subprocess.run(["python", "-m", "unittest", "-v", target], cwd="/repo", capture_output=True, text=True,
+                          env={**os.environ, "PYTHONPATH": "/repo"})
+    return f"exit={proc.returncode}\n{proc.stdout[-6000:]}\n{proc.stderr[-12000:]}"
+
+
+def _save(files: dict[str, str], dest: Path, runner: str) -> None:
     smi = files.pop("nvidia_smi")
-    receipts = [n for n in files if n.startswith("receipt_")]
-    tag = receipts[0][len("receipt_"):-len(".json")] if receipts else f"failed-{len(files)}"
+    named = [n for n in files if n.startswith(("receipt_", "export_"))]
+    tag = named[0].split("_", 1)[1][:-len(".json")] if named else f"failed-{len(files)}"
     files[f"modal_{tag}.log"] = files.pop("modal_run.log")
     dest.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
-        if name in receipts:
+        if name.startswith("receipt_"):
             receipt = json.loads(text)
-            receipt["host"]["runner"] = f"Modal GPU container gpu={gpu_type} ({smi}), cpu=8, memory_mib=65536"
+            receipt["host"]["runner"] = f"Modal container {runner} ({smi}), cpu=8"
             text = json.dumps(receipt, indent=2) + "\n"
         (dest / name).write_text(text)
         print(f"wrote {dest / name}")
-    print(files[f"modal_{tag}.log"][-3000:])
+    print(files[f"modal_{tag}.log"][-4000:])
+
+
+def _tag(args: str) -> str:
+    parts = shlex.split(args)
+    if "--tag" not in parts:
+        raise SystemExit(f"campaign runs need --tag: {args}")
+    return parts[parts.index("--tag") + 1]
 
 
 @app.local_entrypoint()
-def verify_all(dest: str = str(_PKG / "results" / "ckks"), extra: str = "", gpu: str = "H100") -> None:
-    fn = run_verify.with_options(gpu=gpu)
-    calls = [fn.spawn(f"{run} {extra}".strip()) for run in RUNS]
-    for call in calls:
-        _save(call.get(), Path(dest), gpu)
+def campaign(runs: str, dest: str = str(_PKG / "results" / "ckks"), gpu: str = "H100") -> None:
+    """Export each run's fixtures on a CPU container into the fixtures volume, then evaluate them on a GPU."""
+    specs = [run.strip() for run in runs.split(";") if run.strip()]
+    exports = [(spec, run_export.spawn(spec, work_dir=f"/fix/{_tag(spec)}")) for spec in specs]
+    gpu_calls = []
+    for spec, call in exports:
+        files = call.get()
+        _save(files, Path(dest) / "exports", "cpu")
+        fixture_dir = f"/fix/{_tag(spec)}/fixtures_{_tag(spec)}"
+        gpu_calls.append(run_verify.with_options(gpu=gpu).spawn(f"{spec} --fixtures-from {fixture_dir}"))
+    for call in gpu_calls:
+        _save(call.get(), Path(dest), f"gpu={gpu}")
 
 
 @app.local_entrypoint()
-def verify(args: str = "--layers 0,1,2 --tiny", dest: str = "/tmp/ws5/gpu_out", gpu: str = "H100") -> None:
-    _save(run_verify.with_options(gpu=gpu).remote(args), Path(dest), gpu)
+def export_check(args: str, dest: str = "/tmp/ws5/export_check") -> None:
+    _save(run_export.remote(args), Path(dest), "cpu")
+
+
+@app.local_entrypoint()
+def tests(target: str = "competition.fhe_nemotron.tests.test_poly_ops") -> None:
+    print(run_tests.remote(target))

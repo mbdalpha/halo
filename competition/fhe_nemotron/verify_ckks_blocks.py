@@ -29,7 +29,7 @@ import numpy as np
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from competition.fhe_nemotron.export_ckks_blocks import DEFAULT_PROMPT, export_blocks
+from competition.fhe_nemotron.export_ckks_blocks import DEFAULT_PROMPT, NORM_MODE_CHOICES, export_blocks
 from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION
 
 _PKG = Path(__file__).resolve().parent
@@ -325,68 +325,99 @@ def extrapolate(stack: dict[str, Any], attention: dict[str, Any], leveled: dict[
     }
 
 
-def extrapolate_gpu(stack: dict[str, Any], blocks: dict[str, Any]) -> dict[str, Any]:
-    """Per-token GPU cost of all 42 layers from the GPU stack and per-block receipts (see ``method``)."""
-    layers = stack["stack"]["layers"]
-    refreshes = [r for l in layers for r in l["refreshes"]]
-    t_boot = float(np.mean([r["ms"] for r in refreshes])) / 1000
-    host = lambda l: l["ops"].get("host_diag_ms", 0.0) / 1000  # noqa: E731
-
-    def per_type(kind: str) -> dict[str, Any]:
-        ls = [l for l in layers if l["block_type"] == kind and l["layer_index"] > 0]
-        return {
-            "layers_measured": [l["layer_index"] for l in ls],
-            "eval_s": float(np.mean([l["eval_s"] for l in ls])),
-            "host_diag_s": float(np.mean([host(l) for l in ls])),
-            "bootstraps": float(np.mean([l["ops"]["bootstraps"] for l in ls])),
-            "refresh_sites": [r["site"].split(":", 1)[1] for r in ls[0]["refreshes"]],
-        }
-
-    mamba, mlp = per_type("mamba"), per_type("mlp")
-    by_type = {b["block_type"]: b for b in blocks["blocks"]}
-    d_state = by_type["mamba"]["dims"]["ssm_state_size"]
-    attn = by_type["attention"]["gpu"]
-    ph = attn["phases"]
-    tokens, pairs = ph["tokens"], ph["pairs"]
-    a_tok = (ph["project_ms"] + ph["finalize_ms"]) / 1000 / tokens + t_boot
-    a_pair = ph["pairs_ms"] / 1000 / pairs
-    a_host_tok = (ph["project_ops"].get("host_diag_ms", 0) + ph["finalize_ops"].get("host_diag_ms", 0)) / 1000 / tokens
-    boots_tok = (ph["project_ops"]["bootstraps"] + ph["finalize_ops"]["bootstraps"]) / tokens + 1
-    n = NEMOTRON_LAYER_COUNTS
-    per_context = {}
-    for ctx_len in ATTENTION_CONTEXTS:
-        for packed in (False, True):
-            state = (d_state // 4 if packed else d_state) * t_boot
-            total = n["mamba"] * (mamba["eval_s"] + state) + n["mlp"] * mlp["eval_s"] + n["attention"] * (a_tok + ctx_len * a_pair)
-            host_s = n["mamba"] * mamba["host_diag_s"] + n["mlp"] * mlp["host_diag_s"] + n["attention"] * a_host_tok
-            per_context.setdefault(str(ctx_len), {})["state_packed_4_per_ciphertext" if packed else "as_built"] = {
-                "total_s_per_token": total,
-                "total_s_per_token_without_host_diagonal_build": total - host_s,
-                "bootstraps_per_token": n["mamba"] * (mamba["bootstraps"] + (d_state // 4 if packed else d_state))
-                                        + n["mlp"] * mlp["bootstraps"] + n["attention"] * boots_tok,
-                "share_mamba_state_refresh": n["mamba"] * state / total,
-            }
+def _gpu_layer(block: dict[str, Any]) -> dict[str, Any]:
+    """One block's measured GPU numbers from a GPU receipt entry (a per-block run or a stack layer)."""
+    g = block["gpu"]
+    online, fly = g["online"], g["on_the_fly"]
+    e = block["errors_vs_pytorch_student"]
     return {
-        "label": "GPU (HEonGPU on NVIDIA); per-layer numbers measured, 42-layer totals extrapolated",
-        "method": (
-            "Mamba and MLP: mean measured GPU eval time of the stack layers after layer 0 (each includes its residual-input "
-            "refresh and its internal refreshes and on-the-fly diagonal build + encode). Mamba carried state: the step "
-            "leaves the new SSM state (ssm_state_size ciphertexts) too deep for the next token, costed as that many "
-            "measured mean bootstraps, not executed (a 4-per-ciphertext packing, not implemented, would need a quarter). "
-            "Attention: decode step at context L = measured per-token projection, q/k/v refreshes and normalisation "
-            "+ one residual-input refresh + L x measured per-pair score time, from the per-block run (seq_len prefill). "
-            "Excluded: embedding lookup and final norm / LM head (client side), keygen, client encryption."
-        ),
-        "gpu": blocks["backend"]["gpu"],
-        "layer_counts": n,
-        "measured_mean_bootstrap_s": t_boot,
-        "mamba_step": mamba,
-        "mlp": mlp,
-        "mamba_state_refresh_bootstraps_per_layer": {"as_built": d_state, "packed_4_per_ciphertext": d_state // 4},
-        "attention": {"measured_seq_len": tokens, "per_token_s_incl_input_refresh": a_tok, "per_pair_s": a_pair,
-                      "bootstraps_per_token": boots_tok},
-        "per_token_by_attention_context": per_context,
+        "block_name": block["block_name"],
+        "layer_index": block["layer_index"],
+        "online_s": online["eval_ms"] / 1000,
+        "on_the_fly_s": fly["eval_ms"] / 1000,
+        "bootstraps": online["ops"]["bootstraps"],
+        "bootstrap_s": online["ops"]["bootstrap_ms"] / 1000,
+        "online_diagonal_encodes": online["ops"]["diagonal_encodes"],
+        "levels": {"min_left": online["min_levels_left"], "output_left": online["output_levels_left"]},
+        "phases": online["phases"],
+        "max_abs_error": e["max_abs_error"],
+        "relative_l2_error": e["relative_l2_error"],
+        "passed": block["passed"],
     }
+
+
+def summarize_gpu(configs: dict[str, dict[str, Any]], stack: dict[str, Any] | None, baseline: str) -> dict[str, Any]:
+    """Per-layer-type H100 latency and bootstraps of each circuit config (a per-block GPU receipt with one Mamba, one
+    MLP and one decode attention block), their 42-layer per-token sums, and the speedup of each config over
+    ``baseline``."""
+    out: dict[str, Any] = {}
+    n = NEMOTRON_LAYER_COUNTS
+    for label, receipt in configs.items():
+        by_type = {b["block_type"]: b for b in receipt["blocks"]}
+        missing = set(n) - set(by_type)
+        if missing:
+            raise SystemExit(f"config {label}: receipt has no {sorted(missing)} block")
+        per = {kind: _gpu_layer(by_type[kind]) for kind in n}
+        attn = per["attention"]["phases"]
+        if not by_type["attention"]["dims"].get("decode"):
+            raise SystemExit(f"config {label}: the attention block is not a decode step")
+        mamba = by_type["mamba"]
+        d_state = mamba["dims"]["ssm_state_size"]
+        refreshes = [r for b in by_type.values() for r in b["gpu"]["online"]["refreshes"]]
+        t_refresh = float(np.mean([r["ms"] for r in refreshes])) / 1000
+        state_levels = mamba["gpu"]["online"]["phases"]["ssm_state_levels_left"]
+        # Each step multiplies the carried state once (by dA) and contracts it once (with C): a state that leaves a
+        # step with L levels serves L - 1 more steps before its d_state ciphertexts need a refresh.
+        tokens_per_state_refresh = max(state_levels - 1, 1)
+        state_refresh_s = d_state * t_refresh / tokens_per_state_refresh
+        sums = {}
+        for key in ("online_s", "on_the_fly_s"):
+            sums[key] = sum(n[k] * per[k][key] for k in n)
+        out[label] = {
+            "preset": by_type["mlp"]["preset"],
+            "mean_refresh_s": t_refresh,
+            "norm_mode": by_type["mlp"]["coefficients"].get("norm_mode", "chebyshev"),
+            "per_layer": per,
+            "attention_context_tokens": attn["context"],
+            "all_passed": receipt["all_passed"],
+            "sum_42_layers": {
+                "label": "ARITHMETIC SUM of measured per-layer H100 latencies: 21 x Mamba + 17 x MLP + 4 x attention "
+                         f"(decode at context {attn['context']}); not a measured 42-layer run",
+                "online_s_per_token": sums["online_s"],
+                "on_the_fly_s_per_token": sums["on_the_fly_s"],
+                "bootstraps_per_token": sum(n[k] * per[k]["bootstraps"] for k in n),
+                "mamba_state_refresh_s_per_token": n["mamba"] * state_refresh_s,
+                "online_s_per_token_incl_state_refresh": sums["online_s"] + n["mamba"] * state_refresh_s,
+                "mamba_state_refresh_note": (
+                    f"DERIVED, not executed: a step leaves the {d_state} SSM-state ciphertexts {state_levels} levels "
+                    f"and the next step uses 1 of them, so each Mamba layer refreshes its {d_state} state ciphertexts "
+                    f"every {tokens_per_state_refresh} tokens, amortized at the measured mean refresh time"),
+            },
+        }
+    base = out[baseline]
+    speedup = {
+        label: {
+            "online_s_per_token": c["sum_42_layers"]["online_s_per_token"],
+            "speedup_vs_baseline": base["sum_42_layers"]["online_s_per_token"] / c["sum_42_layers"]["online_s_per_token"],
+            "bootstraps_per_token": c["sum_42_layers"]["bootstraps_per_token"],
+            "per_layer_online_s": {k: c["per_layer"][k]["online_s"] for k in n},
+            "per_layer_bootstraps": {k: c["per_layer"][k]["bootstraps"] for k in n},
+        }
+        for label, c in out.items()
+    }
+    result = {"baseline": baseline, "layer_counts": n, "configs": out, "speedup_table": speedup}
+    if stack is not None:
+        st = stack["stack"]
+        result["measured_stack"] = {
+            "label": "MEASURED: one encrypted token through consecutive layers, never decrypted between them",
+            "layers_run": st["layers_run"],
+            "online_s": st["online_total_s"],
+            "on_the_fly_s": st["on_the_fly_total_s"],
+            "bootstraps": st["bootstraps"],
+            "passed": st["passed"],
+            "per_layer": [_gpu_layer(layer) for layer in st["layers"]],
+        }
+    return result
 
 
 def _execution(profile: str, stack: bool) -> dict[str, Any]:
@@ -466,6 +497,22 @@ def _run_lattigo(args: argparse.Namespace, records: list[dict[str, Any]], decryp
     return receipt
 
 
+def _passed(errors: dict[str, float] | None, tol: float) -> bool:
+    return errors is None or errors["max_abs_error"] < tol or errors["relative_l2_error"] < tol
+
+
+def _gpu_entry(layer: dict[str, Any], fly: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
+    keys = ("eval_ms", "ops", "refreshes", "min_levels_left", "output_levels_left", "phases")
+    return {
+        "online": {k: layer[k] for k in keys},
+        "on_the_fly": {k: fly[k] for k in ("eval_ms", "ops")},
+        "prime_ms": run["prime"]["ms"],
+        "setup": run["setup"],
+        "input_encrypt_ms": run["input_encrypt_ms"],
+        "decrypt_ms": run["decrypt_ms"],
+    }
+
+
 def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decrypted_dir: Path, tag: str) -> dict[str, Any]:
     if args.gpu_binary is None:
         raise SystemExit("--backend heongpu needs --gpu-binary")
@@ -473,7 +520,8 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
     log_path = args.out_dir / f"verifier_{tag}.log"
     cmd = [str(args.gpu_binary), "--mode", "stack" if args.stack else "blocks",
            "--fixtures", ",".join(r["fixture"] for r in records), "--out", str(report_path),
-           "--decrypted-dir", str(decrypted_dir)]
+           "--decrypted-dir", str(decrypted_dir), "--reserve-gb", str(args.reserve_gb),
+           "--precise-refresh", "1" if args.precise_refresh else "0"]
     t0 = time.time()
     with log_path.open("w") as log:
         proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -485,72 +533,73 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
     receipt: dict[str, Any] = {
         "execution": {
             "scheme": "CKKS, HEonGPU (CUDA) automatic rescale, regular bootstrapping, all on one NVIDIA GPU",
-            "encrypted": "block inputs, Mamba conv and SSM states" + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
+            "encrypted": "block inputs, Mamba conv and SSM states, the attention key/value cache"
+                         + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
             "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
-            "refresh_placement": "fixed sites: every stack layer's residual input (after layer 0), the Mamba scan inputs "
-                                 "(x, B, C after conv+SiLU, z gate, dt, dA), attention q, k, v per token; each scaled by "
-                                 "2^k >= 1.25 x the site's max |value| in the PyTorch student on this prompt (calibration)",
+            "refresh_placement": "fixed sites: every stack layer's residual input (after layer 0); the Mamba scan inputs "
+                                 "in two bootstraps (z gate | x | B,C | dt stacked in four slot tiles, and dA) and the "
+                                 "gated product y z before the group norm; attention "
+                                 "q | k | v stacked, one bootstrap per token; each tile scaled by 2^k >= 1.25 x the site's "
+                                 "max |value| in the PyTorch student on this prompt (calibration); plus auto: sites, a "
+                                 "Chebyshev argument (in [-1, 1] by calibration) short of levels. A precise refresh "
+                                 "(corrected: true) bootstraps the first bootstrap's residual x 2^12 a second time",
+            "phases": "prime: one pass on an all-zero token (Galois keys, diagonal depths); on_the_fly: timed pass on "
+                      "the real token building and GPU-encoding every weight diagonal as it is used (the old eval time "
+                      "without key generation); setup (offline, per run): every diagonal built on the host, GPU-encoded "
+                      "shallowest first while the GPU memory budget lasts; online: timed pass on the real token with "
+                      "those pre-encoded diagonals, whose decrypted outputs are compared. Small constants (gains, masks, "
+                      "Chebyshev coefficients, biases) are still encoded online in both passes",
             "simulated": [],
             "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
-            "timing_note": "eval time includes host-side diagonal construction and GPU encoding of every weight diagonal "
-                           "(a deployment pre-encodes them)",
+            "pass_rule": "a block passes when its output (and its new SSM state) has max_abs_error < tol or "
+                         "relative_l2_error < tol",
         },
         "backend": report["backend"],
         "self_check": report["self_check"],
         "host": {"platform": platform.platform(), "cpu_count": os.cpu_count(), "cpu_model": _cpu_model()},
         "timing_s": {"keygen": report["keygen_ms"] / 1000, "gpu_verify": run_s},
     }
+    entries = []
+    for run in report["runs"]:
+        fly_layers = {layer["block_name"]: layer for layer in run["on_the_fly"]["layers"]}
+        for layer in run["online"]["layers"]:
+            entries.append((layer, fly_layers[layer["block_name"]], run))
+    blocks = []
+    for record, (layer, fly, run) in zip(records, entries, strict=True):
+        fixture = json.loads(Path(record["fixture"]).read_text())
+        stem = f"stack_{layer['block_name']}" if args.stack else layer["block_name"]
+        errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, stem)
+        blocks.append({
+            "block_name": layer["block_name"], "layer_index": fixture["layer_index"], "block_type": fixture["block_type"],
+            "mode": layer["mode"], "preset": fixture["preset"], "norm": {k: fixture["norm"].get(k) for k in ("mode", "steps")},
+            "dims": _dims(fixture) | ({"decode": fixture["decode"]} if "decode" in fixture else {}),
+            "input": {k: record[k] for k in ("input_source", "prompt_tokens", "token_index", "prefix_tokens", "input_max_abs",
+                                             "reference_output_max_abs", "decode_row_fit") if k in record},
+            "coefficients": record["coefficients"], "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
+            "gpu": _gpu_entry(layer, fly, run),
+            "latency_s": {"online": layer["eval_ms"] / 1000, "on_the_fly": fly["eval_ms"] / 1000,
+                          "speedup_from_pre_encoding": fly["eval_ms"] / layer["eval_ms"]},
+            "errors_vs_pytorch_student": errors, "ssm_state_errors_vs_pytorch_student": state_errors,
+            "fixture_sha256": _fixture_sha(Path(record["fixture"])), "tolerance": args.tol,
+            "passed": _passed(errors, args.tol) and _passed(state_errors, args.tol),
+        })
+    for b in blocks:
+        e = b["errors_vs_pytorch_student"]
+        print(f"gpu {b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
+              f"online={b['latency_s']['online']:.2f}s on_the_fly={b['latency_s']['on_the_fly']:.2f}s "
+              f"bootstraps={b['gpu']['online']['ops']['bootstraps']} passed={b['passed']}")
     if args.stack:
-        layers = []
-        for record, g in zip(records, report["layers"], strict=True):
-            errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, f"stack_{g['block_name']}")
-            layers.append({
-                "block_name": g["block_name"], "layer_index": g["layer_index"], "block_type": g["block_type"],
-                "input": {k: record[k] for k in ("input_source", "prompt_tokens", "prefix_tokens", "input_max_abs") if k in record},
-                "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
-                "eval_s": g["eval_ms"] / 1000, "state_encrypt_s": g["state_encrypt_ms"] / 1000,
-                "ops": g["ops"], "refreshes": g["refreshes"], "min_levels_left": g["min_levels_left"],
-                "output_levels_left": g["output_levels_left"],
-                "errors_vs_pytorch_student": errors, "ssm_state_errors_vs_pytorch_student": state_errors,
-                "fixture_sha256": _fixture_sha(Path(record["fixture"])),
-            })
-        final = layers[-1]["errors_vs_pytorch_student"]["max_abs_error"]
+        run = report["runs"][0]
         receipt["stack"] = {
-            "layers_run": [l["layer_index"] for l in layers], "coefficients": records[0]["coefficients"],
-            "eval_total_s": report["eval_total_ms"] / 1000, "input_encrypt_s": report["input_encrypt_ms"] / 1000,
-            "decrypt_all_layers_s": report["decrypt_ms"] / 1000,
-            "bootstraps": sum(l["ops"]["bootstraps"] for l in layers), "layers": layers,
-            "tolerance_max_abs_final_layer": args.tol, "passed": final < args.tol,
+            "layers_run": [b["layer_index"] for b in blocks], "coefficients": records[0]["coefficients"],
+            "online_total_s": run["online"]["total_ms"] / 1000, "on_the_fly_total_s": run["on_the_fly"]["total_ms"] / 1000,
+            "bootstraps": sum(b["gpu"]["online"]["ops"]["bootstraps"] for b in blocks), "layers": blocks,
+            "tolerance_final_layer": args.tol, "passed": blocks[-1]["passed"],
         }
         receipt["all_passed"] = receipt["stack"]["passed"]
-        for l in layers:
-            e = l["errors_vs_pytorch_student"]
-            print(f"gpu stack {l['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
-                  f"eval={l['eval_s']:.2f}s bootstraps={l['ops']['bootstraps']}")
     else:
-        blocks = []
-        gpu_blocks = {b["block_name"]: b for b in report["blocks"]}
-        for record in records:
-            fixture = json.loads(Path(record["fixture"]).read_text())
-            g = gpu_blocks[fixture["block_name"]]
-            errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, fixture["block_name"])
-            passed = errors["max_abs_error"] < args.tol and (state_errors is None or state_errors["max_abs_error"] < args.tol)
-            blocks.append({
-                "block_name": fixture["block_name"], "layer_index": fixture["layer_index"], "block_type": fixture["block_type"],
-                "mode": g["mode"], "preset": fixture["preset"], "dims": _dims(fixture),
-                "input": {k: record[k] for k in ("input_source", "prompt_tokens", "token_index", "prefix_tokens", "input_max_abs") if k in record},
-                "coefficients": record["coefficients"], "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
-                "gpu": {k: g[k] for k in ("encrypt_ms", "eval_ms", "decrypt_ms", "ops", "refreshes", "min_levels_left",
-                                          "output_levels_left", "phases")},
-                "errors_vs_pytorch_student": errors, "ssm_state_errors_vs_pytorch_student": state_errors,
-                "fixture_sha256": _fixture_sha(Path(record["fixture"])), "tolerance_max_abs": args.tol, "passed": passed,
-            })
         receipt["blocks"] = blocks
         receipt["all_passed"] = all(b["passed"] for b in blocks)
-        for b in blocks:
-            e = b["errors_vs_pytorch_student"]
-            print(f"gpu {b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
-                  f"eval={b['gpu']['eval_ms'] / 1000:.2f}s bootstraps={b['gpu']['ops']['bootstraps']}")
     return receipt
 
 
@@ -559,6 +608,26 @@ def _fixture_sha(path: Path) -> str:
     h = hashlib.sha256(path.read_bytes())
     h.update(path.with_name(json.loads(path.read_text())["weights_file"]).read_bytes())
     return h.hexdigest()
+
+
+def _export(args: argparse.Namespace, fixtures_dir: Path) -> list[dict[str, Any]]:
+    """Export the fixtures and write their provenance records next to them (``--fixtures-from`` reads them)."""
+    records = export_blocks(
+        out_dir=fixtures_dir,
+        layers=[int(v) for v in args.layers.split(",") if v.strip()],
+        model_id=args.model,
+        revision=args.revision,
+        fhe_config=args.fhe_config,
+        preset=args.preset,
+        prompt=args.prompt,
+        attn_seq_len=args.attn_seq_len,
+        attn_decode=args.attn_decode,
+        norm_mode=args.norm_mode,
+        tiny=args.tiny,
+        stack=args.stack,
+    )
+    (fixtures_dir / "records.json").write_text(json.dumps(records, indent=1) + "\n")
+    return records
 
 
 def main() -> int:
@@ -578,17 +647,22 @@ def main() -> int:
         a.out.write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result["per_token_by_attention_context"], indent=1))
         return 0
-    if len(sys.argv) > 1 and sys.argv[1] == "extrapolate-gpu":
-        ex = argparse.ArgumentParser(description="42-layer per-token GPU cost from GPU receipts")
+    if len(sys.argv) > 1 and sys.argv[1] == "summarize-gpu":
+        ex = argparse.ArgumentParser(description="per-layer H100 latency per circuit config, 42-layer sums, speedups")
         ex.add_argument("cmd")
-        ex.add_argument("--stack", type=Path, required=True)
-        ex.add_argument("--blocks", type=Path, required=True)
+        ex.add_argument("--config", action="append", required=True, metavar="LABEL=RECEIPT",
+                        help="a per-block GPU receipt with Mamba, MLP and decode attention blocks; repeat per config")
+        ex.add_argument("--baseline", required=True, help="the LABEL the speedups are relative to")
+        ex.add_argument("--stack", type=Path, default=None, help="GPU stack receipt (the measured multi-layer run)")
         ex.add_argument("--out", type=Path, required=True)
         a = ex.parse_args()
-        result = extrapolate_gpu(json.loads(a.stack.read_text()), json.loads(a.blocks.read_text()))
-        result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (a.stack, a.blocks)}
+        paths = {label: Path(path) for label, path in (c.split("=", 1) for c in a.config)}
+        result = summarize_gpu({k: json.loads(p.read_text()) for k, p in paths.items()},
+                               json.loads(a.stack.read_text()) if a.stack else None, a.baseline)
+        inputs = [*paths.values(), *([a.stack] if a.stack else [])]
+        result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
         a.out.write_text(json.dumps(result, indent=2) + "\n")
-        print(json.dumps(result["per_token_by_attention_context"], indent=1))
+        print(json.dumps(result["speedup_table"], indent=1))
         return 0
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--layers", default="0,1,12")
@@ -605,12 +679,24 @@ def main() -> int:
     parser.add_argument("--preset", default="medium")
     parser.add_argument("--prompt", default=DEFAULT_PROMPT)
     parser.add_argument("--attn-seq-len", type=int, default=8)
+    parser.add_argument("--attn-decode", action="store_true", help="attention: last prompt token against a key/value cache")
+    parser.add_argument("--norm-mode", default="chebyshev", choices=NORM_MODE_CHOICES)
+    parser.add_argument("--reserve-gb", type=float, default=12.0,
+                        help="heongpu: GPU memory left free when pre-encoding weight diagonals")
+    parser.add_argument("--precise-refresh", type=int, default=1, choices=[0, 1],
+                        help="heongpu: correct each bootstrap with a second bootstrap of its residual where levels allow")
+    parser.add_argument("--export-only", action="store_true",
+                        help="write the fixtures and a summary of the PyTorch reference, run no CKKS")
+    parser.add_argument("--fixtures-from", type=Path, default=None,
+                        help="evaluate the fixtures an --export-only run wrote to this directory instead of exporting")
     parser.add_argument("--tiny", action="store_true")
     parser.add_argument("--backend", default="lattigo", choices=["lattigo", "heongpu"],
                         help="lattigo: Go ckks_verify on CPU; heongpu: gpu/ws5_gpu_verify on an NVIDIA GPU")
     parser.add_argument("--gpu-binary", type=Path, default=None, help="ws5_gpu_verify executable (heongpu backend)")
     args = parser.parse_args()
 
+    if args.backend == "lattigo" and not args.export_only and (args.attn_decode or args.norm_mode != "chebyshev"):
+        raise SystemExit("ckks_verify (lattigo) evaluates prefill attention and Chebyshev norms only")
     backend = args.profile if args.backend == "lattigo" else "gpu"
     tag = args.tag or f"{'tiny' if args.tiny else 'real'}{'-stack' if args.stack else ''}-{backend}"
     fixtures_dir = args.work_dir / f"fixtures_{tag}"
@@ -620,19 +706,20 @@ def main() -> int:
     started = time.time()
 
     t0 = time.time()
-    records = export_blocks(
-        out_dir=fixtures_dir,
-        layers=[int(v) for v in args.layers.split(",") if v.strip()],
-        model_id=args.model,
-        revision=args.revision,
-        fhe_config=args.fhe_config,
-        preset=args.preset,
-        prompt=args.prompt,
-        attn_seq_len=args.attn_seq_len,
-        tiny=args.tiny,
-        stack=args.stack,
-    )
+    if args.fixtures_from is not None:
+        records = json.loads((args.fixtures_from / "records.json").read_text())
+        if any(Path(r["fixture"]).parent != args.fixtures_from for r in records):
+            raise SystemExit(f"{args.fixtures_from}/records.json names fixtures outside that directory")
+    else:
+        records = _export(args, fixtures_dir)
     export_s = time.time() - t0
+    if args.export_only:
+        summary = [{k: r[k] for k in ("block_name", "block_type", "input_max_abs", "reference_output_max_abs",
+                                      "pytorch_domain_telemetry", "coefficients", "decode_row_fit") if k in r}
+                   for r in records]
+        (args.out_dir / f"export_{tag}.json").write_text(json.dumps(summary, indent=2) + "\n")
+        print(json.dumps(summary, indent=1))
+        return 0 if all(math.isfinite(r["reference_output_max_abs"]) for r in records) else 1
 
     common = {
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
