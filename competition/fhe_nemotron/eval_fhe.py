@@ -144,8 +144,9 @@ class ScoreSettings:
     )
     batch_size: int = 64
     prefill_token_budget: int = 49152
-    # rows x prompt_len^2: the circuit's attention holds fp32 [rows, heads, T, T] scores during prefill.
-    attention_score_budget: int = 2**25
+    # rows x prompt_len^2: the circuit's attention keeps about eight fp32 [rows, heads, T, T] tensors live in
+    # prefill (scores, Clenshaw terms, weights); 2**23 holds each near 1.3 GiB on the 40-head model.
+    attention_score_budget: int = 2**23
     ppl_window: int = 1024
 
 
