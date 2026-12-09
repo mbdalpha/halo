@@ -13,8 +13,9 @@ from datasets import Dataset
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 from transformers import NemotronHConfig, NemotronHForCausalLM, PreTrainedTokenizerFast
 
-from competition.fhe_nemotron import build_default_fhe_config, eval_fhe, install_fhe_circuit
+from competition.fhe_nemotron import build_default_fhe_config, eval_fhe, install_fhe_circuit, pareto_sweep
 from competition.fhe_nemotron.eval_fhe import ScoreSettings, Task, parse_row
+from competition.fhe_nemotron.writeup import build_dashboard
 
 pytestmark = pytest.mark.cpu
 
@@ -337,3 +338,73 @@ def test_help_documents_the_eval_file_fields(capsys: pytest.CaptureFixture[str])
     text = capsys.readouterr().out
     for field in ("instruction_id_list", "answerKey", "#### 42", "short_answer", "perplexity", "messages"):
         assert field in text
+
+
+def test_scoring_under_a_circuit_restores_the_stock_model(tmp_path: Path, offline: None) -> None:
+    model, tokenizer = _model(), _tokenizer()
+    task = eval_fhe.load_wikitext_task(tokenizer, 0, 32, 2)
+    before, _, _ = eval_fhe.score_task(model, tokenizer, task, SETTINGS, None)
+    circuit = build_default_fhe_config(model, preset="strict").save(tmp_path / "c.json")
+    suite = eval_fhe.build_suite(tokenizer, 0, limit=1, ppl_window=32)
+    eval_fhe.score_under_circuit(model, tokenizer, suite, SETTINGS, circuit)
+    after, _, _ = eval_fhe.score_task(model, tokenizer, task, SETTINGS, None)
+    assert after["ppl"] == before["ppl"]
+
+
+def test_pareto_sweep_joins_cells_into_the_dashboard_frontier(
+    tmp_path: Path, offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    presets, seeds = ["strict", "medium"], [0, 1]
+    models = {"base": "tiny-base", "ours": "tiny-ours"}
+    circuit_dir = tmp_path / "circuits"
+    configs = {p: build_default_fhe_config(_model(), preset=p) for p in presets}
+    for preset, cfg in configs.items():
+        cfg.save(circuit_dir / f"fhe_circuit_config_{preset}.json")
+    monkeypatch.setattr(pareto_sweep, "load_model", lambda model_id, _rev: (_model(len(model_id)), _tokenizer()))
+    reports = tmp_path / "reports"
+    for role, model_id in models.items():
+        circuits = pareto_sweep.resolve_circuits(model_id, presets, circuit_dir)
+        pareto_sweep.run_cells(role, model_id, circuits, seeds, reports, SETTINGS, limit=2)
+
+    frontier = pareto_sweep.build_frontier(reports, models, seeds, presets)
+
+    assert [(p["series"], p["preset"]) for p in frontier["points"]] == [
+        ("base_fhe", "strict"),
+        ("base_fhe", "medium"),
+        ("ours_fhe", "strict"),
+        ("ours_fhe", "medium"),
+    ]
+    for point in frontier["points"]:
+        budget = eval_fhe.compute_ckks_budget(configs[point["preset"]])
+        assert point["total_ckks_levels"] == budget["total_ckks_levels"]
+        assert point["refreshes_per_token"] == budget["estimated_refreshes_per_token"]
+        assert point["n_seeds"] == 2 and isinstance(point["pareto_optimal"], bool)
+    cells = [json.loads((reports / f"ours_seed{s}_plaintext.json").read_text())["plaintext_check"] for s in seeds]
+    composite = [c["composite_fhe_accuracy"] for c in cells]
+    assert frontier["plaintext_ours"]["composite_fhe_accuracy"] == pytest.approx(sum(composite) / 2)
+    assert frontier["plaintext_ours_stds"]["composite_fhe_accuracy"] == pytest.approx(
+        abs(composite[0] - composite[1]) / math.sqrt(2)
+    )
+    assert len(frontier["reports"]) == 2 * 2 * 3
+
+    # A finished sweep resumes without loading any model.
+    monkeypatch.setattr(pareto_sweep, "load_model", lambda *_args: pytest.fail("every cell already exists"))
+    pareto_sweep.run_cells("ours", models["ours"], circuits, seeds, reports, SETTINGS, limit=2)
+
+    svg = build_dashboard.render_pareto_svg({"pareto": frontier})
+    assert "TBD_MEASURED" not in svg and "ref/tok" in svg
+    table = build_dashboard.render_pareto_table({"pareto": frontier})
+    assert f'<td class="num">{frontier["points"][0]["total_ckks_levels"]}</td>' in table
+
+
+def test_pareto_marks_dominated_points_and_keeps_divergence_visible() -> None:
+    points = [
+        {"refreshes_per_token": 48, "metrics": {"composite_fhe_accuracy": 10.0}},
+        {"refreshes_per_token": 57, "metrics": {"composite_fhe_accuracy": 40.0}},
+        {"refreshes_per_token": 67, "metrics": {"composite_fhe_accuracy": 30.0}},
+        {"refreshes_per_token": 40, "metrics": {"composite_fhe_accuracy": None}},
+    ]
+    pareto_sweep._mark_pareto_optimal(points)
+    assert [p["pareto_optimal"] for p in points] == [True, True, False, False]
+    assert pareto_sweep._mean_std([12.0, None]) == (None, None)
+    assert pareto_sweep._mean_std([2.0]) == (2.0, None)

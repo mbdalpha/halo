@@ -151,8 +151,10 @@ def build_frontier(reports_dir: Path, models: dict[str, str], seeds: list[int], 
                 path = cell_path(reports_dir, role, seed, preset)
                 report = json.loads(path.read_text(encoding="utf-8"))
                 if report["model"] != model_id or report["seed"] != seed or report["preset"] != preset:
-                    raise ValueError(f"{path} holds model {report['model']} seed {report['seed']} preset "
-                                     f"{report['preset']}, expected {model_id} seed {seed} preset {preset}")
+                    raise ValueError(
+                        f"{path} holds model {report['model']} seed {report['seed']} preset "
+                        f"{report['preset']}, expected {model_id} seed {seed} preset {preset}"
+                    )
                 cells[preset, seed] = report
                 frontier["reports"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         mean, std = _summarize([cells[None, s]["plaintext_check"] for s in seeds])
@@ -164,19 +166,21 @@ def build_frontier(reports_dir: Path, models: dict[str, str], seeds: list[int], 
             circuit = cells[preset, seeds[0]]["circuit"]
             metrics, stds = _summarize([cells[preset, s]["metrics"] for s in seeds])
             telemetry, _ = _summarize([cells[preset, s]["ckks_telemetry"] or {} for s in seeds])
-            frontier["points"].append({
-                "series": f"{role}_fhe",
-                "model": model_id,
-                "preset": preset,
-                "total_ckks_levels": circuit["total_ckks_levels"],
-                "refreshes_per_token": circuit["estimated_refreshes_per_token"],
-                "levels_by_block_type": circuit["levels_by_block_type"],
-                "circuit_sha256": circuit["file_sha256"],
-                "metrics": metrics,
-                "stds": stds,
-                "ckks_telemetry": telemetry,
-                "n_seeds": len(seeds),
-            })
+            frontier["points"].append(
+                {
+                    "series": f"{role}_fhe",
+                    "model": model_id,
+                    "preset": preset,
+                    "total_ckks_levels": circuit["total_ckks_levels"],
+                    "refreshes_per_token": circuit["estimated_refreshes_per_token"],
+                    "levels_by_block_type": circuit["levels_by_block_type"],
+                    "circuit_sha256": circuit["file_sha256"],
+                    "metrics": metrics,
+                    "stds": stds,
+                    "ckks_telemetry": telemetry,
+                    "n_seeds": len(seeds),
+                }
+            )
     _mark_pareto_optimal(frontier["points"])
     return frontier
 
@@ -187,10 +191,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--ours-model", default=None, help="trained checkpoint; omitted, only the base series runs")
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     parser.add_argument("--presets", nargs="+", choices=tuple(PRESETS), default=list(PRESETS))
-    parser.add_argument("--base-circuit-dir", type=Path, default=BASE_CIRCUIT_DIR,
-                        help="holds fhe_circuit_config_<preset>.json for the base model")
-    parser.add_argument("--ours-circuit-dir", type=Path, default=None,
-                        help="default: the circuits shipped with --ours-model")
+    parser.add_argument(
+        "--base-circuit-dir",
+        type=Path,
+        default=BASE_CIRCUIT_DIR,
+        help="holds fhe_circuit_config_<preset>.json for the base model",
+    )
+    parser.add_argument(
+        "--ours-circuit-dir", type=Path, default=None, help="default: the circuits shipped with --ours-model"
+    )
     parser.add_argument("--reports-dir", type=Path, default=Path(tempfile.gettempdir(), "fhe_nemotron_pareto"))
     parser.add_argument("--out", type=Path, default=None, help="default: <reports-dir>/pareto_frontier.json")
     parser.add_argument("--limit", type=int, default=None, help="cap items per task for a smoke run")

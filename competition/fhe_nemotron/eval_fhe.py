@@ -81,7 +81,8 @@ run before any scoring.
               given labels, or the option text. Scored by the next-token logit of each option letter.
   numeric     an answer ("answer", "final_answer", "target", "expected") that parses as a number, GSM8K's
               "... #### 42" included; the model's \\boxed{} or last number must equal it.
-  short_answer  any other answer string, or a list of accepted strings; the model's \\boxed{} or final line
+  short_answer  any other answer string, or a list of accepted strings (also as "answers"); the model's
+              \\boxed{}, "Answer:" line or final line
               must match one after lowercasing and dropping punctuation and articles ("match": "exact" compares
               stripped strings instead).
   perplexity  a "text" field and no answer; adds to the file's perplexity.
@@ -1055,8 +1056,20 @@ def run_eval(
         records += [{"mode": "fhe", **r} for r in fhe_records]
         timing["fhe_s"] = round(time.perf_counter() - t0, 1)
     timing["wall_s"] = round(time.perf_counter() - start, 1)
-    return write_report(out, model_id=model_id, revision=revision, seed=seed, tasks=tasks, settings=settings,
-                        limit=limit, plain=plain, fhe=fhe, circuit=circuit, records=records, timing=timing)
+    return write_report(
+        out,
+        model_id=model_id,
+        revision=revision,
+        seed=seed,
+        tasks=tasks,
+        settings=settings,
+        limit=limit,
+        plain=plain,
+        fhe=fhe,
+        circuit=circuit,
+        records=records,
+        timing=timing,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
