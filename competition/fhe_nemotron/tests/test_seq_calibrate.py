@@ -71,6 +71,17 @@ class TestSequentialCalibration(unittest.TestCase):
         with torch.no_grad():
             self.assertLess((model(ids).logits - stock(ids).logits).abs().max().item(), 1e-4)
 
+    def test_relu2_and_silu_margins_set_their_own_domains(self) -> None:
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        spec = CalibrationSpec.parse("norm:soft,act_margin:0.25,relu2_margin:3,silu_margin:0,exact:attn")
+        _, sites = calibrate_circuit(model, spec, ids, mask)
+        widen = {"mlp": 4.0, "mamba_silu": 1.0}
+        acts = [rec for rec in sites.values() if rec["family"] in widen]
+        self.assertEqual({rec["family"] for rec in acts}, set(widen))
+        for rec in acts:
+            self.assertAlmostEqual(rec["bound"], widen[rec["family"]] * rec["abs_max"], places=4)
+
 
 class TestNormDesigns(unittest.TestCase):
     def test_static_norm_is_linear_in_x_for_any_magnitude(self) -> None:

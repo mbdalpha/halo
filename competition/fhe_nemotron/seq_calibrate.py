@@ -19,9 +19,10 @@ Norm designs (``norm:``) all evaluate a polynomial in the variance ``v`` with ``
   uniform in ``sqrt(v)`` up to ``max(v) (1 + norm_margin)``, so the normalized amplitude stays bounded across the whole
   observed range (an outlier is squashed, never amplified); then ``norm_newton`` bounded Newton steps.
 Activations (``act:``) are ``lsq``, a least-squares fit on the observed inputs (what a linear layer after it sees as
-error), or ``cheb``, the uniform Chebyshev fit; both on ``[-B, B]``, ``B = max|x| (1 + act_margin)``. Attention
-(``attn:``) is ``pow_exp`` (``(1 + (s - m)/n)^n``) or ``bounded_poly_exp``, divided by a ``static_count`` plaintext
-``1/(a + b n_keys)`` or a ``poly_inv`` Chebyshev ``1/Z`` (``attn_norm:``). Mamba decay is static.
+error), or ``cheb``, the uniform Chebyshev fit; both on ``[-B, B]``, ``B = max|x| (1 + act_margin)``, with
+``relu2_margin`` and ``silu_margin`` overriding the margin per activation. Attention (``attn:``) is ``pow_exp``
+(``(1 + (s - m)/n)^n``) or ``bounded_poly_exp``, divided by a ``static_count`` plaintext ``1/(a + b n_keys)`` or a
+``poly_inv`` Chebyshev ``1/Z`` (``attn_norm:``). Mamba decay is static.
 
 ``diag`` loads the base model once, then per variant installs a fresh circuit, calibrates it on train-split rows and
 scores it at alpha=1 with no clamp: WikiText-103 test perplexity, KL to the stock model on held-out chat rows, and
@@ -100,6 +101,9 @@ class CalibrationSpec:
     relu2_deg: int = 3
     silu_deg: int = 3
     act_margin: float = 0.25
+    # per-activation domain margins (default: act_margin); ReLU^2's wide inputs need more room than SiLU's
+    relu2_margin: float = -1.0
+    silu_margin: float = -1.0
     attn: str = "pow_exp"
     attn_deg: int = 32
     attn_norm: str = "static_count"
@@ -314,9 +318,11 @@ class Calibration:
         x = (args[0] if args else kwargs["x"]).float()[self.encrypted(mod)]
         self._check(mod, "input", x)
         amax = float(x.abs().max())
-        bound = amax * (1.0 + self.spec.act_margin)
-        fn = _np_relu2 if isinstance(mod, PolyReLU2) else _np_silu
-        deg = self.spec.relu2_deg if isinstance(mod, PolyReLU2) else self.spec.silu_deg
+        relu2 = isinstance(mod, PolyReLU2)
+        margin = self.spec.relu2_margin if relu2 else self.spec.silu_margin
+        bound = amax * (1.0 + (margin if margin >= 0 else self.spec.act_margin))
+        fn = _np_relu2 if relu2 else _np_silu
+        deg = self.spec.relu2_deg if relu2 else self.spec.silu_deg
         if self.spec.act == "lsq":
             coeffs = lsq_chebyshev(fn, _subsample(x, LSQ_SAMPLES, self.generator), bound, deg)
         else:

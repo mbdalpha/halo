@@ -6,9 +6,11 @@ Matches Section 3.6 and Section 4.1 of ``fhe_nemotron_master_spec.md`` for
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
+import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -180,15 +182,31 @@ def eval_chebyshev_torch(
         hi_t = float(hi)
 
     t = (2.0 * x_f - (hi_t + lo_t)) / (hi_t - lo_t)
+    fused = _fused_clenshaw() if (c_t.ndim == 1 and t.is_cuda) else None
+    out = (fused or _clenshaw)(t, c_t)
+    return out.to(orig_dtype) if cast_back else out
+
+
+def _clenshaw(t: torch.Tensor, c_t: torch.Tensor) -> torch.Tensor:
     two_t = 2.0 * t
     b_k1 = torch.zeros_like(t)
     b_k2 = torch.zeros_like(t)
-    for k in range(deg, 0, -1):
+    for k in range(c_t.shape[-1] - 1, 0, -1):
         b_k = two_t * b_k1 - b_k2 + c_t[..., k]
         b_k2 = b_k1
         b_k1 = b_k
-    out = t * b_k1 - b_k2 + c_t[..., 0]
-    return out.to(orig_dtype) if cast_back else out
+    return t * b_k1 - b_k2 + c_t[..., 0]
+
+
+@functools.cache
+def _fused_clenshaw() -> Callable[[torch.Tensor, torch.Tensor], torch.Tensor] | None:
+    """``_clenshaw`` compiled into one elementwise kernel when ``FHE_FUSED_CHEBYSHEV=1``. Eager Clenshaw makes ``deg``
+    passes over the activations, which at degree 127 dominates a forward; the fused kernel computes the same fp32
+    recurrence."""
+    if os.environ.get("FHE_FUSED_CHEBYSHEV") != "1":
+        return None
+    torch._dynamo.config.cache_size_limit = max(torch._dynamo.config.cache_size_limit, 64)
+    return torch.compile(_clenshaw, dynamic=True)
 
 
 def _np_relu2(u: np.ndarray) -> np.ndarray:
