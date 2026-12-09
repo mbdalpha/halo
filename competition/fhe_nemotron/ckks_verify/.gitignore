@@ -1,0 +1,7 @@
+# Never commit compiled Go binaries or large binary fixtures
+ckks_verify
+*.bin
+*.out
+*.prof
+fixtures/
+receipts/
