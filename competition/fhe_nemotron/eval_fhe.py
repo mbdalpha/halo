@@ -30,7 +30,14 @@ from datasets import load_dataset
 from huggingface_hub import hf_hub_download
 from huggingface_hub.errors import EntryNotFoundError
 from torch import nn
-from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig, PreTrainedTokenizerBase
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    GenerationConfig,
+    LogitsProcessor,
+    LogitsProcessorList,
+    PreTrainedTokenizerBase,
+)
 
 # Run as a script, the repository root is not on sys.path.
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -87,6 +94,27 @@ run before any scoring.
   perplexity  a "text" field and no answer; adds to the file's perplexity.
 """
 
+METRIC_DEFINITIONS = {
+    "composite_fhe_accuracy": f"unweighted mean of {', '.join(TASK_METRICS[t] for t in COMPOSITE_TASKS)} "
+    "in this mode (the key keeps the dashboard's name; plaintext_check holds the stock-op value)",
+    "gsm8k_acc": "seeded GSM8K test slice, \\boxed{} or last number equals the #### answer",
+    "arc_challenge_acc": "seeded ARC-Challenge test slice, options relettered A..; argmax of the option letters' "
+    "next-token logits ('A' or ' A') after the chat prompt",
+    "ifeval_strict_acc": "seeded IFEval slice without language:response_language rows, prompt-level strict; "
+    "english_capital/lowercase checked without language detection",
+    "fresh_prereg_acc": "all graded fresh_eval_v1 items, build_prereg_eval.grade_item",
+    "eval_file_acc": "every graded --eval-file row, graded per detected kind",
+    "wikitext103_ppl": "token perplexity over seeded BOS-prefixed windows of the joined test split; null when a "
+    "window's logits were not finite",
+}
+DEVIATIONS = [
+    "wc_privacy_safe_rate dropped (the White Circle stage is cut).",
+    "metrics holds the FHE-mode numbers and plaintext_check the stock-op numbers; each is null when its mode did "
+    "not run. Both gain fresh_prereg_acc, composite_fhe_accuracy, ifeval_instruction_acc and fresh_calibration_ppl.",
+    "The base model's circuit comes from the repository's calibrated base config, not a calibration pass inside "
+    "this command.",
+]
+
 
 @dataclass(frozen=True)
 class HubSlice:
@@ -114,8 +142,8 @@ class ScoreSettings:
     max_new_tokens: dict[str, int] = field(
         default_factory=lambda: {"numeric": 512, "short_answer": 256, "ifeval": 768, "fresh_eval_v1": 768}
     )
-    batch_size: int = 64
-    prefill_token_budget: int = 49152
+    batch_size: int = 128
+    prefill_token_budget: int = 65536
     ppl_window: int = 1024
 
 
@@ -646,6 +674,22 @@ def _batches(lengths: list[int], settings: ScoreSettings) -> list[list[int]]:
     return batches
 
 
+class _EndNonFiniteRows(LogitsProcessor):
+    """Ends a row whose next-token logits are not finite (greedy then picks ``eos_id``) and flags it: such a row can
+    never yield a meaningful token, so decoding it to ``max_new_tokens`` would only spend time."""
+
+    def __init__(self, eos_id: int, batch_size: int, device: torch.device) -> None:
+        self.eos_id = eos_id
+        self.flagged = torch.zeros(batch_size, dtype=torch.bool, device=device)
+
+    def __call__(self, input_ids: torch.Tensor, scores: torch.Tensor) -> torch.Tensor:
+        bad = ~torch.isfinite(scores).all(dim=-1)
+        self.flagged |= bad
+        forced = torch.full_like(scores, -math.inf)
+        forced[:, self.eos_id] = 0.0
+        return torch.where(bad[:, None], forced, scores)
+
+
 @torch.inference_mode()
 def generate(
     model: nn.Module,
@@ -653,13 +697,14 @@ def generate(
     prompts: list[list[int]],
     max_new_tokens: int,
     settings: ScoreSettings,
-) -> list[str]:
-    """Greedy left-padded batched decoding; the decoded completion per prompt, in input order."""
+) -> tuple[list[str], list[bool]]:
+    """Greedy left-padded batched decoding: per prompt, in input order, the decoded completion and whether its
+    logits went non-finite (the completion then ends there)."""
     pad = _pad_id(model, tokenizer)
-    config = GenerationConfig(
-        do_sample=False, max_new_tokens=max_new_tokens, eos_token_id=_stop_ids(model, tokenizer), pad_token_id=pad
-    )
+    stop_ids = _stop_ids(model, tokenizer)
+    config = GenerationConfig(do_sample=False, max_new_tokens=max_new_tokens, eos_token_id=stop_ids, pad_token_id=pad)
     out = [""] * len(prompts)
+    nonfinite = [False] * len(prompts)
     for batch in _batches([len(p) for p in prompts], settings):
         width = max(len(prompts[i]) for i in batch)
         input_ids = torch.full((len(batch), width), pad, dtype=torch.long)
@@ -667,14 +712,17 @@ def generate(
         for row, idx in enumerate(batch):
             input_ids[row, width - len(prompts[idx]) :] = torch.tensor(prompts[idx])
             attention_mask[row, width - len(prompts[idx]) :] = 1
+        guard = _EndNonFiniteRows(stop_ids[0], len(batch), _device(model))
         generated = model.generate(
             input_ids=input_ids.to(_device(model)),
             attention_mask=attention_mask.to(_device(model)),
             generation_config=config,
+            logits_processor=LogitsProcessorList([guard]),
         )
         for row, idx in enumerate(batch):
             out[idx] = tokenizer.decode(generated[row, width:], skip_special_tokens=True).strip()
-    return out
+            nonfinite[idx] = bool(guard.flagged[row])
+    return out, nonfinite
 
 
 @torch.inference_mode()
@@ -747,7 +795,7 @@ def score_task(
         if not items:
             continue
         prompts = [_prompt_ids(tokenizer, it.messages) for it in items]
-        responses = generate(model, tokenizer, prompts, settings.max_new_tokens[kind], settings)
+        responses, nonfinite = generate(model, tokenizer, prompts, settings.max_new_tokens[kind], settings)
         records += [
             {
                 "task": task.name,
@@ -755,9 +803,10 @@ def score_task(
                 "kind": kind,
                 "group": it.group,
                 "response": resp,
+                "nonfinite_logits": bad,
                 **grader(it.target, resp),
             }
-            for it, resp in zip(items, responses, strict=True)
+            for it, resp, bad in zip(items, responses, nonfinite, strict=True)
         ]
 
     choice_items = [it for it in task.items if it.kind == "choice"]
@@ -775,6 +824,7 @@ def score_task(
                     "kind": "choice",
                     "group": it.group,
                     "predicted": None if predicted is None else string.ascii_uppercase[predicted],
+                    "nonfinite_logits": predicted is None,
                     "passed": predicted == it.target["answer"],
                 }
             )
@@ -796,7 +846,11 @@ def score_task(
     if controller is not None:
         controller.set_collect_aux(False)
 
-    summary: dict[str, Any] = {"n": len(records), "acc": _pct(sum(r["passed"] for r in records), len(records))}
+    summary: dict[str, Any] = {
+        "n": len(records),
+        "acc": _pct(sum(r["passed"] for r in records), len(records)),
+        "nonfinite_items": sum(r["nonfinite_logits"] for r in records),
+    }
     groups = sorted({r["group"] for r in records})
     if len(groups) > 1:
         summary["by_group"] = {}
@@ -934,28 +988,6 @@ def load_model(model_id: str, revision: str | None) -> tuple[nn.Module, PreTrain
     finalize_loaded_model(model)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     return model.to(device).eval(), tokenizer
-
-
-METRIC_DEFINITIONS = {
-    "composite_fhe_accuracy": f"unweighted mean of {', '.join(TASK_METRICS[t] for t in COMPOSITE_TASKS)} "
-    "in this mode (the key keeps the dashboard's name; plaintext_check holds the stock-op value)",
-    "gsm8k_acc": "seeded GSM8K test slice, \\boxed{} or last number equals the #### answer",
-    "arc_challenge_acc": "seeded ARC-Challenge test slice, options relettered A..; argmax of the option letters' "
-    "next-token logits ('A' or ' A') after the chat prompt",
-    "ifeval_strict_acc": "seeded IFEval slice without language:response_language rows, prompt-level strict; "
-    "english_capital/lowercase checked without language detection",
-    "fresh_prereg_acc": "all graded fresh_eval_v1 items, build_prereg_eval.grade_item",
-    "eval_file_acc": "every graded --eval-file row, graded per detected kind",
-    "wikitext103_ppl": "token perplexity over seeded BOS-prefixed windows of the joined test split; null when a "
-    "window's logits were not finite",
-}
-DEVIATIONS = [
-    "wc_privacy_safe_rate dropped (the White Circle stage is cut).",
-    "metrics holds the FHE-mode numbers and plaintext_check the stock-op numbers; each is null when its mode did "
-    "not run. Both gain fresh_prereg_acc, composite_fhe_accuracy, ifeval_instruction_acc and fresh_calibration_ppl.",
-    "The base model's circuit comes from the repository's calibrated base config, not a calibration pass inside "
-    "this command.",
-]
 
 
 def write_report(

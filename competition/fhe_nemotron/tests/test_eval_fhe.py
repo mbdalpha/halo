@@ -290,7 +290,28 @@ def test_batched_generation_matches_one_at_a_time(with_circuit: bool) -> None:
     ]
     single = eval_fhe.generate(model, tokenizer, prompts, 8, ScoreSettings(batch_size=1))
     batched = eval_fhe.generate(model, tokenizer, prompts, 8, ScoreSettings(batch_size=3))
-    assert batched == single and any(single)
+    assert batched == single and any(single[0])
+
+
+def test_generation_ends_a_row_whose_logits_are_not_finite() -> None:
+    model, tokenizer = _model(seed=3), _tokenizer()
+    prompts = [eval_fhe._prompt_ids(tokenizer, [{"role": "user", "content": t}]) for t in ("hi", "row two", "mid")]
+    clean, clean_flags = eval_fhe.generate(model, tokenizer, prompts, 8, ScoreSettings(batch_size=3))
+    poisoned_row = 1
+    # The hook sees batch rows, which _batches orders longest prompt first.
+    order = eval_fhe._batches([len(p) for p in prompts], ScoreSettings(batch_size=3))[0]
+
+    def poison(_module, _inputs, logits):
+        logits[order.index(poisoned_row)] = math.nan
+        return logits
+
+    handle = model.lm_head.register_forward_hook(poison)
+    try:
+        texts, flags = eval_fhe.generate(model, tokenizer, prompts, 8, ScoreSettings(batch_size=3))
+    finally:
+        handle.remove()
+    assert clean_flags == [False, False, False] and flags == [False, True, False]
+    assert texts[poisoned_row] == "" and [texts[0], texts[2]] == [clean[0], clean[2]]
 
 
 def test_right_padded_logits_match_unpadded() -> None:
