@@ -1,12 +1,18 @@
 """FHE-aware distillation of Nemotron-3-Nano-4B into its polynomial-circuit student.
 
-    python competition/fhe_nemotron/train_fhe_distill.py pilot --fhe-config <circuit.json> --out <dir> \\
-        [--minutes 90] [--exact-ops mamba_decay]
+    python competition/fhe_nemotron/train_fhe_distill.py pilot --calibrate norm:static,exact:attn --out <dir> \\
+        [--minutes 90] [--anchor-every 4]
 
 ``pilot`` is the Day-1 gate's loop: one GPU, frozen bf16 teacher, bf16 student on Halo's AdamWBF16, forward KL on every
 position plus the circuit's ``L_var``/``L_range``/``L_stab``. Alpha ramps 0 -> 1 over ``homotopy_frac`` of the steps and
-then holds at 1; ``--exact-ops`` holds those op families exact throughout (a partial circuit). The checkpoint is saved
-with stock ``NemotronHForCausalLM`` keys next to its ``fhe_circuit_config.json``.
+then holds at 1; the circuit's ``exact_ops`` stay exact throughout (a partial circuit). The circuit is either
+``--fhe-config`` or calibrated on the student before training (``--calibrate``, a ``seq_calibrate.CalibrationSpec``).
+
+Training runs the circuit exactly as it is judged: no straight-through clamps and no exact fallback outside a domain
+unless ``--train-clamp`` asks for them, so a polynomial that blows up does so in training too. Every
+``--anchor-every``-th micro-batch runs the student with stock ops against the same teacher (the plaintext anchor that
+holds the published weights near the base model). The checkpoint is saved with stock ``NemotronHForCausalLM`` keys next
+to its ``fhe_circuit_config.json``.
 """
 
 from __future__ import annotations
@@ -16,7 +22,7 @@ import json
 import math
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import torch
@@ -27,6 +33,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from competition.fhe_nemotron.gate_eval import arc_prompt, gsm8k_prompt, wikitext_windows
 from competition.fhe_nemotron.patch_student import FHECircuitController, install_fhe_circuit
 from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION, OP_FAMILIES, FHECircuitConfig
+from competition.fhe_nemotron.seq_calibrate import CalibrationSpec, calibrate_circuit, calibration_rows
 from halo.optimizers.adamw_bf16 import AdamWBF16
 
 # Token shares of the pilot mix, all train splits; WikiText starts past the windows the activation profile read.
@@ -118,11 +125,47 @@ def forward_kl(student_logits: torch.Tensor, teacher_logits: torch.Tensor) -> to
     return (t_logp.exp() * (t_logp - s_logp)).sum(-1).mean()
 
 
+class Circuit:
+    """The student's circuit: ``--fhe-config`` installed as is, or calibrated on the student (``--calibrate``) and
+    recalibrated on its current weights by ``recalibrate``."""
+
+    def __init__(self, args: argparse.Namespace, student, tokenizer, out_dir: Path) -> None:
+        self.args, self.student, self.out_dir = args, student, out_dir
+        if args.calibrate:
+            self.spec = CalibrationSpec.parse(args.calibrate)
+            self.rows = calibration_rows(tokenizer)
+            self.ctrl = self._calibrate("init")
+        else:
+            fhe_cfg = FHECircuitConfig.load(args.fhe_config)
+            if args.exact_ops:
+                fhe_cfg.exact_ops = sorted(args.exact_ops)
+            self.ctrl = install_fhe_circuit(student, fhe_cfg, train_safety_clamp=args.train_clamp)
+
+    def _calibrate(self, tag: str) -> FHECircuitController:
+        ctrl, sites = calibrate_circuit(self.student, self.spec, *self.rows)
+        ctrl.set_train_safety_clamp(self.args.train_clamp)
+        ctrl.config.save(self.out_dir / f"fhe_circuit_config_{tag}.json")
+        (self.out_dir / f"calibration_sites_{tag}.json").write_text(
+            json.dumps({"spec": asdict(self.spec), "sites": sites}) + "\n")
+        print(json.dumps({"calibrated": tag, **ctrl.config.summary.to_dict()}), flush=True)
+        return ctrl
+
+    def recalibrate(self, tag: str) -> None:
+        """Refit every op downstream of itself on the student's current weights (they share the parameters, so the
+        optimizer is unaffected)."""
+        self.ctrl.unwrap_fhe_circuit()
+        self.ctrl = self._calibrate(tag)
+
+
 def pilot(args: argparse.Namespace) -> None:
     torch.manual_seed(args.seed)
     unknown = set(args.exact_ops) - set(OP_FAMILIES)
     if unknown:
         raise SystemExit(f"--exact-ops {sorted(unknown)} not in {OP_FAMILIES}")
+    if bool(args.calibrate) == bool(args.fhe_config):
+        raise SystemExit("pass exactly one of --fhe-config and --calibrate")
+    if args.recalibrate_at and not args.calibrate:
+        raise SystemExit("--recalibrate-at needs --calibrate")
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
@@ -134,9 +177,7 @@ def pilot(args: argparse.Namespace) -> None:
 
     teacher = load().eval().requires_grad_(False)
     student = load()
-    fhe_cfg = FHECircuitConfig.load(args.fhe_config)
-    fhe_cfg.exact_ops = sorted(args.exact_ops)
-    ctrl = install_fhe_circuit(student, fhe_cfg)
+    circuit = Circuit(args, student, tokenizer, out_dir)
     student.train()
     if args.gradient_checkpointing:
         student.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -151,6 +192,7 @@ def pilot(args: argparse.Namespace) -> None:
         lr=args.lr, betas=(0.9, 0.95), weight_decay=0.0,
     )
     schedule = HomotopySchedule(steps, args.homotopy_frac)
+    recal_steps = {round(f * steps): f"step{round(f * steps)}" for f in args.recalibrate_at}
     weights = FHELossWeights(args.var_weight, args.range_weight, args.stab_weight)
     log_path = out_dir / "train_log.jsonl"
     start = time.time()
@@ -158,49 +200,76 @@ def pilot(args: argparse.Namespace) -> None:
     (out_dir / "pilot_meta.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta), flush=True)
 
-    step = 0
+    step, bad_steps, total_skipped = 0, 0, 0
     with log_path.open("w") as log:
         for step in range(steps):
+            if step in recal_steps:
+                circuit.recalibrate(recal_steps[step])
+            ctrl = circuit.ctrl
             alpha = schedule.alpha(step)
-            ctrl.set_alpha(alpha)
             lr = _lr(step, steps, args.lr, args.warmup_frac)
             for group in optimizer.param_groups:
                 group["lr"] = lr
             sums: dict[str, float] = {}
+            counts: dict[str, int] = {}
             for micro in range(args.grad_accum):
+                anchor = args.anchor_every > 0 and micro % args.anchor_every == args.anchor_every - 1
                 ids = torch.tensor([rows[step * args.grad_accum + micro]], device="cuda")
                 with torch.no_grad():
                     t_logits = teacher(input_ids=ids, use_cache=False).logits
-                ctrl.set_collect_aux(True)
-                s_logits = student(input_ids=ids, use_cache=False).logits
-                ctrl.set_collect_aux(False)
-                kl = forward_kl(s_logits, t_logits)
-                aux_loss, aux_vals = fhe_aux_loss(ctrl, weights)
-                ((kl + aux_loss) / args.grad_accum).backward()
-                for k, v in {"kl": float(kl.detach()), **aux_vals}.items():
-                    sums[k] = sums.get(k, 0.0) + v / args.grad_accum
+                if anchor:
+                    # Stock ops: every family exact, no circuit losses.
+                    ctrl.set_alpha(0.0)
+                    kl = forward_kl(student(input_ids=ids, use_cache=False).logits, t_logits)
+                    (args.anchor_weight * kl / args.grad_accum).backward()
+                    values = {"kl_plain": float(kl.detach())}
+                else:
+                    ctrl.set_alpha(alpha)
+                    ctrl.set_collect_aux(True)
+                    s_logits = student(input_ids=ids, use_cache=False).logits
+                    ctrl.set_collect_aux(False)
+                    kl = forward_kl(s_logits, t_logits)
+                    aux_loss, aux_vals = fhe_aux_loss(ctrl, weights)
+                    loss = kl + aux_loss
+                    if not torch.isfinite(loss):
+                        # The unclamped circuit blew up on this row: no gradient from it, counted in the log.
+                        sums["nonfinite_rows"] = sums.get("nonfinite_rows", 0.0) + 1.0
+                        counts["nonfinite_rows"] = 1
+                        continue
+                    (loss / args.grad_accum).backward()
+                    values = {"kl": float(kl.detach()), **aux_vals}
+                for k, v in values.items():
+                    sums[k] = sums.get(k, 0.0) + v
+                    counts[k] = counts.get(k, 0) + 1
             grad_norm = float(torch.nn.utils.clip_grad_norm_([p for _, p in named], args.max_grad_norm))
-            optimizer.step()
+            if math.isfinite(grad_norm):
+                optimizer.step()
             optimizer.zero_grad(set_to_none=True)
             elapsed = time.time() - start
+            means = {k: round(sums[k] / counts[k], 6) for k in sums}
+            skipped = int(sums.get("nonfinite_rows", 0))
+            bad_steps = bad_steps + 1 if ("kl" not in means or not math.isfinite(grad_norm)) else 0
             record = {"step": step, "alpha": alpha, "lr": lr, "grad_norm": grad_norm, "elapsed_s": round(elapsed, 1),
-                      **{k: round(v, 6) for k, v in sums.items()}}
+                      **means}
             log.write(json.dumps(record) + "\n")
             log.flush()
             if step % args.log_every == 0:
                 print(json.dumps(record), flush=True)
-            if not math.isfinite(sums["kl"]):
-                raise RuntimeError(f"non-finite KL at step {step}: {record}")
+            if bad_steps >= 5 or not math.isfinite(means.get("kl_plain", 0.0)):
+                raise RuntimeError(f"circuit non-finite on every row for {bad_steps} steps, or stock ops: {record}")
+            total_skipped += skipped
             if elapsed > args.minutes * 60:
                 print(json.dumps({"stopped": "time budget", "step": step}), flush=True)
                 break
 
     student.eval()
+    ctrl = circuit.ctrl
     ctrl.set_alpha(1.0)
     ckpt = out_dir / "checkpoint"
     ctrl.save_pretrained(ckpt)
     tokenizer.save_pretrained(ckpt)
-    print(json.dumps({"saved": str(ckpt), "steps_done": step + 1, "wall_s": round(time.time() - start, 1),
+    print(json.dumps({"saved": str(ckpt), "steps_done": step + 1, "nonfinite_rows_skipped": total_skipped,
+                      "wall_s": round(time.time() - start, 1),
                       "peak_mem_gib": round(torch.cuda.max_memory_allocated() / 2**30, 1)}), flush=True)
 
 
@@ -210,9 +279,15 @@ def main() -> None:
     p = sub.add_parser("pilot")
     p.add_argument("--model", default=DEFAULT_BASE_MODEL)
     p.add_argument("--revision", default=DEFAULT_BASE_REVISION)
-    p.add_argument("--fhe-config", required=True)
+    p.add_argument("--fhe-config", help="a calibrated circuit to install as is")
+    p.add_argument("--calibrate", help="calibrate the circuit on the student first: a seq_calibrate CalibrationSpec")
     p.add_argument("--out", required=True)
-    p.add_argument("--exact-ops", nargs="*", default=[])
+    p.add_argument("--exact-ops", nargs="*", default=[], help="with --fhe-config: op families held exact")
+    p.add_argument("--train-clamp", action="store_true", help="straight-through clamps and exact out-of-domain norms")
+    p.add_argument("--anchor-every", type=int, default=0, help="every k-th micro-batch runs stock ops (0: never)")
+    p.add_argument("--anchor-weight", type=float, default=1.0)
+    p.add_argument("--recalibrate-at", type=float, nargs="*", default=[],
+                   help="fractions of the run at which to recalibrate the circuit on the student (needs --calibrate)")
     p.add_argument("--steps", type=int, default=1200)
     p.add_argument("--minutes", type=float, default=90.0, help="stop early once training has run this long")
     p.add_argument("--grad-accum", type=int, default=16)

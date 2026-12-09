@@ -462,6 +462,7 @@ def install_fhe_circuit(
             alpha=alpha,
             gamma_span=g_span,
             train_safety_clamp=train_safety_clamp,
+            newton_steps=lcfg.norm.newton_steps,
         )
         layer.norm = poly_norm
         patched_entries.append((layer, "norm", orig_norm, poly_norm))
@@ -514,6 +515,7 @@ def install_fhe_circuit(
         alpha=alpha,
         gamma_span=g_span,
         train_safety_clamp=train_safety_clamp,
+        newton_steps=fhe_cfg.final_norm.newton_steps,
     )
     setattr(backbone, final_norm_attr, poly_final_norm)
     patched_entries.append((backbone, final_norm_attr, orig_final_norm, poly_final_norm))

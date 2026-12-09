@@ -270,13 +270,16 @@ class Slices:
 
 
 def score(model, tokenizer, slices: Slices, args, *, ctrl=None, use_cache: bool, gsm8k: bool = True) -> dict:
+    """A circuit arm decodes without a cache (slow) on the first ``--gsm8k-n`` items; a stock-ops arm on the first
+    ``--gsm8k-n-plaintext``."""
     out = {"wikitext_ppl": perplexity(model, slices.ppl, batch_size=args.ppl_batch, score_from=args.score_from,
                                       ctrl=ctrl)}
     if slices.arc:
         out["arc"] = arc_accuracy(model, tokenizer, slices.arc)
-    if gsm8k and slices.gsm8k:
+    gsm_items = slices.gsm8k[: args.gsm8k_n if ctrl is not None else args.gsm8k_n_plaintext]
+    if gsm8k and gsm_items:
         out["gsm8k"] = gsm8k_accuracy(
-            model, tokenizer, slices.gsm8k, max_new_tokens=args.gsm8k_max_new_tokens,
+            model, tokenizer, gsm_items, max_new_tokens=args.gsm8k_max_new_tokens,
             batch_size=args.gsm8k_batch, use_cache=use_cache,
         )
     print(json.dumps({k: v["ppl"] if "ppl" in v else v["acc"] for k, v in out.items()}), flush=True)
@@ -306,14 +309,18 @@ def main() -> None:
     parser.add_argument("--ppl-batch", type=int, default=4)
     parser.add_argument("--arc-n", type=int, default=200)
     parser.add_argument("--gsm8k-n", type=int, default=64)
+    parser.add_argument("--gsm8k-n-plaintext", type=int, help="GSM8K items for stock-ops arms (default: --gsm8k-n)")
     parser.add_argument("--gsm8k-batch", type=int, default=32)
     parser.add_argument("--gsm8k-max-new-tokens", type=int, default=256)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.gsm8k_n_plaintext is None:
+        args.gsm8k_n_plaintext = args.gsm8k_n
 
     torch.manual_seed(0)
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
-    slices = Slices(tokenizer, ppl_windows=args.ppl_windows, arc_n=args.arc_n, gsm8k_n=args.gsm8k_n)
+    slices = Slices(tokenizer, ppl_windows=args.ppl_windows, arc_n=args.arc_n,
+                    gsm8k_n=max(args.gsm8k_n, args.gsm8k_n_plaintext))
     report: dict = {"model": args.model, "student": args.student, "slices": slices.describe(), "arms": {}}
 
     def save() -> None:

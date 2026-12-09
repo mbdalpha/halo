@@ -1,0 +1,661 @@
+"""Calibrate an FHE circuit downstream of itself, in one forward pass, and compare circuit designs on a model.
+
+    python competition/fhe_nemotron/seq_calibrate.py diag --out report.json \\
+        --variant static=norm:static --variant full=norm:static,attn:pow_exp [...]
+
+Every polynomial op the circuit evaluates refits on its first call, from the input it receives, before it computes
+its output. Ops run in data-flow order, so each one sees the outputs of every op before it already running as
+polynomials: layer-by-layer calibration in a single forward, unlike ``calibrate_ckks.py``, which profiles the stock
+model (SPEC_ERRATA E6). Statistics skip padding and the plaintext prefix.
+
+Norm designs (``norm:``) all evaluate a polynomial in the variance ``v`` with ``c = median(v)^-1/2``:
+- ``static``: the constant ``c`` (degree 0). Linear in ``x`` for any input, and folded into the next linear layer.
+- ``newton1`` / ``newton2``: one or two Newton steps for ``v^-1/2`` from ``c`` (degree 1 / 4 in ``v``), exact for
+  ``c^2 v`` near 1 and positive while ``c^2 v < 3``.
+- ``cheb``: the Chebyshev fit of ``v^-1/2`` (degree ``norm_deg``) on the observed range widened by ``norm_margin``.
+  Its error is uniform in ``v``, so relative to ``v^-1/2`` it grows without bound at the top of a wide range: a rare
+  token there leaves the norm amplified, not normalized, and compounds through the layers.
+- ``soft``: degree ``norm_deg`` with ``sqrt(v) p(v) ~ 1`` by least squares over the observed variances plus a grid
+  uniform in ``sqrt(v)`` up to ``max(v) (1 + norm_margin)``, so the normalized amplitude stays bounded across the whole
+  observed range (an outlier is squashed, never amplified); then ``norm_newton`` bounded Newton steps.
+Activations (``act:``) are ``lsq``, a least-squares fit on the observed inputs (what a linear layer after it sees as
+error), or ``cheb``, the uniform Chebyshev fit; both on ``[-B, B]``, ``B = max|x| (1 + act_margin)``. Attention
+(``attn:``) is ``pow_exp`` (``(1 + (s - m)/n)^n``) or ``bounded_poly_exp``, divided by a ``static_count`` plaintext
+``1/(a + b n_keys)`` or a ``poly_inv`` Chebyshev ``1/Z`` (``attn_norm:``). Mamba decay is static.
+
+``diag`` loads the base model once, then per variant installs a fresh circuit, calibrates it on train-split rows and
+scores it at alpha=1 with no clamp: WikiText-103 test perplexity, KL to the stock model on held-out chat rows, and
+out-of-range fractions per op family.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import math
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from datasets import load_dataset
+from torch import nn
+
+from competition.fhe_nemotron.gate_eval import arc_prompt, gsm8k_prompt, wikitext_windows
+from competition.fhe_nemotron.patch_student import (
+    FHECircuitController,
+    install_fhe_circuit,
+    op_family,
+    unwrap_fhe_circuit,
+)
+from competition.fhe_nemotron.poly_ops import (
+    FHEAttention,
+    FHEMamba2Mixer,
+    FHEMLP,
+    FHEPolyModule,
+    PolyReLU2,
+    PolyRMSNorm,
+    PolySiLU,
+    _PolyElementwiseAct,
+    _repeat_kv,
+)
+from competition.fhe_nemotron.schema import (
+    DEFAULT_BASE_MODEL,
+    DEFAULT_BASE_REVISION,
+    OP_FAMILIES,
+    ActPolyConfig,
+    AttentionPolyConfig,
+    FHECircuitConfig,
+    GroupNormPolyConfig,
+    NormPolyConfig,
+    _np_inv,
+    _np_relu2,
+    _np_rsqrt,
+    _np_silu,
+    build_default_fhe_config,
+    fit_attention_exp_chebyshev,
+    fit_chebyshev_1d,
+)
+
+# Values drawn per site for a least-squares fit; min and max always cover every value.
+LSQ_SAMPLES = 1 << 21
+
+
+@dataclass(frozen=True)
+class CalibrationSpec:
+    norm: str = "static"
+    norm_deg: int = 7
+    norm_margin: float = 1.0
+    norm_newton: int = 0
+    # soft fits: the uniform grid's share of the least-squares weight
+    soft_grid: float = 0.3
+    # static/newton: a variance within [median / band, median * band] counts as in range (L_var hinge, telemetry).
+    norm_band: float = 16.0
+    act: str = "lsq"
+    relu2_deg: int = 3
+    silu_deg: int = 3
+    act_margin: float = 0.25
+    attn: str = "pow_exp"
+    attn_deg: int = 32
+    attn_norm: str = "static_count"
+    attn_inv_deg: int = 7
+    attn_B: float = 12.0
+    exact: tuple[str, ...] = ()
+    prefix: int = 5
+
+    @classmethod
+    def parse(cls, text: str) -> CalibrationSpec:
+        """``key:value,key:value``; ``exact`` takes ``+``-joined op families."""
+        fields = {f.name: f for f in dataclasses.fields(cls)}
+        values: dict = {}
+        for item in filter(None, text.split(",")):
+            key, _, raw = item.partition(":")
+            if key not in fields:
+                raise ValueError(f"unknown calibration key {key!r}; expected one of {sorted(fields)}")
+            if key == "exact":
+                values[key] = tuple(op for op in raw.split("+") if op)
+            else:
+                values[key] = type(getattr(cls(), key))(raw)
+        spec = cls(**values)
+        unknown = set(spec.exact) - set(OP_FAMILIES)
+        if unknown:
+            raise ValueError(f"exact {sorted(unknown)} not in {OP_FAMILIES}")
+        return spec
+
+
+# ---------------------------------------------------------------------------
+# Fits
+# ---------------------------------------------------------------------------
+
+
+def norm_poly(design: str, samples: torch.Tensor, *, deg: int, margin: float, band: float,
+              grid_weight: float = 0.3) -> tuple[int, float, float, list[float]]:
+    """``(deg, v_min, v_max, cheb_coeffs)`` of one norm site (or group) from its observed variances."""
+    s = samples.double()
+    med = float(s.median())
+    c = med**-0.5
+    if design == "static":
+        return 0, med / band, med * band, [c]
+    if design in ("newton1", "newton2"):
+        def newton(v: np.ndarray) -> np.ndarray:
+            y = 0.5 * c * (3.0 - c * c * v)
+            if design == "newton2":
+                y = 0.5 * y * (3.0 - v * y * y)
+            return y
+
+        # Exact in any basis: the domain only sets the hinge and telemetry, here the band the step is positive on.
+        d = 1 if design == "newton1" else 4
+        lo, hi = med / band, 3.0 * med
+        return d, lo, hi, fit_chebyshev_1d(newton, lo, hi, d)
+    if design == "cheb":
+        lo, hi = float(s.min()) / (1.0 + margin), float(s.max()) * (1.0 + margin)
+        return deg, lo, hi, fit_chebyshev_1d(_np_rsqrt, lo, hi, deg)
+    if design == "soft":
+        hi = float(s.max()) * (1.0 + margin)
+        lo, coeffs = soft_inverse_power(s, 0.5, deg, hi, grid_weight=grid_weight)
+        return deg, lo, hi, coeffs
+    raise ValueError(f"unknown norm design {design!r}")
+
+
+def soft_inverse_power(samples: torch.Tensor, power: float, deg: int, hi: float, *, grid_weight: float = 0.3,
+                       grid: int = 4096) -> tuple[float, list[float]]:
+    """``(lo, coeffs)``: Chebyshev coefficients on ``[lo, hi]`` (``lo = 1e-6 hi``) of ``p`` with ``x^power p(x) ~ 1``,
+    by least squares over the samples plus a grid uniform in ``x^power`` on ``(0, hi]`` carrying ``grid_weight`` of
+    their weight. The grid keeps ``x^power p(x)`` bounded on the whole domain, not just where samples are dense."""
+    x = samples.double().reshape(-1)
+    x = x[(x > 0) & (x <= hi)]
+    if x.numel() > LSQ_SAMPLES:
+        x = x[torch.randperm(x.numel(), device=x.device)[:LSQ_SAMPLES]]
+    lo = hi * 1e-6
+    g = torch.linspace(0.0, 1.0, grid + 1, dtype=torch.float64, device=x.device)[1:] ** (1.0 / power) * hi
+    pts = torch.cat([x, g])
+    w = torch.cat([torch.ones_like(x), torch.full_like(g, grid_weight * max(x.numel(), 1) / grid)]).sqrt()
+    basis = _cheb_basis((2.0 * pts - (hi + lo)) / (hi - lo), deg) * pts[:, None] ** power
+    sol = torch.linalg.lstsq(basis * w[:, None], w[:, None]).solution
+    return lo, [float(c) for c in sol[:, 0].cpu()]
+
+
+def _cheb_basis(t: torch.Tensor, deg: int) -> torch.Tensor:
+    cols = [torch.ones_like(t), t]
+    for _ in range(2, deg + 1):
+        cols.append(2.0 * t * cols[-1] - cols[-2])
+    return torch.stack(cols[: deg + 1], dim=-1)
+
+
+def lsq_chebyshev(fn, x: torch.Tensor, bound: float, deg: int, *, grid_weight: float = 0.01) -> list[float]:
+    """Chebyshev coefficients on ``[-bound, bound]`` minimizing squared error over the samples ``x``, plus a uniform
+    grid carrying ``grid_weight`` of the samples' weight so the rarely sampled ends stay sane."""
+    x = x.double().reshape(-1)
+    grid = torch.linspace(-bound, bound, 4096, dtype=torch.float64, device=x.device)
+    pts = torch.cat([x, grid])
+    w = torch.cat([torch.ones_like(x), torch.full_like(grid, grid_weight * x.numel() / grid.numel())]).sqrt()
+    y = torch.as_tensor(fn(pts.cpu().numpy()), dtype=torch.float64, device=x.device)
+    basis = _cheb_basis(pts / bound, deg)
+    sol = torch.linalg.lstsq(basis * w[:, None], (y * w)[:, None]).solution
+    return [float(c) for c in sol[:, 0].cpu()]
+
+
+def _subsample(values: torch.Tensor, n: int, generator: torch.Generator) -> torch.Tensor:
+    flat = values.reshape(-1)
+    if flat.numel() <= n:
+        return flat
+    idx = torch.randint(0, flat.numel(), (n,), device=flat.device, generator=generator)
+    return flat[idx]
+
+
+# ---------------------------------------------------------------------------
+# Loading fitted values into a live module
+# ---------------------------------------------------------------------------
+
+
+def _set(mod: FHEPolyModule, name: str, value) -> None:
+    device = next(iter(mod._buffers.values())).device
+    tensor = torch.as_tensor(value, dtype=torch.float32)
+    mod.register_buffer(name, tensor.to(device), persistent=False)
+    mod._exact_fp32_buffers[name] = tensor.clone()
+
+
+class Calibration:
+    """Pre-forward hooks that refit each op once, from the encrypted positions of its first input."""
+
+    def __init__(self, ctrl: FHECircuitController, spec: CalibrationSpec, *, seed: int = 0) -> None:
+        self.ctrl = ctrl
+        self.spec = spec
+        self.valid: torch.Tensor | None = None
+        self.sites: dict[str, dict] = {}
+        self.names = {id(m): n for n, m in ctrl.model.named_modules()}
+        self.generator: torch.Generator | None = None
+        self.seed = seed
+        self.handles: dict[int, torch.utils.hooks.RemovableHandle] = {}
+
+    def encrypted(self, mod: FHEPolyModule) -> torch.Tensor:
+        plain = None if mod.prefix is None else mod.prefix.mask
+        assert self.valid is not None
+        return self.valid if plain is None else self.valid & ~plain
+
+    def _check(self, mod: nn.Module, what: str, values: torch.Tensor) -> None:
+        bad = ~torch.isfinite(values)
+        if bad.any():
+            raise RuntimeError(f"{self.names[id(mod)]}: {int(bad.sum())}/{values.numel()} non-finite {what} "
+                               f"(calibrated so far: {len(self.sites)} sites)")
+
+    def _done(self, mod: nn.Module, record: dict) -> None:
+        self.handles.pop(id(mod)).remove()
+        self.sites[self.names[id(mod)]] = record
+
+    def run(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> dict[str, dict]:
+        model = self.ctrl.model
+        self.generator = torch.Generator(device=input_ids.device).manual_seed(self.seed)
+        hooks = {PolyRMSNorm: self._norm, _PolyElementwiseAct: self._act, FHEAttention: self._attn}
+        for mod in self.ctrl.poly_modules:
+            if op_family(mod) in self.spec.exact:
+                continue
+            for cls, hook in hooks.items():
+                if isinstance(mod, cls):
+                    self.handles[id(mod)] = mod.register_forward_pre_hook(hook, with_kwargs=True)
+        self.valid = attention_mask.bool()
+        with torch.no_grad():
+            model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
+        missed = [self.names[i] for i in self.handles]
+        for handle in self.handles.values():
+            handle.remove()
+        if missed:
+            raise RuntimeError(f"calibration forward never reached {missed[:4]}")
+        return self.sites
+
+    # -- hooks ----------------------------------------------------------------
+
+    def _norm(self, mod: PolyRMSNorm, args: tuple, kwargs: dict) -> None:
+        hidden = args[0] if args else kwargs["hidden_states"]
+        gate = args[1] if len(args) > 1 else kwargs.get("gate")
+        x = hidden.float()
+        if gate is not None and not mod.norm_before_gate:
+            x = x * mod._apply_gate(gate)  # calibrates the gate SiLU first
+        groups = mod.n_groups if mod.group_size is not None else 1
+        v = x.reshape(*x.shape[:-1], groups, -1).square().mean(-1) + mod.variance_epsilon
+        v_enc = v[self.encrypted(mod)]  # [N, groups]
+        self._check(mod, "input variance", v_enc)
+        s = self.spec
+        fits = [norm_poly(s.norm, v_enc[:, g], deg=s.norm_deg, margin=s.norm_margin, band=s.norm_band,
+                          grid_weight=s.soft_grid) for g in range(groups)]
+        mod.deg, mod.newton_steps = fits[0][0], s.norm_newton
+        lo, hi, coeffs = [f[1] for f in fits], [f[2] for f in fits], [f[3] for f in fits]
+        self._check(mod, "fitted coefficients", torch.tensor(coeffs))
+        if mod.group_size is None:
+            lo, hi, coeffs = lo[0], hi[0], coeffs[0]
+        _set(mod, "v_min_buf", lo)
+        _set(mod, "v_max_buf", hi)
+        _set(mod, "cheb_coeffs", coeffs)
+        # L_var pulls a variance back below the largest one calibration saw, well inside the domain's top.
+        mod.register_buffer("var_hi_buf", v_enc.amax(0).reshape(torch.as_tensor(hi).shape).float(), persistent=False)
+        med = v_enc.median(dim=0).values
+        # Normalized amplitude sqrt(v) p(v) (after the Newton steps) over the domain and over the observed variances.
+        span = torch.linspace(0.0, 1.0, 2049, device=v.device)[1:, None] ** 2 * mod.v_max_buf.reshape(1, -1)
+        with torch.no_grad():
+            h_span = span.sqrt() * mod._poly_inv_rms(span)
+            h_seen = v_enc.sqrt() * mod._poly_inv_rms(v_enc)
+        self._done(mod, {
+            "family": op_family(mod),
+            "h_domain_min_max": [float(h_span[h_span.shape[0] // 8 :].min()), float(h_span.max())],
+            "h_seen_p01_p50_p99": [float(h_seen.quantile(q)) for q in (0.01, 0.5, 0.99)],
+            "median_v": med.tolist(),
+            "max_over_median": (v_enc.amax(0) / med).tolist(),
+            "min_over_median": (v_enc.amin(0) / med).tolist(),
+            "p999_over_median": (v_enc.quantile(0.999, dim=0) / med).tolist(),
+        })
+
+    def _act(self, mod: _PolyElementwiseAct, args: tuple, kwargs: dict) -> None:
+        x = (args[0] if args else kwargs["x"]).float()[self.encrypted(mod)]
+        self._check(mod, "input", x)
+        amax = float(x.abs().max())
+        bound = amax * (1.0 + self.spec.act_margin)
+        fn = _np_relu2 if isinstance(mod, PolyReLU2) else _np_silu
+        deg = self.spec.relu2_deg if isinstance(mod, PolyReLU2) else self.spec.silu_deg
+        if self.spec.act == "lsq":
+            coeffs = lsq_chebyshev(fn, _subsample(x, LSQ_SAMPLES, self.generator), bound, deg)
+        else:
+            coeffs = fit_chebyshev_1d(fn, -bound, bound, deg)
+        mod.deg, mod.bound = deg, bound
+        _set(mod, "cheb_coeffs", coeffs)
+        sample = _subsample(x, LSQ_SAMPLES, self.generator)
+        err = (eval_cheb(sample, bound, coeffs) - torch.as_tensor(fn(sample.double().cpu().numpy()),
+                                                                     device=sample.device)).float()
+        self._done(mod, {
+            "family": op_family(mod), "abs_max": amax, "bound": bound, "deg": deg,
+            "rms_x": float(sample.float().square().mean().sqrt()), "rms_err": float(err.square().mean().sqrt()),
+        })
+
+    def _attn(self, mod: FHEAttention, args: tuple, kwargs: dict) -> None:
+        hs = args[0] if args else kwargs["hidden_states"]
+        bsz, q_len, _ = hs.shape
+        q = mod.q_proj(hs).view(bsz, q_len, mod.num_heads, mod.head_dim).transpose(1, 2).float()
+        k = mod.k_proj(hs).view(bsz, q_len, mod.num_key_value_heads, mod.head_dim).transpose(1, 2)
+        k = _repeat_kv(k, mod.num_key_value_groups).float()
+        allowed = mod._build_allowed_mask(
+            bsz=bsz, q_len=q_len, k_len=q_len, device=hs.device,
+            attention_mask=kwargs.get("attention_mask", args[1] if len(args) > 1 else None),
+            position_ids=kwargs.get("position_ids"), cache_position=kwargs.get("cache_position"),
+        ).expand(bsz, 1, q_len, q_len)
+        rows = self.encrypted(mod)  # [B, T] query rows the circuit evaluates
+        s = self.spec
+        shifts, a_list, b_list, z_lo, z_hi, inv, x_min, zeta = [], [], [], [], [], [], [], []
+        n_keys = allowed.sum(-1).float()  # [B, 1, T]
+        for h in range(mod.num_heads):
+            scores = (q[:, h] @ k[:, h].transpose(-2, -1)) * mod.scaling  # [B, T, T]
+            scores = scores.masked_fill(~allowed[:, 0], float("-inf"))
+            m = float(scores.amax(-1)[rows].max())
+            if not math.isfinite(m):
+                raise RuntimeError(f"{self.names[id(mod)]} head {h}: non-finite scores (overflow upstream)")
+            x = (scores - m)[rows]  # [R, T], -inf off the allowed keys
+            x_min.append(float(x[torch.isfinite(x)].min()))
+            if s.attn == "pow_exp":
+                w = 1.0 + x / s.attn_deg
+                for _ in range(s.attn_deg.bit_length() - 1):
+                    w = w.square()
+            else:
+                t = (2.0 * x + s.attn_B) / s.attn_B
+                w = eval_cheb(x, None, fit_attention_exp_chebyshev(s.attn, s.attn_B, mod.exp_deg), t=t)
+            w = torch.where(torch.isfinite(x), w, torch.zeros_like(w))
+            z = w.sum(-1).double()  # [R]
+            n = n_keys[:, 0][rows].double()
+            shifts.append(m)
+            if s.attn_norm == "static_count":
+                design = torch.stack([torch.ones_like(n), n], dim=-1)
+                a, b = torch.linalg.lstsq(design, z[:, None]).solution[:, 0].tolist()
+                if not (a > 0.0 and b >= 0.0):
+                    a, b = float(z.median()), 0.0
+                a_list.append(a)
+                b_list.append(b)
+                ratio = z / (a + b * n)
+                zeta.append([float(ratio.quantile(q_)) for q_ in (0.001, 0.5, 0.999)])
+            elif s.attn_norm == "soft_inv":
+                hi = float(z.max()) * (1.0 + s.norm_margin)
+                lo, coeffs = soft_inverse_power(z, 1.0, s.attn_inv_deg, hi, grid_weight=s.soft_grid)
+                z_lo.append(lo)
+                z_hi.append(hi)
+                inv.append(coeffs)
+                h = z * eval_cheb(z, None, coeffs, t=(2.0 * z - (hi + lo)) / (hi - lo))
+                zeta.append([float(h.quantile(q_)) for q_ in (0.001, 0.5, 0.999)])
+            else:
+                lo, hi = float(z.min()) / (1.0 + s.norm_margin), float(z.max()) * (1.0 + s.norm_margin)
+                z_lo.append(lo)
+                z_hi.append(hi)
+                inv.append(fit_chebyshev_1d(_np_inv, lo, hi, s.attn_inv_deg))
+        deg = s.attn_deg if s.attn == "pow_exp" else mod.exp_deg
+        big_b = 1.75 * deg if s.attn == "pow_exp" else s.attn_B
+        mod.mode, mod.exp_deg, mod.logit_range_B = s.attn, deg, big_b
+        mod.norm_mode = "static_count" if s.attn_norm == "static_count" else "poly_inv"
+        _set(mod, "shift_m", shifts)
+        _set(mod, "exp_cheb_coeffs", fit_attention_exp_chebyshev(s.attn, big_b, deg))
+        if s.attn_norm == "static_count":
+            _set(mod, "z_intercept", a_list)
+            _set(mod, "z_slope", b_list)
+            for name in ("inv_sum_min", "inv_sum_max", "inv_cheb_coeffs"):
+                _set(mod, name, [])
+        else:
+            mod.inv_deg = s.attn_inv_deg
+            _set(mod, "inv_sum_min", z_lo)
+            _set(mod, "inv_sum_max", z_hi)
+            _set(mod, "inv_cheb_coeffs", inv)
+        self._done(mod, {"family": "attn", "shift_m": shifts, "min_s_minus_m": x_min, "zeta_q001_q50_q999": zeta})
+
+
+def eval_cheb(x: torch.Tensor, bound: float | None, coeffs: list[float], *, t: torch.Tensor | None = None) -> torch.Tensor:
+    """Chebyshev series in float64 at ``t = x / bound`` (or the given ``t``)."""
+    t = (x.double() / bound) if t is None else t.double()
+    c = torch.as_tensor(coeffs, dtype=torch.float64, device=t.device)
+    b1, b2 = torch.zeros_like(t), torch.zeros_like(t)
+    for k in range(len(coeffs) - 1, 0, -1):
+        b1, b2 = 2.0 * t * b1 - b2 + c[k], b1
+    return t * b1 - b2 + c[0]
+
+
+# ---------------------------------------------------------------------------
+# Writing the calibrated circuit back to its config
+# ---------------------------------------------------------------------------
+
+
+def _floats(buf: torch.Tensor):
+    return buf.detach().float().cpu().tolist()
+
+
+def _norm_cfg(mod: PolyRMSNorm):
+    if mod.group_size is None:
+        return NormPolyConfig(deg=mod.deg, v_min=float(mod.v_min_buf), v_max=float(mod.v_max_buf),
+                              cheb_coeffs=_floats(mod.cheb_coeffs), newton_steps=mod.newton_steps)
+    return GroupNormPolyConfig(deg=mod.deg, v_min=_floats(mod.v_min_buf), v_max=_floats(mod.v_max_buf),
+                               cheb_coeffs=_floats(mod.cheb_coeffs), newton_steps=mod.newton_steps)
+
+
+def _act_cfg(mod: _PolyElementwiseAct) -> ActPolyConfig:
+    return ActPolyConfig(deg=mod.deg, bound=mod.bound, cheb_coeffs=_floats(mod.cheb_coeffs))
+
+
+def _attn_cfg(mod: FHEAttention) -> AttentionPolyConfig:
+    return AttentionPolyConfig(
+        mode=mod.mode, shift_m=_floats(mod.shift_m), logit_range_B=mod.logit_range_B, exp_deg=mod.exp_deg,
+        exp_cheb_coeffs=_floats(mod.exp_cheb_coeffs), inv_deg=mod.inv_deg, inv_sum_min=_floats(mod.inv_sum_min),
+        inv_sum_max=_floats(mod.inv_sum_max), inv_cheb_coeffs=_floats(mod.inv_cheb_coeffs), norm_mode=mod.norm_mode,
+        z_intercept=_floats(mod.z_intercept), z_slope=_floats(mod.z_slope),
+    )
+
+
+def write_back(ctrl: FHECircuitController) -> FHECircuitConfig:
+    """The live modules' polynomials, domains and degrees, into ``ctrl.config``."""
+    cfg = ctrl.config
+    cfg.final_norm = _norm_cfg(ctrl._final_norm_wrapper)
+    for key, wrappers in ctrl._layer_wrappers.items():
+        lcfg = cfg.layers[key]
+        lcfg.norm = _norm_cfg(wrappers["norm"])
+        mixer = wrappers["mixer"]
+        if isinstance(mixer, FHEMLP):
+            lcfg.relu2 = _act_cfg(mixer.act_fn)
+        elif isinstance(mixer, FHEMamba2Mixer):
+            lcfg.conv_silu = _act_cfg(mixer.conv_silu)
+            lcfg.gate_silu = _act_cfg(mixer.gate_silu)
+            lcfg.group_norm = _norm_cfg(mixer.norm)
+        elif isinstance(mixer, FHEAttention):
+            lcfg.attn = _attn_cfg(mixer)
+    attn = [lc.attn for lc in cfg.layers.values() if lc.attn is not None]
+    if attn:
+        cfg.attn_mode = attn[0].mode
+    cfg.calibration_digest_sha256 = ""
+    cfg.refresh_summary()
+    cfg.validate()
+    return cfg
+
+
+def calibrate_circuit(
+    model: nn.Module, spec: CalibrationSpec, input_ids: torch.Tensor, attention_mask: torch.Tensor
+) -> tuple[FHECircuitController, dict]:
+    """Install a static-decay circuit on ``model`` (alpha=1, ``spec.exact`` held exact), calibrate it on the rows,
+    and return its controller and the per-site calibration record. The config is ``ctrl.config``."""
+    cfg = build_default_fhe_config(model, preset="medium", mamba_decay_mode="static")
+    cfg.plaintext_prefix_tokens = spec.prefix
+    cfg.exact_ops = sorted(spec.exact)
+    ctrl = install_fhe_circuit(model, cfg, train_safety_clamp=False)
+    was_training = model.training
+    model.eval()
+    sites = Calibration(ctrl, spec).run(input_ids, attention_mask)
+    model.train(was_training)
+    write_back(ctrl)
+    return ctrl, sites
+
+
+# ---------------------------------------------------------------------------
+# Calibration rows (train splits only)
+# ---------------------------------------------------------------------------
+
+
+def _chat(tokenizer, messages: list[dict]) -> list[int]:
+    return tokenizer.apply_chat_template(messages, tokenize=True, enable_thinking=False, return_dict=False)
+
+
+def chat_rows(tokenizer, *, n_each: int, max_length: int, seed: int, ultrachat_split: str = "train_sft") -> list[list[int]]:
+    ultra = load_dataset("HuggingFaceH4/ultrachat_200k", split=ultrachat_split).shuffle(seed=seed).select(range(n_each))
+    gsm = load_dataset("openai/gsm8k", "main", split="train").shuffle(seed=seed).select(range(n_each))
+    arc = load_dataset("allenai/ai2_arc", "ARC-Challenge", split="train").shuffle(seed=seed).select(range(n_each))
+    rows = [_chat(tokenizer, r["messages"]) for r in ultra]
+    rows += [_chat(tokenizer, [{"role": "user", "content": gsm8k_prompt(r["question"])},
+                               {"role": "assistant", "content": r["answer"].replace("####", "The answer is")}])
+             for r in gsm]
+    rows += [_chat(tokenizer, [{"role": "user", "content": arc_prompt(r)}, {"role": "assistant", "content": r["answerKey"]}])
+             for r in arc]
+    return [r[:max_length] for r in rows]
+
+
+def pad_rows(rows: list[list[int]], pad_id: int, device: str = "cuda") -> tuple[torch.Tensor, torch.Tensor]:
+    """Right-padded ``(input_ids, attention_mask)``: padding after a row's tokens never reaches them (causal)."""
+    width = max(len(r) for r in rows)
+    ids = torch.tensor([r + [pad_id] * (width - len(r)) for r in rows], device=device)
+    mask = torch.tensor([[1] * len(r) + [0] * (width - len(r)) for r in rows], device=device)
+    return ids, mask
+
+
+def calibration_rows(tokenizer, *, n_wiki: int = 8, n_chat_each: int = 8, max_length: int = 1024, seed: int = 1234):
+    """WikiText-103 train windows past the profile's and the pilot's, plus UltraChat, GSM8K and ARC train chats."""
+    wiki = wikitext_windows(tokenizer, "train", n_wiki * (max_length - 1), max_length, skip_tokens=8_000_000).tolist()
+    rows = wiki + chat_rows(tokenizer, n_each=n_chat_each, max_length=max_length, seed=seed)
+    pad = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0
+    return pad_rows(rows, pad)
+
+
+# ---------------------------------------------------------------------------
+# diag: compare designs on one model
+# ---------------------------------------------------------------------------
+
+
+@torch.no_grad()
+def score_circuit(model, ctrl: FHECircuitController | None, ppl_windows: torch.Tensor, kl_ids, kl_mask, teacher_logp,
+                  *, score_from: int, batch: int = 4) -> dict:
+    """WikiText perplexity (positions >= score_from; a non-finite position scores log V), KL(stock || model) on the
+    chat rows' encrypted positions, and per-family out-of-range fractions over the perplexity batches."""
+    total, count, nonfinite, oor = 0.0, 0, 0, []
+    if ctrl is not None:
+        ctrl.set_collect_aux(True)
+    for i in range(0, ppl_windows.shape[0], batch):
+        ids = ppl_windows[i : i + batch].cuda()
+        logits = model(input_ids=ids, use_cache=False).logits[:, score_from - 1 : -1].float()
+        if ctrl is not None:
+            oor.append(ctrl.out_of_range_by_family())
+            ctrl.collect_and_reset_aux()
+        finite = torch.isfinite(logits).all(-1)
+        nonfinite += int((~finite).sum())
+        nll = F.cross_entropy(torch.where(finite[..., None], logits, 0.0).flatten(0, 1), ids[:, score_from:].flatten(),
+                              reduction="none")
+        total += float(torch.where(finite.flatten(), nll, math.log(logits.shape[-1])).sum())
+        count += nll.numel()
+    if ctrl is not None:
+        ctrl.set_collect_aux(False)
+        ctrl.reset_aux()
+    kl_rows = []
+    for r in range(kl_ids.shape[0]):
+        keep = kl_mask[r].bool().clone()
+        keep[:score_from] = False
+        s_logp = F.log_softmax(model(input_ids=kl_ids[r : r + 1], use_cache=False).logits[0].float(), -1)
+        t_logp = teacher_logp[r].float()
+        kl_rows.append((t_logp.exp() * (t_logp - s_logp)).sum(-1)[keep])
+    kl_pos = torch.cat(kl_rows)
+    kl_finite = torch.isfinite(kl_pos)
+    out = {
+        "ppl": math.exp(min(total / count, 700.0)), "nonfinite_positions": nonfinite, "tokens": count,
+        "kl_mean": float(kl_pos[kl_finite].mean()) if kl_finite.any() else float("nan"),
+        "kl_p99": float(kl_pos[kl_finite].quantile(0.99)) if kl_finite.any() else float("nan"),
+        "kl_nonfinite": int((~kl_finite).sum()),
+    }
+    if oor:
+        out["oor"] = {k: float(np.mean([o.get(k, 0.0) for o in oor])) for k in oor[0]}
+    return out
+
+
+def diag(args: argparse.Namespace) -> None:
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    torch.manual_seed(0)
+    tok = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
+    model = AutoModelForCausalLM.from_pretrained(args.model, revision=args.revision, dtype=torch.bfloat16,
+                                                 attn_implementation="sdpa").cuda().eval()
+    calib_ids, calib_mask = calibration_rows(tok, n_wiki=args.calib_wiki, n_chat_each=args.calib_chat)
+    ppl_windows = wikitext_windows(tok, "test", args.ppl_windows * 1023, 1024)
+    pad = tok.pad_token_id if tok.pad_token_id is not None else 0
+    kl_ids, kl_mask = pad_rows(chat_rows(tok, n_each=args.kl_rows, max_length=1024, seed=99,
+                                         ultrachat_split="test_sft"), pad)
+    with torch.no_grad():
+        # Unpadded rows, one at a time, as score_circuit runs the student; bf16 keeps them small.
+        teacher_logp = [F.log_softmax(model(input_ids=kl_ids[r : r + 1], use_cache=False).logits[0].float(), -1)
+                        .to(torch.bfloat16) for r in range(kl_ids.shape[0])]
+    report: dict = {"model": args.model, "calibration": {"rows": int(calib_ids.shape[0]),
+                                                         "tokens": int(calib_mask.sum())},
+                    "ppl_windows": int(ppl_windows.shape[0]), "kl_rows": int(kl_ids.shape[0]), "variants": {}}
+    report["base"] = score_circuit(model, None, ppl_windows, kl_ids, kl_mask, teacher_logp, score_from=args.score_from)
+    print(json.dumps({"base": report["base"]}), flush=True)
+
+    def save() -> None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=1) + "\n")
+
+    for item in args.variant:
+        name, _, text = item.partition("=")
+        spec = CalibrationSpec.parse(text)
+        start = time.time()
+        try:
+            ctrl, sites = calibrate_circuit(model, spec, calib_ids, calib_mask)
+        except Exception as exc:  # a design that cannot be fitted is a result, not a crash
+            report["variants"][name] = {"spec": dataclasses.asdict(spec), "error": repr(exc)}
+            print(json.dumps({name: repr(exc)}), flush=True)
+            save()
+            unwrap_fhe_circuit(model)
+            continue
+        result = score_circuit(model, ctrl, ppl_windows, kl_ids, kl_mask, teacher_logp, score_from=args.score_from)
+        result.update(spec=dataclasses.asdict(spec), calib_s=round(time.time() - start, 1),
+                      ckks=ctrl.config.summary.to_dict(), sites=_site_summary(sites))
+        if args.save_configs:
+            ctrl.config.save(args.out.parent / f"fhe_circuit_config_{name}.json")
+        report["variants"][name] = result
+        print(json.dumps({name: {k: result[k] for k in ("ppl", "nonfinite_positions", "kl_mean", "kl_p99")}}), flush=True)
+        unwrap_fhe_circuit(ctrl)
+        save()
+    save()
+
+
+def _site_summary(sites: dict[str, dict]) -> dict:
+    """Per family: the worst excursion seen at calibration (norm variance over its median, activation rms error)."""
+    out: dict[str, dict] = {}
+    for rec in sites.values():
+        fam = out.setdefault(rec["family"], {})
+        if "max_over_median" in rec:
+            fam["max_over_median"] = max(fam.get("max_over_median", 0.0), max(rec["max_over_median"]))
+            fam["min_over_median"] = min(fam.get("min_over_median", 1.0), min(rec["min_over_median"]))
+        if "rms_err" in rec:
+            fam["max_rms_err_over_rms_x"] = max(fam.get("max_rms_err_over_rms_x", 0.0), rec["rms_err"] / max(rec["rms_x"], 1e-12))
+            fam["max_bound"] = max(fam.get("max_bound", 0.0), rec["bound"])
+        if "min_s_minus_m" in rec:
+            fam["min_s_minus_m"] = min(fam.get("min_s_minus_m", 0.0), min(rec["min_s_minus_m"]))
+            if rec["zeta_q001_q50_q999"]:
+                fam.setdefault("zeta_q001_q50_q999_by_head", []).extend(rec["zeta_q001_q50_q999"])
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("diag")
+    p.add_argument("--model", default=DEFAULT_BASE_MODEL)
+    p.add_argument("--revision", default=DEFAULT_BASE_REVISION)
+    p.add_argument("--variant", action="append", required=True, help="name=key:value,... (CalibrationSpec)")
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--ppl-windows", type=int, default=16)
+    p.add_argument("--kl-rows", type=int, default=4, help="held-out chat rows per source (UltraChat test, GSM8K, ARC)")
+    p.add_argument("--calib-wiki", type=int, default=8)
+    p.add_argument("--calib-chat", type=int, default=8)
+    p.add_argument("--score-from", type=int, default=5)
+    p.add_argument("--save-configs", action="store_true")
+    args = parser.parse_args()
+    diag(args)
+
+
+if __name__ == "__main__":
+    main()
