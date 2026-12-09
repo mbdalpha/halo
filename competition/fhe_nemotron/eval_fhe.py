@@ -144,6 +144,8 @@ class ScoreSettings:
     )
     batch_size: int = 128
     prefill_token_budget: int = 65536
+    # rows x prompt_len^2: the circuit's attention holds fp32 [rows, heads, T, T] scores during prefill.
+    attention_score_budget: int = 2**25
     ppl_window: int = 1024
 
 
@@ -664,11 +666,17 @@ def _stop_ids(model: nn.Module, tokenizer: PreTrainedTokenizerBase) -> list[int]
 
 
 def _batches(lengths: list[int], settings: ScoreSettings) -> list[list[int]]:
-    """Index batches, longest first, each capped by ``batch_size`` and the prefill token budget."""
+    """Index batches, longest first, each capped by ``batch_size`` and the prefill token and score budgets."""
     order = sorted(range(len(lengths)), key=lambda i: -lengths[i])
     batches, pos = [], 0
     while pos < len(order):
-        size = max(1, min(settings.batch_size, settings.prefill_token_budget // max(1, lengths[order[pos]])))
+        longest = max(1, lengths[order[pos]])
+        caps = (
+            settings.batch_size,
+            settings.prefill_token_budget // longest,
+            settings.attention_score_budget // longest**2,
+        )
+        size = max(1, min(caps))
         batches.append(order[pos : pos + size])
         pos += size
     return batches
@@ -727,7 +735,8 @@ def generate(
 
 @torch.inference_mode()
 def last_token_logits(model: nn.Module, prompts: list[list[int]], settings: ScoreSettings) -> list[torch.Tensor]:
-    """fp32 next-token logits after each prompt, from right-padded batches (causal, so padding never leaks back)."""
+    """fp32 next-token logits after each prompt, from right-padded batches (causal, so padding never leaks back).
+    The head runs only on each row's last token: full-sequence logits of a 128-row batch take ~13 GiB."""
     out: list[torch.Tensor] = [torch.empty(0)] * len(prompts)
     for batch in _batches([len(p) for p in prompts], settings):
         width = max(len(prompts[i]) for i in batch)
@@ -736,9 +745,13 @@ def last_token_logits(model: nn.Module, prompts: list[list[int]], settings: Scor
         for row, idx in enumerate(batch):
             input_ids[row, : len(prompts[idx])] = torch.tensor(prompts[idx])
             attention_mask[row, : len(prompts[idx])] = 1
-        logits = model(input_ids=input_ids.to(_device(model)), attention_mask=attention_mask.to(_device(model))).logits
+        hidden = model.base_model(
+            input_ids=input_ids.to(_device(model)), attention_mask=attention_mask.to(_device(model)), use_cache=False
+        ).last_hidden_state
+        last = torch.tensor([len(prompts[idx]) - 1 for idx in batch], device=hidden.device)
+        logits = model.get_output_embeddings()(hidden[torch.arange(len(batch), device=hidden.device), last])
         for row, idx in enumerate(batch):
-            out[idx] = logits[row, len(prompts[idx]) - 1].float().cpu()
+            out[idx] = logits[row].float().cpu()
     return out
 
 
