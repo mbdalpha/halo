@@ -403,8 +403,9 @@ class MambaDecayPolyConfig:
                     raise ValueError(f"{ctx}: static_dt and static_dA must have equal non-zero length")
                 if not all(math.isfinite(v) and v > 0.0 for v in self.static_dt):
                     raise ValueError(f"{ctx}: static_dt entries must be finite > 0")
-                if not all(math.isfinite(v) and 0.0 < v <= 1.0 for v in self.static_dA):
-                    raise ValueError(f"{ctx}: static_dA entries must be finite in (0, 1]")
+                # exp(A * dt) underflows to 0 for a head whose step fully resets its state.
+                if not all(math.isfinite(v) and 0.0 <= v <= 1.0 for v in self.static_dA):
+                    raise ValueError(f"{ctx}: static_dA entries must be finite in [0, 1]")
 
 
 @dataclass
@@ -605,6 +606,9 @@ class FHECircuitConfig:
     summary: CircuitSummary = field(default_factory=CircuitSummary)
     learnable_poly_coeffs: bool = False
     gamma_span: float = 0.1
+    # Leading positions evaluated exactly in plaintext: a public prefix (BOS or the chat template's opening tokens)
+    # whose states depend on no user input, so the server precomputes them and encrypts only what follows.
+    plaintext_prefix_tokens: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         sorted_layer_keys = sorted(self.layers.keys(), key=lambda k: int(k))
@@ -627,6 +631,8 @@ class FHECircuitConfig:
             data["learnable_poly_coeffs"] = True
         if self.gamma_span != 0.1:
             data["gamma_span"] = float(self.gamma_span)
+        if self.plaintext_prefix_tokens:
+            data["plaintext_prefix_tokens"] = int(self.plaintext_prefix_tokens)
         return data
 
     @classmethod
@@ -649,6 +655,7 @@ class FHECircuitConfig:
             final_norm=NormPolyConfig.from_dict(data["final_norm"]),
             learnable_poly_coeffs=bool(data.get("learnable_poly_coeffs", False)),
             gamma_span=float(data.get("gamma_span", 0.1)),
+            plaintext_prefix_tokens=int(data.get("plaintext_prefix_tokens", 0)),
         )
         cfg.validate()
         return cfg
@@ -696,6 +703,8 @@ class FHECircuitConfig:
             raise ValueError(f"ring_degree must be a positive power of 2, got {self.ring_degree}")
         if self.usable_levels_per_refresh <= 0:
             raise ValueError(f"usable_levels_per_refresh must be > 0, got {self.usable_levels_per_refresh}")
+        if self.plaintext_prefix_tokens < 0:
+            raise ValueError(f"plaintext_prefix_tokens must be >= 0, got {self.plaintext_prefix_tokens}")
         if not self.layers:
             raise ValueError("layers must be non-empty")
         for key, layer in self.layers.items():

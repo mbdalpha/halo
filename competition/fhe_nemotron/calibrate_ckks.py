@@ -43,23 +43,26 @@ from competition.fhe_nemotron.schema import (
 class Domains:
     """Turns percentile records into polynomial domains at one coverage and margin."""
 
-    def __init__(self, coverage: str, margin: float, target_var_ratio: float | None) -> None:
+    def __init__(
+        self, coverage: str, margin: float, target_var_ratio: float | None, norm_coverage: str | None = None
+    ) -> None:
         self.coverage = coverage
+        self.norm_coverage = coverage if norm_coverage is None else norm_coverage
         self.margin = margin
         self.target_var_ratio = target_var_ratio
 
-    def ends(self, stats: dict) -> tuple[float, float]:
-        if float(self.coverage) == 0.0:
+    def ends(self, stats: dict, coverage: str | None = None) -> tuple[float, float]:
+        c = self.coverage if coverage is None else coverage
+        if float(c) == 0.0:
             return float(stats["min"]), float(stats["max"])
-        hi_key = f"{100.0 - float(self.coverage):g}"
-        return float(stats["pct"][self.coverage]), float(stats["pct"][hi_key])
+        return float(stats["pct"][c]), float(stats["pct"][f"{100.0 - float(c):g}"])
 
-    def positive(self, stats: dict) -> tuple[float, float]:
-        lo, hi = self.ends(stats)
+    def positive(self, stats: dict, coverage: str | None = None) -> tuple[float, float]:
+        lo, hi = self.ends(stats, coverage)
         return lo * (1.0 - self.margin), hi * (1.0 + self.margin)
 
     def variance(self, stats: dict) -> tuple[float, float]:
-        lo, hi = self.positive(stats)
+        lo, hi = self.positive(stats, self.norm_coverage)
         if self.target_var_ratio is None or hi / lo <= self.target_var_ratio:
             return lo, hi
         mid = float(stats["pct"]["50"])
@@ -130,6 +133,7 @@ def build_calibrated_config(
     preset: str,
     *,
     coverage: str = "0.5",
+    norm_coverage: str | None = None,
     margin: float = 0.1,
     target_var_ratio: float | None = None,
     mamba_decay_mode: str = "poly_selective",
@@ -137,7 +141,7 @@ def build_calibrated_config(
 ) -> FHECircuitConfig:
     """One preset's circuit: degrees from ``PRESETS[preset]``, domains from ``telemetry``."""
     spec = PRESETS[preset]
-    dom = Domains(coverage, margin, target_var_ratio)
+    dom = Domains(coverage, margin, target_var_ratio, norm_coverage)
     layers: dict[str, LayerPolyConfig] = {}
     for key, layer in telemetry["layers"].items():
         norm = _norm(layer["norm_v"], spec.norm_deg, dom)
@@ -171,6 +175,8 @@ def build_calibrated_config(
         preset=preset,
         mamba_decay_mode=mamba_decay_mode,
         attn_mode=attn_mode,
+        # The profile left these positions out, so the circuit must run them exactly too.
+        plaintext_prefix_tokens=int(telemetry.get("skip_positions", 0)),
     )
     cfg.refresh_summary()
     cfg.validate()
@@ -183,6 +189,7 @@ def main() -> None:
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--presets", nargs="+", default=list(PRESETS))
     parser.add_argument("--coverage", default="0.5", help="percentile c: domain [p_c, p_(100-c)]; 0 = min..max")
+    parser.add_argument("--norm-coverage", help="coverage for norm variances (default: --coverage)")
     parser.add_argument("--margin", type=float, default=0.1)
     parser.add_argument("--target-var-ratio", type=float)
     parser.add_argument("--mamba-decay-mode", default="poly_selective", choices=("poly_selective", "static"))
@@ -192,7 +199,8 @@ def main() -> None:
     telemetry = json.loads(args.telemetry.read_text())
     for preset in args.presets:
         cfg = build_calibrated_config(
-            telemetry, preset, coverage=args.coverage, margin=args.margin, target_var_ratio=args.target_var_ratio,
+            telemetry, preset, coverage=args.coverage, norm_coverage=args.norm_coverage, margin=args.margin,
+            target_var_ratio=args.target_var_ratio,
             mamba_decay_mode=args.mamba_decay_mode, attn_mode=args.attn_mode,
         )
         path = cfg.save(args.out_dir / f"fhe_circuit_config_{preset}{args.suffix}.json")

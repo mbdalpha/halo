@@ -112,7 +112,8 @@ def _chat_ids(tokenizer, user: str, assistant: str) -> list[int]:
 class ActivationProfiler:
     """Registers read-only hooks on a stock Nemotron-H backbone and turns what they see into the telemetry JSON."""
 
-    def __init__(self, model) -> None:
+    def __init__(self, model, skip_positions: int = 0) -> None:
+        self.skip = skip_positions
         self.backbone, final_norm_attr = get_nemotron_backbone(model)
         self.layers: dict[str, dict] = {}
         self.handles = []
@@ -123,7 +124,7 @@ class ActivationProfiler:
             mixer = layer.mixer
             if bt == "mlp":
                 rec["relu2_x"] = SiteStats(sample=SAMPLE_PER_FORWARD)
-                self.handles.append(mixer.up_proj.register_forward_hook(self._capture_output(rec["relu2_x"])))
+                self.handles.append(mixer.up_proj.register_forward_hook(self._capture_output(rec["relu2_x"], self.skip)))
             elif bt == "mamba":
                 self._hook_mamba(mixer, rec)
             else:
@@ -140,15 +141,15 @@ class ActivationProfiler:
         eps = float(norm.variance_epsilon)
 
         def hook(_module, args):
-            x = args[0].float()
+            x = args[0][:, self.skip :].float()
             stats.add(x.square().mean(-1) + eps)
 
         self.handles.append(norm.register_forward_pre_hook(hook))
 
     @staticmethod
-    def _capture_output(stats: SiteStats):
+    def _capture_output(stats: SiteStats, skip: int):
         def hook(_module, _args, output):
-            stats.add(output)
+            stats.add(output[:, skip:])
 
         return hook
 
@@ -165,18 +166,19 @@ class ActivationProfiler:
 
         def in_proj_hook(_module, _args, output):
             gate, xbc, dt_raw = output.split([inner, conv_dim, heads], dim=-1)
-            rec["gate_silu_x"].add(gate)
+            skip = self.skip
+            rec["gate_silu_x"].add(gate[:, skip:])
             seq_len = xbc.shape[1]
             pre = F.conv1d(xbc.transpose(1, 2), conv.weight, conv.bias, padding=conv.kernel_size[0] - 1,
-                           groups=conv_dim)[..., :seq_len]
+                           groups=conv_dim)[..., skip:seq_len]
             rec["conv_silu_x"].add(pre)
-            rec["decay_u"].add(dt_raw.float() + mixer.dt_bias.float(), above=U_AT_DT_0_1)
+            rec["decay_u"].add(dt_raw[:, skip:].float() + mixer.dt_bias.float(), above=U_AT_DT_0_1)
 
         group_size = mixer.norm.group_size
         eps = float(mixer.norm.variance_epsilon)
 
         def group_norm_hook(_module, args):
-            y, gate = args[0].float(), args[1].float()
+            y, gate = args[0][:, self.skip :].float(), args[1][:, self.skip :].float()
             g = (y * F.silu(gate)).reshape(*y.shape[:-1], -1, group_size)
             rec["group_norm_v"].add(g.square().mean(-1) + eps)
 
@@ -188,6 +190,10 @@ class ActivationProfiler:
         rec["row_max"] = SiteStats(columns=heads)
         rec["row_lse"] = SiteStats(columns=heads)
         rec["logit"] = SiteStats(columns=heads, sample=SAMPLE_PER_FORWARD)
+        # Logits relative to each row's logit on key 0, the first prefix token (the anchored circuit's shift).
+        rec["anchor_gap"] = SiteStats(columns=heads)
+        rec["anchored_lse"] = SiteStats(columns=heads)
+        rec["anchored_logit"] = SiteStats(columns=heads, sample=SAMPLE_PER_FORWARD)
 
         def hook(module, args, kwargs):
             h = kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]
@@ -197,10 +203,16 @@ class ActivationProfiler:
             k = k.repeat_interleave(module.num_key_value_groups, dim=1)
             s = (q @ k.transpose(-1, -2)) * module.scaling  # [B, H, T, T]
             causal = torch.ones(seq_len, seq_len, dtype=torch.bool, device=s.device).tril()
-            masked = s.masked_fill(~causal, float("-inf"))
+            masked = s.masked_fill(~causal, float("-inf"))[:, :, self.skip :]
             rec["row_max"].add(masked.amax(-1).permute(0, 2, 1))
             rec["row_lse"].add(torch.logsumexp(masked, dim=-1).permute(0, 2, 1))
-            rec["logit"].add(s.permute(0, 2, 3, 1)[:, causal])
+            rows = causal.clone()
+            rows[: self.skip] = False
+            rec["logit"].add(s.permute(0, 2, 3, 1)[:, rows])
+            anchored = masked - s[:, :, self.skip :, :1]
+            rec["anchor_gap"].add(anchored.amax(-1).permute(0, 2, 1))
+            rec["anchored_lse"].add(torch.logsumexp(anchored, dim=-1).permute(0, 2, 1))
+            rec["anchored_logit"].add((s - s[..., :1]).permute(0, 2, 3, 1)[:, rows])
 
         self.handles.append(mixer.register_forward_pre_hook(hook, with_kwargs=True))
 
@@ -256,8 +268,8 @@ def load_stock_model(model_id: str, revision: str, device: str = "cuda"):
 
 
 @torch.no_grad()
-def profile(model, rows: list[list[int]]) -> dict:
-    profiler = ActivationProfiler(model)
+def profile(model, rows: list[list[int]], skip_positions: int = 0) -> dict:
+    profiler = ActivationProfiler(model, skip_positions)
     device = next(model.parameters()).device
     try:
         for row in rows:
@@ -274,6 +286,7 @@ def main() -> None:
     parser.add_argument("--num-samples", type=int, default=256, help="WikiText windows get half, GSM8K and ARC a quarter")
     parser.add_argument("--max-length", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--skip-positions", type=int, default=0, help="leading positions left out (a plaintext prefix)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -285,7 +298,7 @@ def main() -> None:
         tokenizer, num_wiki=args.num_samples - 2 * quarter, num_gsm8k=quarter, num_arc=quarter,
         max_length=args.max_length,
     )
-    telemetry = profile(model, rows)
+    telemetry = profile(model, rows, args.skip_positions)
     telemetry.update(
         model=args.model,
         revision=args.revision,
@@ -293,6 +306,7 @@ def main() -> None:
         tokens=sum(map(len, rows)),
         max_length=args.max_length,
         seed=args.seed,
+        skip_positions=args.skip_positions,
         loaded_time_step_limit=[float(v) for v in model.config.time_step_limit],
         dt_summary=dt_summary(telemetry),
         wall_s=round(time.time() - start, 1),

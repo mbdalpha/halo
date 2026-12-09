@@ -1,0 +1,23 @@
+$ bash -c 'set -e; python competition/fhe_nemotron/profile_activations.py --num-samples 256 --skip-positions 1 --out $FHE_RUN_DIR/activation_telemetry.json > /dev/null; for c in 0.5 0.01; do python competition/fhe_nemotron/calibrate_ckks.py $FHE_RUN_DIR/activation_telemetry.json --out-dir $FHE_RUN_DIR/configs --coverage $c --suffix _p1_cov$c; done'
+# gpu: NVIDIA H100 80GB HBM3
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights:   5%|▌         | 14/263 [00:00<00:06, 35.58it/s]
+Loading weights:  14%|█▍        | 37/263 [00:00<00:02, 87.16it/s]
+Loading weights:  20%|█▉        | 52/263 [00:00<00:02, 100.32it/s]
+Loading weights:  32%|███▏      | 83/263 [00:00<00:01, 156.57it/s]
+Loading weights:  40%|███▉      | 104/263 [00:00<00:00, 165.03it/s]
+Loading weights:  48%|████▊     | 125/263 [00:00<00:00, 171.30it/s]
+Loading weights:  58%|█████▊    | 153/263 [00:01<00:00, 185.41it/s]
+Loading weights:  66%|██████▌   | 173/263 [00:01<00:00, 170.35it/s]
+Loading weights:  77%|███████▋  | 203/263 [00:01<00:00, 200.26it/s]
+Loading weights: 100%|██████████| 263/263 [00:01<00:00, 187.73it/s]
+[transformers] The following generation flags are not valid and may be ignored: ['top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+[transformers] `mamba_chunk_scan_combined` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+{"preset": "strict", "path": "/mnt/fhe/runs/profile-v2-prefix1/configs/fhe_circuit_config_strict_p1_cov0.5.json", "total_ckks_levels": 528, "estimated_refreshes_per_token": 48, "median_norm_var_ratio": 7.407202446640836, "p99_norm_var_ratio": 329.6122329630794}
+{"preset": "medium", "path": "/mnt/fhe/runs/profile-v2-prefix1/configs/fhe_circuit_config_medium_p1_cov0.5.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 7.407202446640836, "p99_norm_var_ratio": 329.6122329630794}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/profile-v2-prefix1/configs/fhe_circuit_config_relaxed_p1_cov0.5.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 7.407202446640836, "p99_norm_var_ratio": 329.6122329630794}
+{"preset": "strict", "path": "/mnt/fhe/runs/profile-v2-prefix1/configs/fhe_circuit_config_strict_p1_cov0.01.json", "total_ckks_levels": 528, "estimated_refreshes_per_token": 48, "median_norm_var_ratio": 31.605463206313598, "p99_norm_var_ratio": 5449.596037775297}
+{"preset": "medium", "path": "/mnt/fhe/runs/profile-v2-prefix1/configs/fhe_circuit_config_medium_p1_cov0.01.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 31.605463206313598, "p99_norm_var_ratio": 5449.596037775297}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/profile-v2-prefix1/configs/fhe_circuit_config_relaxed_p1_cov0.01.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 31.605463206313598, "p99_norm_var_ratio": 5449.596037775297}
+# rc=0 wall_s=70.7

@@ -13,6 +13,7 @@ CRITICAL INVARIANTS:
 from __future__ import annotations
 
 import weakref
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from competition.fhe_nemotron.poly_ops import (
     FHEMLP,
     FHEPolyModule,
     GroupPolyRMSNorm,
+    PlaintextPrefix,
     PolyMamba2Decay,
     PolyReLU2,
     PolyRMSNorm,
@@ -35,6 +37,8 @@ from competition.fhe_nemotron.poly_ops import (
 from competition.fhe_nemotron.schema import FHECircuitConfig, LayerPolyConfig, _infer_block_type
 
 _ACTIVE_CONTROLLERS: weakref.WeakKeyDictionary[nn.Module, FHECircuitController] = weakref.WeakKeyDictionary()
+# The circuit's op families, each named by the polynomial module that implements it; ``op_family`` maps one to the other.
+OP_FAMILIES = ("mlp", "norm", "attn", "mamba_silu", "mamba_norm", "mamba_decay")
 
 # Extra parameter leaf names that ONLY exist when learnable_poly_coeffs=True.
 _LEARNABLE_POLY_PARAM_SUFFIXES = (
@@ -87,6 +91,21 @@ def get_nemotron_backbone(model: nn.Module) -> tuple[nn.Module, str]:
     )
 
 
+def op_family(module: nn.Module) -> str | None:
+    """The ``OP_FAMILIES`` entry ``module`` evaluates, or ``None`` for a wrapper that only holds others."""
+    if isinstance(module, PolyReLU2):
+        return "mlp"
+    if isinstance(module, PolySiLU):
+        return "mamba_silu"
+    if isinstance(module, PolyRMSNorm):
+        return "mamba_norm" if module.group_size is not None else "norm"
+    if isinstance(module, FHEAttention):
+        return "attn"
+    if isinstance(module, PolyMamba2Decay):
+        return "mamba_decay"
+    return None
+
+
 def _sync_wrapper_weights_back(wrapper: nn.Module, original: nn.Module) -> None:
     """Losslessly ensure ``original`` points to ``wrapper``'s live weights/submodules before unwrapping."""
     if isinstance(wrapper, PolyRMSNorm):
@@ -130,6 +149,8 @@ class FHECircuitController:
         self._final_norm_wrapper = final_norm_wrapper
         self._stock_state_keys = stock_state_keys
         self._unwrapped = False
+        self._exact_ops: frozenset[str] = frozenset()
+        self.prefix_hook: torch.utils.hooks.RemovableHandle | None = None
 
         # Collect every unique FHEPolyModule instance (including nested conv_silu, gate_poly, decay, norm, act_fn).
         self._all_poly_modules: list[FHEPolyModule] = []
@@ -152,18 +173,24 @@ class FHECircuitController:
     def is_active(self) -> bool:
         return not self._unwrapped
 
-    def set_alpha(self, alpha: float) -> None:
+    def set_alpha(self, alpha: float, *, exact_ops: Collection[str] = ()) -> None:
+        """Blend every op at ``alpha``, except the families in ``exact_ops`` (see ``OP_FAMILIES``), held exact."""
         val = float(alpha)
         if not (0.0 <= val <= 1.0):
             raise ValueError(f"alpha must be in [0, 1], got {alpha}")
+        unknown = set(exact_ops) - set(OP_FAMILIES)
+        if unknown:
+            raise ValueError(f"unknown op families {sorted(unknown)}; expected a subset of {OP_FAMILIES}")
         self.config.poly_alpha = val
+        self._exact_ops = frozenset(exact_ops)
         for mod in self._all_poly_modules:
-            mod.alpha = val
+            mod.alpha = 0.0 if op_family(mod) in exact_ops else val
 
     def set_collect_aux(self, enabled: bool) -> None:
+        """Toggle aux-loss collection on every op the circuit evaluates; families held exact record none."""
         flag = bool(enabled)
         for mod in self._all_poly_modules:
-            mod.collect_aux = flag
+            mod.collect_aux = flag and op_family(mod) not in self._exact_ops
 
     def set_train_safety_clamp(self, enabled: bool) -> None:
         flag = bool(enabled)
@@ -182,6 +209,16 @@ class FHECircuitController:
             if not param.is_meta:
                 return param.device
         return torch.device("cpu")
+
+    def out_of_range_by_family(self) -> dict[str, float]:
+        """Mean out-of-range fraction per op family over the modules the last forward recorded; read it before
+        ``collect_and_reset_aux`` clears the records."""
+        per_family: dict[str, list[float]] = {}
+        for mod in self._all_poly_modules:
+            family = op_family(mod)
+            if family is not None and "out_of_range_frac" in mod._telemetry:
+                per_family.setdefault(family, []).append(float(mod._telemetry["out_of_range_frac"]))
+        return {f"oor_{family}": float(np.mean(vals)) for family, vals in per_family.items()}
 
     def collect_and_reset_aux(
         self,
@@ -357,6 +394,9 @@ class FHECircuitController:
         for parent, attr, orig_mod, wrapper in reversed(self._patched_entries):
             _sync_wrapper_weights_back(wrapper, orig_mod)
             setattr(parent, attr, orig_mod)
+        if self.prefix_hook is not None:
+            self.prefix_hook.remove()
+            self.prefix_hook = None
         self._unwrapped = True
         _ACTIVE_CONTROLLERS.pop(self.model, None)
         return target
@@ -486,8 +526,35 @@ def install_fhe_circuit(
         final_norm_wrapper=poly_final_norm,
         stock_state_keys=stock_state_keys,
     )
+    if fhe_cfg.plaintext_prefix_tokens > 0:
+        prefix = PlaintextPrefix(fhe_cfg.plaintext_prefix_tokens)
+        for mod in controller.poly_modules:
+            mod.prefix = prefix
+        controller.prefix_hook = backbone.register_forward_pre_hook(_prefix_mask_hook(prefix), with_kwargs=True)
     _ACTIVE_CONTROLLERS[student_model] = controller
     return controller
+
+
+def _prefix_mask_hook(prefix: PlaintextPrefix):
+    """Before each backbone forward, mark the first ``prefix.length`` real tokens of every row (after any left
+    padding, counting tokens a cache already holds) as the plaintext prefix."""
+
+    def hook(_module: nn.Module, args: tuple, kwargs: dict) -> None:
+        ref = kwargs.get("input_ids", args[0] if args else None)
+        if ref is None:
+            ref = kwargs["inputs_embeds"]
+        bsz, seq = ref.shape[:2]
+        mask = kwargs.get("attention_mask")
+        if isinstance(mask, torch.Tensor) and mask.ndim == 2:
+            real = mask[:, -seq:].bool()
+            prefix.mask = (mask.long().cumsum(-1)[:, -seq:] <= prefix.length) & real
+            return
+        cache = kwargs.get("cache")
+        past = cache.get_seq_length() if cache is not None else 0
+        positions = torch.arange(past, past + seq, device=ref.device)
+        prefix.mask = (positions < prefix.length).expand(bsz, seq)
+
+    return hook
 
 
 def get_fhe_controller(model: nn.Module) -> FHECircuitController | None:

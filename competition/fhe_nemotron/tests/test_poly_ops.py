@@ -47,6 +47,7 @@ from competition.fhe_nemotron import (
     install_fhe_circuit,
     unwrap_fhe_circuit,
 )
+from competition.fhe_nemotron.patch_student import OP_FAMILIES
 from competition.fhe_nemotron.poly_ops import _fhe_grouped_chunk_scan, _repeat_kv
 
 
@@ -571,6 +572,58 @@ class TestFHEPolyOps(unittest.TestCase):
         static = PolyMamba2Decay(MambaDecayPolyConfig(mode="static", deg=0), num_heads=8)
         dt_static, _, _ = static(dt_raw, dt_bias, a_log)
         self.assertTrue(torch.allclose(dt_static[0], F.softplus(dt_bias)))
+
+    def test_plaintext_prefix_is_exact_and_the_rest_polynomial(self) -> None:
+        """With a one-token plaintext prefix the student's first position equals the stock model's at alpha=1, the
+        later positions differ, and left padding moves the prefix to each row's first real token."""
+        teacher = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        student = copy.deepcopy(teacher)
+        cfg = build_default_fhe_config(student, preset="medium", poly_alpha=1.0)
+        cfg.plaintext_prefix_tokens = 1
+        ctrl = install_fhe_circuit(student, cfg)
+        student.eval()
+        torch.manual_seed(3)
+        x = torch.randint(0, 128, (2, 12))
+        with torch.no_grad():
+            t_logits, s_logits = teacher(x).logits, student(x).logits
+            self.assertLess((s_logits[:, 0] - t_logits[:, 0]).abs().max().item(), 1e-4)
+            self.assertGreater((s_logits[:, 1:] - t_logits[:, 1:]).abs().max().item(), 1e-3)
+
+            padded = torch.cat([torch.zeros(2, 3, dtype=torch.long), x], dim=1)
+            mask = torch.cat([torch.zeros(2, 3, dtype=torch.long), torch.ones(2, 12, dtype=torch.long)], dim=1)
+            s_padded = student(padded, attention_mask=mask).logits[:, 3:]
+            self.assertLess((s_padded - s_logits).abs().max().item(), 1e-3)
+        ctrl.unwrap_fhe_circuit()
+        self.assertEqual(len(student.model._forward_pre_hooks), 0)
+
+    def test_exact_ops_record_no_aux_and_run_exact(self) -> None:
+        """Op families held exact contribute no aux loss (their hinges would otherwise steer training) and, with every
+        family exact, the student equals the stock model."""
+        teacher = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        student = copy.deepcopy(teacher)
+        ctrl = install_fhe_circuit(student, build_default_fhe_config(student, preset="medium"))
+        student.train()
+        x = torch.randint(0, 128, (2, 12))
+        ctrl.set_alpha(1.0, exact_ops={"attn"})
+        ctrl.set_collect_aux(True)
+        student(x)
+        self.assertNotIn("oor_attn", ctrl.out_of_range_by_family())
+        self.assertIn("oor_mlp", ctrl.out_of_range_by_family())
+        ctrl.collect_and_reset_aux()
+        ctrl.set_collect_aux(False)
+        student.eval()
+        ctrl.set_alpha(1.0, exact_ops=set(OP_FAMILIES))
+        with torch.no_grad():
+            self.assertLess((student(x).logits - teacher(x).logits).abs().max().item(), 1e-4)
+
+    def test_training_norm_takes_exact_rsqrt_outside_domain_eval_never(self) -> None:
+        """In training a variance outside the domain is normalized exactly; eval evaluates the polynomial."""
+        norm = PolyRMSNorm(_StockNemotronHRMSNorm(16), deg=7, v_min=0.5, v_max=2.0)
+        x = torch.full((1, 3, 16), 4.0)  # v = 16, far above v_max
+        norm.train()
+        self.assertTrue(torch.allclose(norm(x), torch.ones_like(x), atol=1e-3))
+        norm.eval()
+        self.assertGreater((norm(x) - 1.0).abs().max().item(), 1.0)
 
     def test_teacher_untouched_student_polynomial(self) -> None:
         """Mandatory Test 1: teacher bit-identical (0.0 diff); student alpha=0 matches teacher (<1e-4);

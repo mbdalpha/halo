@@ -1,0 +1,492 @@
+{
+ "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+ "student": null,
+ "slices": {
+  "wikitext103_test": "first 32 windows x 1024 tokens (BOS + text)",
+  "arc_challenge_test": "first 200 items, letter log-prob argmax, chat template, reasoning off",
+  "gsm8k_test": "first 64 items, greedy, reasoning off, 'The answer is' / last number"
+ },
+ "arms": {
+  "base_plaintext": {
+   "wikitext_ppl": {
+    "ppl": 13.327411478104231,
+    "nll": 2.589822927644642,
+    "tokens": 32736,
+    "nonfinite_positions": 0,
+    "wall_s": 3.0
+   },
+   "arc": {
+    "acc": 0.845,
+    "correct": 169,
+    "n": 200,
+    "wall_s": 10.0
+   },
+   "gsm8k": {
+    "acc": 0.78125,
+    "correct": 50,
+    "n": 64,
+    "max_new_tokens": 256,
+    "use_cache": true,
+    "wall_s": 26.9,
+    "samples": [
+     {
+      "gold": "18",
+      "got": "18",
+      "ok": true,
+      "tail": "s.  \nSo, the number of eggs she sells is:  \n16 - 3 - 4 = 9 eggs.  \nShe sells each egg for $2.  \nSo, her daily earnings are:  \n9 \u00d7 $2 = $18.  \n\nThe answer is 18."
+     },
+     {
+      "gold": "3",
+      "got": "3",
+      "ok": true,
+      "tail": "tep 3: Add the blue and white fibers together to find the total number of bolts.  \nTotal bolts = blue fibers + white fibers = 2 + 1 = 3 bolts.\n\nThe answer is 3."
+     },
+     {
+      "gold": "70000",
+      "got": "130",
+      "ok": false,
+      "tail": "ue of the house = original value + increase = $80,000 + $120,000 = $200,000.\n\nStep 3: Calculate the profit.  \nProfit = New value - Total cost = $200,000 - $130,"
+     },
+     {
+      "gold": "540",
+      "got": "540",
+      "ok": true,
+      "tail": "of each sprint.  \nEach sprint is 60 meters.\n\nStep 5: Calculate the total distance per week.  \n9 sprints \u00d7 60 meters per sprint = 540 meters.\n\nThe answer is 540."
+     }
+    ]
+   }
+  },
+  "base_fhe_medium": {
+   "wikitext_ppl": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 5.0,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.006716728210449219,
+     "out_of_range_act_frac": 0.00013744267036346666,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 1.4035653788332363e+36
+    }
+   },
+   "arc": {
+    "acc": 0.26,
+    "correct": 52,
+    "n": 200,
+    "wall_s": 12.5
+   },
+   "gsm8k": {
+    "acc": 0.0,
+    "correct": 0,
+    "n": 64,
+    "max_new_tokens": 256,
+    "use_cache": false,
+    "wall_s": 558.5,
+    "samples": [
+     {
+      "gold": "18",
+      "got": null,
+      "ok": false,
+      "tail": ""
+     },
+     {
+      "gold": "3",
+      "got": null,
+      "ok": false,
+      "tail": ""
+     },
+     {
+      "gold": "70000",
+      "got": null,
+      "ok": false,
+      "tail": ""
+     },
+     {
+      "gold": "540",
+      "got": null,
+      "ok": false,
+      "tail": ""
+     }
+    ]
+   },
+   "circuit": {
+    "path": "competition/fhe_nemotron/results/gate/fhe_circuit_config_medium.json",
+    "exact_ops": [],
+    "total_ckks_levels": 617,
+    "estimated_refreshes_per_token": 57,
+    "median_norm_var_ratio": 8.209928844590031,
+    "p99_norm_var_ratio": 389.3231652467519
+   }
+  },
+  "base_fhe_medium_alpha0": {
+   "wikitext_ppl": {
+    "ppl": 13.319169095352766,
+    "nll": 2.5892042829377444,
+    "tokens": 32736,
+    "nonfinite_positions": 0,
+    "wall_s": 3.9,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0030187368392944336,
+     "out_of_range_act_frac": 0.04716485119791157,
+     "median_var_ratio": 3.71844336662447,
+     "p99_var_ratio": 68.04545780739467
+    }
+   }
+  },
+  "base_fhe_medium_exact": {
+   "wikitext_ppl": {
+    "ppl": 13.319169095352766,
+    "nll": 2.5892042829377444,
+    "tokens": 32736,
+    "nonfinite_positions": 0,
+    "wall_s": 3.9,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0030187368392944336,
+     "out_of_range_act_frac": 0.04716485119791157,
+     "median_var_ratio": 3.71844336662447,
+     "p99_var_ratio": 68.04545780739467
+    }
+   },
+   "arc": {
+    "acc": 0.845,
+    "correct": 169,
+    "n": 200,
+    "wall_s": 6.5
+   },
+   "gsm8k": {
+    "acc": 0.796875,
+    "correct": 51,
+    "n": 64,
+    "max_new_tokens": 256,
+    "use_cache": false,
+    "wall_s": 360.1,
+    "samples": [
+     {
+      "gold": "18",
+      "got": "18",
+      "ok": true,
+      "tail": "s.  \nSo, the number of eggs she sells is:  \n16 - 3 - 4 = 9 eggs.  \nShe sells each egg for $2.  \nSo, her daily earnings are:  \n9 \u00d7 $2 = $18.  \n\nThe answer is 18."
+     },
+     {
+      "gold": "3",
+      "got": "3",
+      "ok": true,
+      "tail": "\nStep 3: Add the blue and white fibers together to find the total number of bolts.  \nTotal bolts = blue bolts + white bolts = 2 + 1 = 3 bolts.\n\nThe answer is 3."
+     },
+     {
+      "gold": "70000",
+      "got": "13",
+      "ok": false,
+      "tail": "alue of the house = original value + increase = $80,000 + $120,000 = $200,000.\n\nStep 3: Calculate the profit.  \nProfit = New value - Total cost = $200,000 - $13"
+     },
+     {
+      "gold": "540",
+      "got": "540",
+      "ok": true,
+      "tail": "of each sprint.  \nEach sprint is 60 meters.\n\nStep 5: Calculate the total distance per week.  \n9 sprints \u00d7 60 meters per sprint = 540 meters.\n\nThe answer is 540."
+     }
+    ]
+   },
+   "circuit": {
+    "path": "competition/fhe_nemotron/results/gate/fhe_circuit_config_medium.json",
+    "exact_ops": [
+     "mlp",
+     "norm",
+     "attn",
+     "mamba_silu",
+     "mamba_norm",
+     "mamba_decay"
+    ],
+    "total_ckks_levels": 617,
+    "estimated_refreshes_per_token": 57,
+    "median_norm_var_ratio": 8.209928844590031,
+    "p99_norm_var_ratio": 389.3231652467519
+   }
+  },
+  "base_fhe_strict": {
+   "wikitext_ppl": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 4.6,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.021712124347686768,
+     "out_of_range_act_frac": 0.0001710793809858539,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 2.221652285209485e+36
+    }
+   },
+   "arc": {
+    "acc": 0.26,
+    "correct": 52,
+    "n": 200,
+    "wall_s": 11.4
+   },
+   "circuit": {
+    "path": "competition/fhe_nemotron/results/gate/fhe_circuit_config_strict.json",
+    "exact_ops": [],
+    "total_ckks_levels": 528,
+    "estimated_refreshes_per_token": 48,
+    "median_norm_var_ratio": 8.209928844590031,
+    "p99_norm_var_ratio": 389.3231652467519
+   }
+  },
+  "base_fhe_relaxed": {
+   "wikitext_ppl": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 6.0,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.011428594589233398,
+     "out_of_range_act_frac": 0.00010992761354784654,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 7.6714758524146235e+28
+    }
+   },
+   "arc": {
+    "acc": 0.26,
+    "correct": 52,
+    "n": 200,
+    "wall_s": 15.0
+   },
+   "circuit": {
+    "path": "competition/fhe_nemotron/results/gate/fhe_circuit_config_relaxed.json",
+    "exact_ops": [],
+    "total_ckks_levels": 727,
+    "estimated_refreshes_per_token": 67,
+    "median_norm_var_ratio": 8.209928844590031,
+    "p99_norm_var_ratio": 389.3231652467519
+   }
+  },
+  "base_fhe_medium_cov0": {
+   "wikitext_ppl": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 4.9,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.015625,
+     "out_of_range_act_frac": 7.568844006571106e-09,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 22.91305894668214
+    }
+   },
+   "arc": {
+    "acc": 0.26,
+    "correct": 52,
+    "n": 200,
+    "wall_s": 12.5
+   },
+   "circuit": {
+    "path": "/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_medium_cov0.json",
+    "exact_ops": [],
+    "total_ckks_levels": 617,
+    "estimated_refreshes_per_token": 57,
+    "median_norm_var_ratio": 75.11286265628088,
+    "p99_norm_var_ratio": 59497.86835783121
+   }
+  }
+ },
+ "ablation": {
+  "circuit": "medium",
+  "steps": {
+   "mlp": {
+    "ppl": 8123275.957370601,
+    "nll": 15.910244073802541,
+    "tokens": 32736,
+    "nonfinite_positions": 0,
+    "wall_s": 4.4,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.7929105162620544,
+     "out_of_range_act_frac": 0.05090786806534267,
+     "median_var_ratio": 19.213868444389888,
+     "p99_var_ratio": 1336.4004219380442
+    },
+    "poly_ops": [
+     "mlp"
+    ]
+   },
+   "+norm": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 4.2,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.02004140615463257,
+     "out_of_range_act_frac": 0.011000398439396772,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 1.6265394070738317e+30
+    },
+    "poly_ops": [
+     "mlp",
+     "norm"
+    ]
+   },
+   "+attn": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 4.1,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.02004140615463257,
+     "out_of_range_act_frac": 0.011000398439396772,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 1.6265394070738317e+30
+    },
+    "poly_ops": [
+     "mlp",
+     "norm",
+     "attn"
+    ]
+   },
+   "+mamba": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 4.9,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.006716728210449219,
+     "out_of_range_act_frac": 0.00013744267036346666,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 1.4035653788332363e+36
+    },
+    "poly_ops": [
+     "mlp",
+     "norm",
+     "attn",
+     "mamba_silu",
+     "mamba_norm",
+     "mamba_decay"
+    ]
+   },
+   "mamba_silu": {
+    "ppl": 509971.99108220474,
+    "nll": 13.142111083745723,
+    "tokens": 32736,
+    "nonfinite_positions": 0,
+    "wall_s": 4.7,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.8580946326255798,
+     "out_of_range_act_frac": 0.04872003573821833,
+     "median_var_ratio": 8.50887010802812,
+     "p99_var_ratio": 62866.26550170929
+    },
+    "poly_ops": [
+     "mamba_silu"
+    ]
+   },
+   "mamba_norm": {
+    "ppl": 80.12501862201198,
+    "nll": 4.383588147652813,
+    "tokens": 32736,
+    "nonfinite_positions": 0,
+    "wall_s": 3.9,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.08924275636672974,
+     "out_of_range_act_frac": 0.04718096265519091,
+     "median_var_ratio": 38461837162355.766,
+     "p99_var_ratio": 1.5899633593456327e+31
+    },
+    "poly_ops": [
+     "mamba_norm"
+    ]
+   },
+   "mamba_decay": {
+    "ppl": 13.448646172981126,
+    "nll": 2.5988784446977333,
+    "tokens": 32736,
+    "nonfinite_positions": 0,
+    "wall_s": 4.0,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.01004713773727417,
+     "out_of_range_act_frac": 0.04699619549128761,
+     "median_var_ratio": 3.7326694033841665,
+     "p99_var_ratio": 67.40944523359617
+    },
+    "poly_ops": [
+     "mamba_decay"
+    ]
+   },
+   "attn": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 3.6,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0141829252243042,
+     "out_of_range_act_frac": 0.011636117806076419,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 7.223741801325986e+34
+    },
+    "poly_ops": [
+     "attn"
+    ]
+   },
+   "norm": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 3.8,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0026991963386535645,
+     "out_of_range_act_frac": 0.0017824240113830975,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 99591628174530.0
+    },
+    "poly_ops": [
+     "norm"
+    ]
+   },
+   "all_but_mamba_decay": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 4.9,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.006718933582305908,
+     "out_of_range_act_frac": 0.00013743615753687114,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 1.4034429684865396e+36
+    },
+    "poly_ops": [
+     "mlp",
+     "norm",
+     "attn",
+     "mamba_silu",
+     "mamba_norm"
+    ]
+   },
+   "all_but_attn": {
+    "ppl": 131071.85486724389,
+    "nll": 11.783500962243401,
+    "tokens": 32736,
+    "nonfinite_positions": 32736,
+    "wall_s": 5.0,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.006716728210449219,
+     "out_of_range_act_frac": 0.00013744267036346666,
+     "median_var_ratio": 1.0,
+     "p99_var_ratio": 1.4035653788332363e+36
+    },
+    "poly_ops": [
+     "mlp",
+     "norm",
+     "mamba_silu",
+     "mamba_norm",
+     "mamba_decay"
+    ]
+   }
+  }
+ }
+}
