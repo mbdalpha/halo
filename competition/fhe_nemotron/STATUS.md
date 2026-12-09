@@ -1,6 +1,6 @@
 # FHE-Adapted Nemotron-3-Nano-4B — Status & Agent Handoff
 
-> **Last Updated:** 2026-12-09 19:15 UTC  
+> **Last Updated:** 2026-12-09 21:28 UTC  
 > **Competition:** White Circle Halo Competition (`ft-nemotron` track + stackable Best-Use & Overall Top 3)  
 > **Hard Cutoff:** **2026-12-13 23:59 PT (2026-12-14 07:59 UTC)**  
 > **Target Model:** `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` (pinned rev `dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f`, 3.97B dense, 42 layers: 21 Mamba-2 + 17 `ReLU^2` MLP + 4 NoPE Attention)  
@@ -30,9 +30,9 @@ Remotes: `origin` (`mbdalpha/halo-private`, private), `public` (`mbdalpha/halo`,
 | Workstream | Branch | Worktree Path | Status | Summary |
 | :--- | :--- | :--- | :--- | :--- |
 | **Main Integration** | `work` | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | Active | Halo 1.3.1 + Wave-1 scaffolding + `fresh_eval_v1.jsonl` (sha256 `a6515273`). WS2/4/5 not merged yet. |
-| **WS2: Stability & Gate** | `fhe/ws2-gate` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws2-gate` | **CRITICAL PATH** | Gate scripts, `dt` clamp fix, Modal ledger (`~$8.75` spent). Pilot trained to `kl=0.066` but blew up in unclamped eval (`ppl=131072`). |
-| **WS4: Eval & Pareto** | `fhe/ws4-eval` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws4-eval` | **DONE** | `eval_fhe.py` + `pareto_sweep.py` verified on H100 (base seed 0). Ready to merge once WS2 stabilizes. |
-| **WS5: HEonGPU CKKS** | `fhe/ws5-ckks` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws5-ckks` | **IN PROGRESS** | HEonGPU on H100 works (`~93–101 ms`/bootstrap). Encrypted MLP matches PyTorch to `9e-7`; Layer-0 SSM state matches to `5.87e-5`. |
+| **WS2: Stability & Gate** | `fhe/ws2-gate` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws2-gate` | **GATE PASSED (P1c)** | Commit `f7aa0d77` (`$15.19` spent). P1c (all 43 norms + 21 Mamba gated norms + 21 decays poly, unclamped `alpha=1.0`): PPL `13.47` (0 NaN), ARC `78.5%`, GSM8K `82.8%`; stock-ops plaintext `12.84 / 83.5% / 76.2%` (`<=1.1 pp` drift). **GO for P1 partial circuit; NO-GO for full circuit.** |
+| **WS4: Eval & Pareto** | `fhe/ws4-eval` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws4-eval` | **DONE** | `eval_fhe.py` + `pareto_sweep.py` verified on H100 (base seed 0). Ready to merge. |
+| **WS5: HEonGPU CKKS** | `fhe/ws5-ckks` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws5-ckks` | **PAUSED (Needs 1-GPU Rerun)** | Cancelled after spawning 10 concurrent GPU containers (`ws5-gpu` stopped, 0 Modal apps active). Will relaunch with strict 1-GPU cap to verify P1c soft-norms + pre-encoded weights on H100. |
 | **WS3: Distill Corpus** | (on `work`) | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | Waiting on Gate | Scripts + 300-item `fresh_eval_v1.jsonl` ready. Full 80–100k Nebius corpus waits for WS2 GO. |
 | **WS6: White Circle** | (on `work`) | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | **CUT** | Cut from active scope to focus on core FHE (remove `white-circle` from `submission.yaml` unless reinstated). |
 | **WS7: Audit & Writeup** | (on `work`) | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | Scaffolding Done | `audit_submission.py` (10/10 pre-final PASS), dashboard builder & draft ready for real JSONs. |
@@ -60,10 +60,12 @@ Always read `competition/fhe_nemotron/docs/SPEC_ERRATA.md` (local git-excluded) 
 
 ## 4. Active Objectives & Execution Roadmap
 
-### Phase A — Pass Day-1 Gate & Verify Encrypted GPU Kernels (CURRENT)
-- [ ] **Obj A1 (WS2 — Critical Path):** Eliminate unclamped eval-time polynomial explosion in `PolyRMSNorm` / `MambaRMSNormGated` (test Newton-Schulz / static-scale / absorbed-variance polynomial norm + sequential layer-by-layer calibration + post-training recalibration) and add a **plaintext KL anchor** to keep stock-ops regression `<3%`.
-- [ ] **Obj A2 (WS2 — Gate Benchmark):** Run fast gate distillation on both **full polynomial circuit** and **partial polynomial circuit** on Nemotron-4B; report real judging-mode (`alpha=1.0`, no clamp) GSM8K, ARC-C, WikiText-103 PPL, plaintext regression, and CKKS level/bootstrap counts. **STOP for user GO/NO-GO.**
-- [ ] **Obj A3 (WS5 — Parallel):** Separate offline weight pre-encoding from online encrypted token inference in `ws5_gpu_verify` on H100, add support for the stabilized norm op, and verify encrypted **MLP, Mamba-2, and Attention** blocks to `max_abs_error < 1e-4` vs PyTorch student + benchmark high-degree stock vs low-degree adapted circuit latency on H100.
+### Phase A — Pass Day-1 Gate & Verify Encrypted GPU Kernels (GATE PASSED — AWAITING USER GO)
+- [x] **Obj A1 (WS2 — DONE, `f7aa0d77`):** Solved unclamped eval-time polynomial explosion via **weighted least-squares soft norms** (`sqrt(v) p(v) ~ 1`, deg-15 + 1 Newton step) + downstream sequential calibration + `16x` group-norm margin + unclamped training + 50% plaintext KL anchor (`lr=1.5e-5`).
+- [x] **Obj A2 (WS2 — DONE, `f7aa0d77`):** Day-1 gate v2 complete (`results/gate/reports/gate-v2/SUMMARY.md`):
+  - **P1c (GO — Partial Circuit: all 43 block/final norms + 21 Mamba gated norms + 21 Mamba decays polynomial; `ReLU^2`, `SiLU`, Attention exact):** Judged unclamped (`alpha=1.0`, 0 non-finite): WikiText PPL `13.47` (base `13.05`, base-FHE `16.84`), ARC-C `78.5%` (base `84.5%`, base-FHE `57.5%`), GSM8K-64 `82.8%` (base `77.3%`, base-FHE `26.6%`). Stock-ops plaintext check: `12.84 / 83.5% / 76.2%` (`<=1.1 pp` drift). CKKS depth: `689` levels, `63` refreshes/token (`~6s`/token bootstraps on H100).
+  - **P2d (NO-GO at 400 steps — everything poly except Attention):** Stable (0 non-finite), PPL `268.6`, ARC `25.5%`, GSM8K `0.0%`. Full circuit overflows during calibration due to poly attention.
+- [ ] **Obj A3 (WS5 — Relaunch at STRICT 1-GPU max after User GO):** Separate offline weight pre-encoding from online encrypted token inference in `ws5_gpu_verify` on H100, add soft-norm (deg-15 + 1 Newton step) support, and verify P1c weights on H100 to `<1e-4`.
 
 ### Phase B — Corpus & Full Post-Training (Blocked on User GO)
 - [ ] **Obj B1 (WS3):** Generate 80k–100k deduped distillation corpus via Nebius Token Factory (`$150`) + SmolTalk2/FineWeb replay; pass `dedup_verify.py` (0 overlaps); upload private to `mbdalpha/nemotron-4b-fhe-distill`.
