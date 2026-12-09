@@ -1,0 +1,412 @@
+{
+  "generated_at_utc": "2026-12-09T18:44:46+00:00",
+  "command": [
+    "verify_ckks_blocks.py",
+    "--backend",
+    "heongpu",
+    "--gpu-binary",
+    "/heongpu/build/bin/examples/bootstrapping/ws5_gpu_verify",
+    "--work-dir",
+    "/tmp/ckks_work",
+    "--out-dir",
+    "/tmp/ckks_out",
+    "--layers",
+    "0,1,2,3",
+    "--stack"
+  ],
+  "git": {
+    "commit": null,
+    "dirty": false
+  },
+  "model": {
+    "id": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+    "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+  },
+  "comparison": "decrypted CKKS output vs the PyTorch polynomial student (alpha=1, eval mode, fp32) on the same input, compared in float64",
+  "tolerance_max_abs": 0.0001,
+  "execution": {
+    "scheme": "CKKS, HEonGPU (CUDA) automatic rescale, regular bootstrapping, all on one NVIDIA GPU",
+    "encrypted": "block inputs, Mamba conv and SSM states; one token through consecutive layers, never decrypted between layers",
+    "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
+    "refresh_placement": "fixed sites: every stack layer's residual input (after layer 0), the Mamba scan inputs (x, B, C after conv+SiLU, z gate, dt, dA), attention q, k, v per token; each scaled by 2^k >= 1.25 x the site's max |value| in the PyTorch student on this prompt (calibration)",
+    "simulated": [],
+    "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
+    "timing_note": "eval time includes host-side diagonal construction and GPU encoding of every weight diagonal (a deployment pre-encodes them)"
+  },
+  "backend": {
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "library": "HEonGPU",
+    "log_n": 16.0,
+    "log_scale": 40.0,
+    "preset": "regular(14)",
+    "secret_hamming_weight": 192,
+    "security": "HEonGPU regular bootstrapping preset in a sec128 context",
+    "slots": 32768,
+    "sparse_secret_hamming_weight": 32,
+    "usable_levels": 14
+  },
+  "self_check": {
+    "bootstrap_max_abs_error_at_0.8": 9.811909990165013e-06,
+    "bootstrap_ms_first_call": 101.85687999999936,
+    "levels_left_after_bootstrap": 14,
+    "rotate_left_max_abs_error": 6.9053968099197505e-09
+  },
+  "host": {
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "cpu_model": "unknown",
+    "runner": "Modal GPU container gpu=H100 (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8, memory_mib=65536"
+  },
+  "timing_s": {
+    "export": 31.221481800079346,
+    "keygen": 9.216587067,
+    "gpu_verify": 29.124950170516968,
+    "total": 62.909255504608154
+  },
+  "stack": {
+    "layers_run": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "coefficients": {
+      "kind": "uncalibrated for the gate: WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
+      "method": "calibrate_ckks.build_calibrated_config(coverage='minmax', margin=0.1) on the stock model's per-op input min/max over the prompt, then per requested layer widened to the student block's own op inputs on that layer's fixture input until a pass widens nothing; attention 1/Z refit on the student's polynomial denominators",
+      "passes_per_layer": {
+        "0": 3,
+        "1": 3,
+        "2": 4,
+        "3": 3
+      },
+      "preset": "medium"
+    },
+    "eval_total_s": 16.192356532999998,
+    "input_encrypt_s": 0.0009850819999992382,
+    "decrypt_all_layers_s": 0.09051605399999971,
+    "bootstraps": 15,
+    "layers": [
+      {
+        "block_name": "stack_layer00_mamba",
+        "layer_index": 0,
+        "block_type": "mamba",
+        "input": {
+          "input_source": "token embedding",
+          "prompt_tokens": 26,
+          "prefix_tokens": 25,
+          "input_max_abs": 0.134765625
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.conv_silu": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.norm": {
+            "out_of_range_frac": 0.375,
+            "out_of_range_norm_frac": 0.375,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.norm.gate_poly": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.decay": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "eval_s": 6.459832166,
+        "state_encrypt_s": 0.10592362699999648,
+        "ops": {
+          "bootstrap_ms": 609.6061159999954,
+          "bootstraps": 6,
+          "const_muls": 13,
+          "ct_muls": 426,
+          "pt_muls": 24892,
+          "rotations": 3351
+        },
+        "refreshes": [
+          {
+            "levels_left_before": 2,
+            "log2_range": 4,
+            "ms": 101.67539000000397,
+            "site": "stack_layer00_mamba:x_act"
+          },
+          {
+            "levels_left_before": 2,
+            "log2_range": 2,
+            "ms": 101.60015600000042,
+            "site": "stack_layer00_mamba:b_act"
+          },
+          {
+            "levels_left_before": 2,
+            "log2_range": 2,
+            "ms": 101.62051699999574,
+            "site": "stack_layer00_mamba:c_act"
+          },
+          {
+            "levels_left_before": 3,
+            "log2_range": 5,
+            "ms": 101.49102300000231,
+            "site": "stack_layer00_mamba:z_gate"
+          },
+          {
+            "levels_left_before": 2,
+            "log2_range": 6,
+            "ms": 101.64926500000001,
+            "site": "stack_layer00_mamba:dt"
+          },
+          {
+            "levels_left_before": 2,
+            "log2_range": 1,
+            "ms": 101.56976499999291,
+            "site": "stack_layer00_mamba:dA"
+          }
+        ],
+        "min_levels_left": 1,
+        "output_levels_left": 1,
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 1.3628597856256367e+20,
+          "relative_l2_error": 945732811376.7706,
+          "max_abs_error_over_ref_max_abs": 940101227398.8531,
+          "rmse": 2.9252138602167198e+19,
+          "ref_max_abs": 144969472.0,
+          "ref_rms": 30930658.480150197,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": {
+          "max_abs_error": 0.11463328500462922,
+          "relative_l2_error": 5.8720205085146585e-05,
+          "max_abs_error_over_ref_max_abs": 5.835723854716276e-05,
+          "rmse": 0.0045475613518587005,
+          "ref_max_abs": 1964.3370361328125,
+          "ref_rms": 77.44457542790528,
+          "num_values": 983040
+        },
+        "fixture_sha256": "252f2f55c539c2d5b6be62311c2c721d0e328300f7092b5c053d33400946ee9c"
+      },
+      {
+        "block_name": "stack_layer01_mlp",
+        "layer_index": 1,
+        "block_type": "mlp",
+        "input": {
+          "input_source": "polynomial student output of layer 0",
+          "prompt_tokens": 26,
+          "input_max_abs": 144969472.0
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 6925065398144.065
+          },
+          "FHEMLP.act_fn": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "eval_s": 1.606840311,
+        "state_encrypt_s": 4.333999997470528e-06,
+        "ops": {
+          "bootstrap_ms": 101.4805469999992,
+          "bootstraps": 1,
+          "const_muls": 3,
+          "ct_muls": 11,
+          "pt_muls": 8204,
+          "rotations": 266
+        },
+        "refreshes": [
+          {
+            "levels_left_before": 1,
+            "log2_range": 28,
+            "ms": 101.4805469999992,
+            "site": "stack_layer01_mlp:input"
+          }
+        ],
+        "min_levels_left": 0,
+        "output_levels_left": 1,
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 2.747630835344457e+16,
+          "relative_l2_error": 246519838.4966364,
+          "max_abs_error_over_ref_max_abs": 189531685.35679406,
+          "rmse": 7625020969265722.0,
+          "ref_max_abs": 144969472.0,
+          "ref_rms": 30930658.62676915,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": null,
+        "fixture_sha256": "3979c03fefeb1c23fc961aa7435f7c871326ca6918fbd149ad1a2a0a95808567"
+      },
+      {
+        "block_name": "stack_layer02_mamba",
+        "layer_index": 2,
+        "block_type": "mamba",
+        "input": {
+          "input_source": "polynomial student output of layer 1",
+          "prompt_tokens": 26,
+          "prefix_tokens": 25,
+          "input_max_abs": 144969472.0
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.conv_silu": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.norm": {
+            "out_of_range_frac": 0.75,
+            "out_of_range_norm_frac": 0.75,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.norm.gate_poly": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.decay": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "eval_s": 6.543583640999997,
+        "state_encrypt_s": 0.10345531099999788,
+        "ops": {
+          "bootstrap_ms": 711.0857069999984,
+          "bootstraps": 7,
+          "const_muls": 15,
+          "ct_muls": 426,
+          "pt_muls": 24892,
+          "rotations": 3351
+        },
+        "refreshes": [
+          {
+            "levels_left_before": 1,
+            "log2_range": 28,
+            "ms": 101.56631699999707,
+            "site": "stack_layer02_mamba:input"
+          },
+          {
+            "levels_left_before": 1,
+            "log2_range": 6,
+            "ms": 101.5709050000005,
+            "site": "stack_layer02_mamba:x_act"
+          },
+          {
+            "levels_left_before": 1,
+            "log2_range": 3,
+            "ms": 101.68736299999728,
+            "site": "stack_layer02_mamba:b_act"
+          },
+          {
+            "levels_left_before": 1,
+            "log2_range": 4,
+            "ms": 101.49336100000073,
+            "site": "stack_layer02_mamba:c_act"
+          },
+          {
+            "levels_left_before": 2,
+            "log2_range": 4,
+            "ms": 101.64022100000147,
+            "site": "stack_layer02_mamba:z_gate"
+          },
+          {
+            "levels_left_before": 1,
+            "log2_range": 5,
+            "ms": 101.51976900000591,
+            "site": "stack_layer02_mamba:dt"
+          },
+          {
+            "levels_left_before": 1,
+            "log2_range": 1,
+            "ms": 101.60777099999541,
+            "site": "stack_layer02_mamba:dA"
+          }
+        ],
+        "min_levels_left": 0,
+        "output_levels_left": 1,
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 1.9380647343438414e+20,
+          "relative_l2_error": 78594140062.2124,
+          "max_abs_error_over_ref_max_abs": 12507606218.539822,
+          "rmse": 5.330980686161925e+19,
+          "ref_max_abs": 15495089152.0,
+          "ref_rms": 678292386.9314054,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": {
+          "max_abs_error": 1.1075528571888189e+17,
+          "relative_l2_error": 30250880141552.438,
+          "max_abs_error_over_ref_max_abs": 14487757705468.705,
+          "rmse": 4772357965426735.0,
+          "ref_max_abs": 7644.75,
+          "ref_rms": 157.75930958357299,
+          "num_values": 983040
+        },
+        "fixture_sha256": "32125076f50e70ad1f9033c0278a8150234bc7eea92c9dd22333633159fc3c36"
+      },
+      {
+        "block_name": "stack_layer03_mlp",
+        "layer_index": 3,
+        "block_type": "mlp",
+        "input": {
+          "input_source": "polynomial student output of layer 2",
+          "prompt_tokens": 26,
+          "input_max_abs": 15495089152.0
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 1.8250963224433324e+16
+          },
+          "FHEMLP.act_fn": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "eval_s": 1.5821004150000009,
+        "state_encrypt_s": 3.9159999942057765e-06,
+        "ops": {
+          "bootstrap_ms": 101.43789700000343,
+          "bootstraps": 1,
+          "const_muls": 3,
+          "ct_muls": 11,
+          "pt_muls": 8204,
+          "rotations": 266
+        },
+        "refreshes": [
+          {
+            "levels_left_before": 1,
+            "log2_range": 35,
+            "ms": 101.43789700000343,
+            "site": "stack_layer03_mlp:input"
+          }
+        ],
+        "min_levels_left": 0,
+        "output_levels_left": 1,
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 4.794959284895336e+17,
+          "relative_l2_error": 165718799.27959964,
+          "max_abs_error_over_ref_max_abs": 30945025.471353516,
+          "rmse": 1.1240579992485235e+17,
+          "ref_max_abs": 15495089152.0,
+          "ref_rms": 678292386.9439946,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": null,
+        "fixture_sha256": "12840df0bc9d3939e86767fdc4cec7ca373f97fff50528327f9bd58b52ea43b2"
+      }
+    ],
+    "tolerance_max_abs_final_layer": 0.0001,
+    "passed": false
+  },
+  "all_passed": false
+}

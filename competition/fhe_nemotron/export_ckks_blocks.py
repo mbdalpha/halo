@@ -64,6 +64,26 @@ class _StopForward(Exception):
     pass
 
 
+class _MaxAbs:
+    """Forward hooks that record max |output| of named submodules (the refresh-site calibration)."""
+
+    def __init__(self, sites: dict[str, tuple[nn.Module, Any]]) -> None:
+        self.values: dict[str, float] = {}
+        self.handles = [mod.register_forward_hook(self._hook(name, pick)) for name, (mod, pick) in sites.items()]
+
+    def _hook(self, name: str, pick: Any):
+        def fn(_m, _a, out):
+            for key, t in pick(out).items():
+                key = key or name
+                self.values[key] = max(self.values.get(key, 0.0), float(t.detach().abs().max()))
+        return fn
+
+    def close(self) -> dict[str, float]:
+        for h in self.handles:
+            h.remove()
+        return self.values
+
+
 class _StepCache:
     """Conv and SSM state holder for one Mamba layer, read through poly_ops' cache helpers."""
 
@@ -216,9 +236,17 @@ def profile_prompt(model: nn.Module, input_ids: torch.Tensor, model_id: str, rev
 
 
 def _run_block(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
-    """One block's full-sequence output ``x + mixer(norm(x))`` (Mamba as a prefill)."""
+    """One block's full-sequence output ``x + mixer(norm(x))``, computed as the fixtures compute it: a Mamba block
+    prefills all but the last token and runs the last one through its polynomial single-token step."""
+    mixer = layer.mixer
     with torch.no_grad():
-        out = layer.mixer(layer.norm(x))
+        if isinstance(mixer, FHEMamba2Mixer):
+            cache = _StepCache(mixer.layer_idx, mixer)
+            prefix = mixer(layer.norm(x[:, :-1]), cache=cache)
+            cache.seen = True
+            step = mixer(layer.norm(x[:, -1:]), cache=cache)
+            return x + torch.cat([prefix, step], dim=1)
+        out = mixer(layer.norm(x))
     return x + (out[0] if isinstance(out, tuple) else out)
 
 
@@ -403,6 +431,7 @@ def _export_mlp(layer: nn.Module, x: torch.Tensor) -> Export:
     with torch.no_grad():
         out = token + mixer(norm(token[None, None]))[0, 0]
         prefix = x[:, :-1] + mixer(norm(x[:, :-1]))
+    bounds = {"input": float(token.abs().max())}
     tel = _telemetry([norm, mixer])
     _set_collect([norm, mixer], False)
     meta = {
@@ -411,6 +440,7 @@ def _export_mlp(layer: nn.Module, x: torch.Tensor) -> Export:
         "intermediate_size": mixer.intermediate_size,
         "norm": _norm_cfg(norm),
         "relu2": _act_cfg(mixer.act_fn),
+        "refresh_bounds": bounds,
     }
     tensors = {
         "input": _f64(token),
@@ -450,9 +480,21 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
     ssm_before = cache.ssm_states[layer_idx].clone()
 
     token = x[0, -1]
+    inner, gs = mixer.intermediate_size, mixer.n_groups * mixer.ssm_state_size
+    probe = _MaxAbs({
+        "conv": (mixer.conv_silu, lambda o: {"x_act": o[..., :inner], "b_act": o[..., inner:inner + gs],
+                                             "c_act": o[..., inner + gs:]}),
+        "z_gate": (mixer.gate_silu, lambda o: {"": o}),
+        "decay": (mixer.decay, lambda o: {"dt": o[0], "dA": o[1]}),
+    })
+    gated: list[float] = []
+    gate_hook = gnorm.register_forward_pre_hook(
+        lambda _m, args: gated.append(float((args[0].float() * gnorm._apply_gate(args[1])).abs().max())))
     _set_collect([norm, mixer], True)
     with torch.no_grad():
         out = token + mixer(norm(token[None, None]), cache=cache)[0, 0]
+    gate_hook.remove()
+    bounds = {"input": float(token.abs().max()), "gated": max(gated), **probe.close()}
     tel = _telemetry([norm, mixer])
     _set_collect([norm, mixer], False)
 
@@ -483,6 +525,7 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
         "gate_silu": _act_cfg(mixer.gate_silu),
         "mamba_decay": decay_cfg,
         "group_norm": _norm_cfg(gnorm),
+        "refresh_bounds": bounds,
     }
     tensors = {
         "input": _f64(token),
@@ -513,9 +556,15 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int) -> Export
         if proj.bias is not None:
             raise ValueError("ckks_verify supports bias-free attention projections")
     tokens = x[0, :seq_len]
+    probe = _MaxAbs({
+        "q": (mixer.q_proj, lambda o: {"": o * mixer.scaling}),
+        "k": (mixer.k_proj, lambda o: {"": o}),
+        "v": (mixer.v_proj, lambda o: {"": o}),
+    })
     _set_collect([norm, mixer], True)
     with torch.no_grad():
         out = tokens + mixer(norm(tokens[None]))[0][0]
+    bounds = {"input": float(tokens.abs().max()), **probe.close()}
     tel = _telemetry([norm, mixer])
     _set_collect([norm, mixer], False)
     meta = {
@@ -538,6 +587,7 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int) -> Export
             "inv_sum_max": _values(mixer.inv_sum_max),
             "inv_cheb_coeffs": _values(mixer.inv_cheb_coeffs),
         },
+        "refresh_bounds": bounds,
     }
     tensors = {
         "input": _f64(tokens),

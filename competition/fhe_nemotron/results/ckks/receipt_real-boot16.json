@@ -1,0 +1,151 @@
+{
+  "generated_at_utc": "2026-12-09T17:38:24+00:00",
+  "command": [
+    "verify_ckks_blocks.py",
+    "--work-dir",
+    "/tmp/ckks_work",
+    "--out-dir",
+    "/tmp/ckks_out",
+    "--layers",
+    "12",
+    "--profile",
+    "boot16",
+    "--workers",
+    "16"
+  ],
+  "git": {
+    "commit": "4e8155b4987740bd7c23870d69a7b21e7e5c6801",
+    "dirty": true,
+    "note": "working tree uploaded to Modal at this commit"
+  },
+  "model": {
+    "id": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+    "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+  },
+  "execution": {
+    "scheme": "CKKS, Lattigo v6.2.0, real bootstrapping (lazy: a ciphertext is bootstrapped when the next operation lacks levels, at most once per ciphertext)",
+    "encrypted": "block inputs, Mamba conv and SSM states",
+    "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
+    "simulated": [
+      "refresh range: before each bootstrap the verifier decrypts the ciphertext with the secret key to pick the power-of-two divisor 2^k >= 1.25 max|m| (receipt: max_refresh_log_range). The bootstrap itself is real; a deployment would use a calibrated constant k per site instead of this peek."
+    ],
+    "caveat": "keygen, evaluation and decryption run in one process; the evaluator decrypts nothing except as listed under simulated",
+    "timing_note": "eval time includes on-the-fly plaintext encoding of every weight diagonal (a deployment pre-encodes them)"
+  },
+  "comparison": "decrypted CKKS output vs the PyTorch polynomial student (alpha=1, eval mode, fp32) on the same input, compared in float64",
+  "tolerance_max_abs": 0.0001,
+  "host": {
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.41",
+    "cpu_count": 32,
+    "cpu_model": "unknown",
+    "go_workers": 16,
+    "go_version": "go1.24.11",
+    "go_max_rss_bytes": 38470721536,
+    "runner": "Modal CPU container, cpu=16.0, memory_mib=98304"
+  },
+  "timing_s": {
+    "export": 20.074803590774536,
+    "go_build": 15.828665018081665,
+    "ckks_verify": 723.6858129501343,
+    "total": 759.6126878261566
+  },
+  "blocks": [
+    {
+      "block_name": "layer12_attention",
+      "layer_index": 12,
+      "block_type": "attention",
+      "mode": "bounded_poly_exp",
+      "preset": "medium",
+      "dims": {
+        "hidden_size": 3136,
+        "num_attention_heads": 40,
+        "num_key_value_heads": 8,
+        "head_dim": 128,
+        "seq_len": 8
+      },
+      "input": {
+        "input_source": "stock model hidden state entering the layer",
+        "prompt_tokens": 26,
+        "token_index": [
+          0,
+          7
+        ],
+        "input_max_abs": 10.099651336669922
+      },
+      "coefficients": {
+        "kind": "uncalibrated for the gate: WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
+        "method": "calibrate_ckks.build_calibrated_config(coverage='minmax', margin=0.1) on the stock model's per-op input min/max over the fixture prompt",
+        "preset": "medium"
+      },
+      "pytorch_domain_telemetry": {
+        "PolyRMSNorm": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_norm_frac": 0.0,
+          "var_ratio": 1250.9498290995775
+        },
+        "FHEAttention": {
+          "out_of_range_frac": 0.13750000298023224,
+          "out_of_range_act_frac": 0.13750000298023224,
+          "out_of_range_logit_frac": 0.009722222574055195,
+          "out_of_range_denom_frac": 0.13750000298023224
+        }
+      },
+      "ckks": {
+        "profile": "boot16",
+        "security_bits_claimed": 128,
+        "log_n": 16,
+        "ring_degree": 65536,
+        "slots_used": 8192,
+        "log_default_scale": 40,
+        "log_qp": 906,
+        "max_128bit_log_qp": 1747,
+        "max_128bit_log_qp_source": "OpenFHE HEStd_128_classic table for ring dimension 65536, uniform ternary secret",
+        "secret_distribution": "ring.Ternary{P:0.6666666666666666 H:0}",
+        "error_sigma": 3.2,
+        "max_level": 12,
+        "galois_keys": 20,
+        "bootstrapping": true,
+        "bootstrapping_log_qp": 1666,
+        "bootstrapping_depth": 15,
+        "ephemeral_secret_hamming_weight": 32,
+        "bootstrapping_log_message_ratio": 8,
+        "levels_consumed": 11,
+        "bootstraps": 16,
+        "bootstrap_time_s": 311.4417467749999,
+        "max_refresh_log_range": 4
+      },
+      "errors_vs_pytorch_student": {
+        "max_abs_error": 19296666980.46875,
+        "relative_l2_error": 0.0002098887919205896,
+        "max_abs_error_over_ref_max_abs": 0.00020904151551104632,
+        "rmse": 1123729561.7743077,
+        "ref_max_abs": 92310213754880.0,
+        "ref_rms": 5353928389846.874,
+        "num_values": 25088
+      },
+      "ssm_state_errors_vs_pytorch_student": null,
+      "go_reported_max_abs_error": 19296666980.46875,
+      "timing_s": {
+        "keygen": 75.694930178,
+        "encrypt": 1.15523902,
+        "eval": 645.40680556,
+        "decrypt": 0.096753296,
+        "block_wall": 722.353953961,
+        "phases": {
+          "finalize_bootstraps": 0,
+          "finalize_s": 62.752365622,
+          "pairs": 36,
+          "pairs_bootstraps": 0,
+          "pairs_s": 8.401132386,
+          "project_bootstraps": 16,
+          "project_s": 574.253106794,
+          "tokens": 8
+        }
+      },
+      "fixture_sha256": "c4421700e5aad4b59b2cbe5c14ccb65a2a27a2d89bbc6d968609ef7311d42d66",
+      "tolerance_max_abs": 0.0001,
+      "passed": false
+    }
+  ],
+  "all_passed": false
+}

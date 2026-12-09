@@ -325,6 +325,70 @@ def extrapolate(stack: dict[str, Any], attention: dict[str, Any], leveled: dict[
     }
 
 
+def extrapolate_gpu(stack: dict[str, Any], blocks: dict[str, Any]) -> dict[str, Any]:
+    """Per-token GPU cost of all 42 layers from the GPU stack and per-block receipts (see ``method``)."""
+    layers = stack["stack"]["layers"]
+    refreshes = [r for l in layers for r in l["refreshes"]]
+    t_boot = float(np.mean([r["ms"] for r in refreshes])) / 1000
+    host = lambda l: l["ops"].get("host_diag_ms", 0.0) / 1000  # noqa: E731
+
+    def per_type(kind: str) -> dict[str, Any]:
+        ls = [l for l in layers if l["block_type"] == kind and l["layer_index"] > 0]
+        return {
+            "layers_measured": [l["layer_index"] for l in ls],
+            "eval_s": float(np.mean([l["eval_s"] for l in ls])),
+            "host_diag_s": float(np.mean([host(l) for l in ls])),
+            "bootstraps": float(np.mean([l["ops"]["bootstraps"] for l in ls])),
+            "refresh_sites": [r["site"].split(":", 1)[1] for r in ls[0]["refreshes"]],
+        }
+
+    mamba, mlp = per_type("mamba"), per_type("mlp")
+    by_type = {b["block_type"]: b for b in blocks["blocks"]}
+    d_state = by_type["mamba"]["dims"]["ssm_state_size"]
+    attn = by_type["attention"]["gpu"]
+    ph = attn["phases"]
+    tokens, pairs = ph["tokens"], ph["pairs"]
+    a_tok = (ph["project_ms"] + ph["finalize_ms"]) / 1000 / tokens + t_boot
+    a_pair = ph["pairs_ms"] / 1000 / pairs
+    a_host_tok = (ph["project_ops"].get("host_diag_ms", 0) + ph["finalize_ops"].get("host_diag_ms", 0)) / 1000 / tokens
+    boots_tok = (ph["project_ops"]["bootstraps"] + ph["finalize_ops"]["bootstraps"]) / tokens + 1
+    n = NEMOTRON_LAYER_COUNTS
+    per_context = {}
+    for ctx_len in ATTENTION_CONTEXTS:
+        for packed in (False, True):
+            state = (d_state // 4 if packed else d_state) * t_boot
+            total = n["mamba"] * (mamba["eval_s"] + state) + n["mlp"] * mlp["eval_s"] + n["attention"] * (a_tok + ctx_len * a_pair)
+            host_s = n["mamba"] * mamba["host_diag_s"] + n["mlp"] * mlp["host_diag_s"] + n["attention"] * a_host_tok
+            per_context.setdefault(str(ctx_len), {})["state_packed_4_per_ciphertext" if packed else "as_built"] = {
+                "total_s_per_token": total,
+                "total_s_per_token_without_host_diagonal_build": total - host_s,
+                "bootstraps_per_token": n["mamba"] * (mamba["bootstraps"] + (d_state // 4 if packed else d_state))
+                                        + n["mlp"] * mlp["bootstraps"] + n["attention"] * boots_tok,
+                "share_mamba_state_refresh": n["mamba"] * state / total,
+            }
+    return {
+        "label": "GPU (HEonGPU on NVIDIA); per-layer numbers measured, 42-layer totals extrapolated",
+        "method": (
+            "Mamba and MLP: mean measured GPU eval time of the stack layers after layer 0 (each includes its residual-input "
+            "refresh and its internal refreshes and on-the-fly diagonal build + encode). Mamba carried state: the step "
+            "leaves the new SSM state (ssm_state_size ciphertexts) too deep for the next token, costed as that many "
+            "measured mean bootstraps, not executed (a 4-per-ciphertext packing, not implemented, would need a quarter). "
+            "Attention: decode step at context L = measured per-token projection, q/k/v refreshes and normalisation "
+            "+ one residual-input refresh + L x measured per-pair score time, from the per-block run (seq_len prefill). "
+            "Excluded: embedding lookup and final norm / LM head (client side), keygen, client encryption."
+        ),
+        "gpu": blocks["backend"]["gpu"],
+        "layer_counts": n,
+        "measured_mean_bootstrap_s": t_boot,
+        "mamba_step": mamba,
+        "mlp": mlp,
+        "mamba_state_refresh_bootstraps_per_layer": {"as_built": d_state, "packed_4_per_ciphertext": d_state // 4},
+        "attention": {"measured_seq_len": tokens, "per_token_s_incl_input_refresh": a_tok, "per_pair_s": a_pair,
+                      "bootstraps_per_token": boots_tok},
+        "per_token_by_attention_context": per_context,
+    }
+
+
 def _execution(profile: str, stack: bool) -> dict[str, Any]:
     booted = profile == "boot16"
     simulated = []
@@ -344,6 +408,159 @@ def _execution(profile: str, stack: bool) -> dict[str, Any]:
     }
 
 
+def _run_lattigo(args: argparse.Namespace, records: list[dict[str, Any]], decrypted_dir: Path, tag: str) -> dict[str, Any]:
+    t0 = time.time()
+    binary = args.work_dir / "ckks_verify"
+    subprocess.run(["go", "build", "-o", str(binary), "."], cwd=_GO_DIR, check=True)
+    build_s = time.time() - t0
+    t0 = time.time()
+    go_report_path = args.work_dir / f"go_report_{tag}.json"
+    log_path = args.out_dir / f"verifier_{tag}.log"
+    cmd = [
+        str(binary),
+        "--fixtures", ",".join(r["fixture"] for r in records),
+        "--profile", args.profile,
+        "--tol", str(args.tol),
+        "--workers", str(args.workers),
+        "--out", str(go_report_path),
+        "--decrypted-dir", str(decrypted_dir),
+        *(["--stack"] if args.stack else []),
+    ]
+    with log_path.open("w") as log:
+        proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
+    go_s = time.time() - t0
+    if proc.returncode != 0:
+        print(log_path.read_text(), file=sys.stderr)
+        raise SystemExit(f"ckks_verify failed with exit code {proc.returncode}; log at {log_path}")
+    go_report = json.loads(go_report_path.read_text())
+    receipt: dict[str, Any] = {
+        "execution": _execution(args.profile, args.stack),
+        "host": {
+            "platform": platform.platform(),
+            "cpu_count": os.cpu_count(),
+            "cpu_model": _cpu_model(),
+            "go_workers": go_report["workers"],
+            "go_version": go_report["go_version"],
+            "go_max_rss_bytes": go_report["max_rss_bytes"],
+        },
+        "timing_s": {"go_build": build_s, "ckks_verify": go_s},
+    }
+    if args.stack:
+        receipt["stack"] = _stack_entry(records, go_report["stack"], decrypted_dir, args.tol)
+        receipt["all_passed"] = receipt["stack"]["passed"]
+        for layer in receipt["stack"]["layers"]:
+            e = layer["errors_vs_pytorch_student"]
+            print(f"stack {layer['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
+                  f"eval={layer['eval_time_s']:.1f}s bootstraps={layer['bootstraps']}")
+    else:
+        go_blocks = {b["block_name"]: b for b in go_report["blocks"]}
+        receipt["blocks"] = [_block_entry(r, go_blocks[r["block_name"]], decrypted_dir, args.tol) for r in records]
+        receipt["all_passed"] = all(b["passed"] for b in receipt["blocks"])
+        for b in receipt["blocks"]:
+            e = b["errors_vs_pytorch_student"]
+            print(
+                f"{b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
+                f"levels={b['ckks']['levels_consumed']}/{b['ckks']['max_level']} bootstraps={b['ckks']['bootstraps']} "
+                f"eval={b['timing_s']['eval']:.1f}s passed={b['passed']}"
+            )
+    return receipt
+
+
+def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decrypted_dir: Path, tag: str) -> dict[str, Any]:
+    if args.gpu_binary is None:
+        raise SystemExit("--backend heongpu needs --gpu-binary")
+    report_path = args.work_dir / f"gpu_report_{tag}.json"
+    log_path = args.out_dir / f"verifier_{tag}.log"
+    cmd = [str(args.gpu_binary), "--mode", "stack" if args.stack else "blocks",
+           "--fixtures", ",".join(r["fixture"] for r in records), "--out", str(report_path),
+           "--decrypted-dir", str(decrypted_dir)]
+    t0 = time.time()
+    with log_path.open("w") as log:
+        proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
+    run_s = time.time() - t0
+    report = json.loads(report_path.read_text())
+    if proc.returncode != 0 or not report.get("ok"):
+        print(log_path.read_text(), file=sys.stderr)
+        raise SystemExit(f"ws5_gpu_verify failed: {report.get('error')}; log at {log_path}")
+    receipt: dict[str, Any] = {
+        "execution": {
+            "scheme": "CKKS, HEonGPU (CUDA) automatic rescale, regular bootstrapping, all on one NVIDIA GPU",
+            "encrypted": "block inputs, Mamba conv and SSM states" + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
+            "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
+            "refresh_placement": "fixed sites: every stack layer's residual input (after layer 0), the Mamba scan inputs "
+                                 "(x, B, C after conv+SiLU, z gate, dt, dA), attention q, k, v per token; each scaled by "
+                                 "2^k >= 1.25 x the site's max |value| in the PyTorch student on this prompt (calibration)",
+            "simulated": [],
+            "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
+            "timing_note": "eval time includes host-side diagonal construction and GPU encoding of every weight diagonal "
+                           "(a deployment pre-encodes them)",
+        },
+        "backend": report["backend"],
+        "self_check": report["self_check"],
+        "host": {"platform": platform.platform(), "cpu_count": os.cpu_count(), "cpu_model": _cpu_model()},
+        "timing_s": {"keygen": report["keygen_ms"] / 1000, "gpu_verify": run_s},
+    }
+    if args.stack:
+        layers = []
+        for record, g in zip(records, report["layers"], strict=True):
+            errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, f"stack_{g['block_name']}")
+            layers.append({
+                "block_name": g["block_name"], "layer_index": g["layer_index"], "block_type": g["block_type"],
+                "input": {k: record[k] for k in ("input_source", "prompt_tokens", "prefix_tokens", "input_max_abs") if k in record},
+                "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
+                "eval_s": g["eval_ms"] / 1000, "state_encrypt_s": g["state_encrypt_ms"] / 1000,
+                "ops": g["ops"], "refreshes": g["refreshes"], "min_levels_left": g["min_levels_left"],
+                "output_levels_left": g["output_levels_left"],
+                "errors_vs_pytorch_student": errors, "ssm_state_errors_vs_pytorch_student": state_errors,
+                "fixture_sha256": _fixture_sha(Path(record["fixture"])),
+            })
+        final = layers[-1]["errors_vs_pytorch_student"]["max_abs_error"]
+        receipt["stack"] = {
+            "layers_run": [l["layer_index"] for l in layers], "coefficients": records[0]["coefficients"],
+            "eval_total_s": report["eval_total_ms"] / 1000, "input_encrypt_s": report["input_encrypt_ms"] / 1000,
+            "decrypt_all_layers_s": report["decrypt_ms"] / 1000,
+            "bootstraps": sum(l["ops"]["bootstraps"] for l in layers), "layers": layers,
+            "tolerance_max_abs_final_layer": args.tol, "passed": final < args.tol,
+        }
+        receipt["all_passed"] = receipt["stack"]["passed"]
+        for l in layers:
+            e = l["errors_vs_pytorch_student"]
+            print(f"gpu stack {l['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
+                  f"eval={l['eval_s']:.2f}s bootstraps={l['ops']['bootstraps']}")
+    else:
+        blocks = []
+        gpu_blocks = {b["block_name"]: b for b in report["blocks"]}
+        for record in records:
+            fixture = json.loads(Path(record["fixture"]).read_text())
+            g = gpu_blocks[fixture["block_name"]]
+            errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, fixture["block_name"])
+            passed = errors["max_abs_error"] < args.tol and (state_errors is None or state_errors["max_abs_error"] < args.tol)
+            blocks.append({
+                "block_name": fixture["block_name"], "layer_index": fixture["layer_index"], "block_type": fixture["block_type"],
+                "mode": g["mode"], "preset": fixture["preset"], "dims": _dims(fixture),
+                "input": {k: record[k] for k in ("input_source", "prompt_tokens", "token_index", "prefix_tokens", "input_max_abs") if k in record},
+                "coefficients": record["coefficients"], "pytorch_domain_telemetry": record["pytorch_domain_telemetry"],
+                "gpu": {k: g[k] for k in ("encrypt_ms", "eval_ms", "decrypt_ms", "ops", "refreshes", "min_levels_left",
+                                          "output_levels_left", "phases")},
+                "errors_vs_pytorch_student": errors, "ssm_state_errors_vs_pytorch_student": state_errors,
+                "fixture_sha256": _fixture_sha(Path(record["fixture"])), "tolerance_max_abs": args.tol, "passed": passed,
+            })
+        receipt["blocks"] = blocks
+        receipt["all_passed"] = all(b["passed"] for b in blocks)
+        for b in blocks:
+            e = b["errors_vs_pytorch_student"]
+            print(f"gpu {b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
+                  f"eval={b['gpu']['eval_ms'] / 1000:.2f}s bootstraps={b['gpu']['ops']['bootstraps']}")
+    return receipt
+
+
+def _fixture_sha(path: Path) -> str:
+    """SHA-256 over the fixture manifest and its weights file."""
+    h = hashlib.sha256(path.read_bytes())
+    h.update(path.with_name(json.loads(path.read_text())["weights_file"]).read_bytes())
+    return h.hexdigest()
+
+
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "extrapolate":
         ex = argparse.ArgumentParser(description="42-layer per-token cost from receipts")
@@ -358,6 +575,18 @@ def main() -> int:
         result = extrapolate(load(a.stack), load(a.attention), load(a.leveled), load(a.gpu) if a.gpu else None)
         inputs = [p for p in (a.stack, a.attention, a.leveled, a.gpu) if p]
         result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+        a.out.write_text(json.dumps(result, indent=2) + "\n")
+        print(json.dumps(result["per_token_by_attention_context"], indent=1))
+        return 0
+    if len(sys.argv) > 1 and sys.argv[1] == "extrapolate-gpu":
+        ex = argparse.ArgumentParser(description="42-layer per-token GPU cost from GPU receipts")
+        ex.add_argument("cmd")
+        ex.add_argument("--stack", type=Path, required=True)
+        ex.add_argument("--blocks", type=Path, required=True)
+        ex.add_argument("--out", type=Path, required=True)
+        a = ex.parse_args()
+        result = extrapolate_gpu(json.loads(a.stack.read_text()), json.loads(a.blocks.read_text()))
+        result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (a.stack, a.blocks)}
         a.out.write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result["per_token_by_attention_context"], indent=1))
         return 0
@@ -377,9 +606,13 @@ def main() -> int:
     parser.add_argument("--prompt", default=DEFAULT_PROMPT)
     parser.add_argument("--attn-seq-len", type=int, default=8)
     parser.add_argument("--tiny", action="store_true")
+    parser.add_argument("--backend", default="lattigo", choices=["lattigo", "heongpu"],
+                        help="lattigo: Go ckks_verify on CPU; heongpu: gpu/ws5_gpu_verify on an NVIDIA GPU")
+    parser.add_argument("--gpu-binary", type=Path, default=None, help="ws5_gpu_verify executable (heongpu backend)")
     args = parser.parse_args()
 
-    tag = args.tag or f"{'tiny' if args.tiny else 'real'}{'-stack' if args.stack else ''}-{args.profile}"
+    backend = args.profile if args.backend == "lattigo" else "gpu"
+    tag = args.tag or f"{'tiny' if args.tiny else 'real'}{'-stack' if args.stack else ''}-{backend}"
     fixtures_dir = args.work_dir / f"fixtures_{tag}"
     decrypted_dir = args.work_dir / f"decrypted_{tag}"
     decrypted_dir.mkdir(parents=True, exist_ok=True)
@@ -401,68 +634,19 @@ def main() -> int:
     )
     export_s = time.time() - t0
 
-    t0 = time.time()
-    binary = args.work_dir / "ckks_verify"
-    subprocess.run(["go", "build", "-o", str(binary), "."], cwd=_GO_DIR, check=True)
-    build_s = time.time() - t0
-
-    t0 = time.time()
-    go_report_path = args.work_dir / f"go_report_{tag}.json"
-    log_path = args.out_dir / f"verifier_{tag}.log"
-    cmd = [
-        str(binary),
-        "--fixtures", ",".join(r["fixture"] for r in records),
-        "--profile", args.profile,
-        "--tol", str(args.tol),
-        "--workers", str(args.workers),
-        "--out", str(go_report_path),
-        "--decrypted-dir", str(decrypted_dir),
-        *(["--stack"] if args.stack else []),
-    ]
-    with log_path.open("w") as log:
-        proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
-    go_s = time.time() - t0
-    if proc.returncode != 0:
-        print(log_path.read_text(), file=sys.stderr)
-        raise SystemExit(f"ckks_verify failed with exit code {proc.returncode}; log at {log_path}")
-
-    go_report = json.loads(go_report_path.read_text())
-    receipt: dict[str, Any] = {
+    common = {
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "command": [Path(sys.argv[0]).name, *sys.argv[1:]],
         "git": _git_state(),
         "model": {"id": args.model if not args.tiny else "tiny random NemotronH", "revision": args.revision if not args.tiny else None},
-        "execution": _execution(args.profile, args.stack),
         "comparison": "decrypted CKKS output vs the PyTorch polynomial student (alpha=1, eval mode, fp32) on the same input, compared in float64",
         "tolerance_max_abs": args.tol,
-        "host": {
-            "platform": platform.platform(),
-            "cpu_count": os.cpu_count(),
-            "cpu_model": _cpu_model(),
-            "go_workers": go_report["workers"],
-            "go_version": go_report["go_version"],
-            "go_max_rss_bytes": go_report["max_rss_bytes"],
-        },
-        "timing_s": {"export": export_s, "go_build": build_s, "ckks_verify": go_s, "total": time.time() - started},
     }
-    if args.stack:
-        receipt["stack"] = _stack_entry(records, go_report["stack"], decrypted_dir, args.tol)
-        receipt["all_passed"] = receipt["stack"]["passed"]
-        for layer in receipt["stack"]["layers"]:
-            e = layer["errors_vs_pytorch_student"]
-            print(f"stack {layer['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
-                  f"eval={layer['eval_time_s']:.1f}s bootstraps={layer['bootstraps']}")
+    if args.backend == "heongpu":
+        receipt = common | _run_heongpu(args, records, decrypted_dir, tag)
     else:
-        go_blocks = {b["block_name"]: b for b in go_report["blocks"]}
-        receipt["blocks"] = [_block_entry(r, go_blocks[r["block_name"]], decrypted_dir, args.tol) for r in records]
-        receipt["all_passed"] = all(b["passed"] for b in receipt["blocks"])
-        for b in receipt["blocks"]:
-            e = b["errors_vs_pytorch_student"]
-            print(
-                f"{b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
-                f"levels={b['ckks']['levels_consumed']}/{b['ckks']['max_level']} bootstraps={b['ckks']['bootstraps']} "
-                f"eval={b['timing_s']['eval']:.1f}s passed={b['passed']}"
-            )
+        receipt = common | _run_lattigo(args, records, decrypted_dir, tag)
+    receipt["timing_s"] = {"export": export_s, **receipt.get("timing_s", {}), "total": time.time() - started}
     receipt_path = args.out_dir / f"receipt_{tag}.json"
     receipt_path.write_text(json.dumps(receipt, indent=2) + "\n")
     print(f"receipt: {receipt_path}")
