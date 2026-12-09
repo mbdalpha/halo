@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// fitChebyshev1D fits a degree-deg Chebyshev interpolant to fn on [lo, hi] using
-// exact Chebyshev-Gauss nodes (identical to competition/fhe_nemotron/schema.py).
+// fitChebyshev1D interpolates fn on [lo, hi] at the deg+1 Chebyshev-Gauss nodes
+// (schema.py's fit_chebyshev_1d with oversample=1).
 func fitChebyshev1D(fn func(float64) float64, lo, hi float64, deg int) []float64 {
 	n := deg + 1
 	vals := make([]float64, n)
@@ -78,8 +78,6 @@ func TestSecurityProfiles128Bit(t *testing.T) {
 		{ProfileFast14, 14, 8192},
 		{ProfileFast15, 15, 16384},
 		{ProfileFull16, 16, 32768},
-		{ProfileBoot15, 15, 16384},
-		{ProfileBoot16, 16, 32768},
 	}
 	for _, tc := range profiles {
 		params, spec, err := NewParametersForProfile(tc.name)
@@ -95,22 +93,17 @@ func TestSecurityProfiles128Bit(t *testing.T) {
 		if spec.LogQP > spec.Max128BitLogQP+0.5 {
 			t.Fatalf("profile %s LogQP=%.2f exceeds 128-bit bound %.2f", tc.name, spec.LogQP, spec.Max128BitLogQP)
 		}
-		t.Logf("profile=%-6s LogN=%d N=%5d MaxLevel=%2d LogScale=%2d LogQP=%.2f/%.0f Boot=%v",
-			spec.Profile, spec.LogN, spec.RingDegree, spec.MaxLevel, spec.LogDefaultScale, spec.LogQP, spec.Max128BitLogQP, spec.Bootstrapping)
+		t.Logf("profile=%-6s LogN=%d N=%5d MaxLevel=%2d LogScale=%2d LogQP=%.2f/%.0f",
+			spec.Profile, spec.LogN, spec.RingDegree, spec.MaxLevel, spec.LogDefaultScale, spec.LogQP, spec.Max128BitLogQP)
 	}
-
-	budget := DefaultRadeonSubringBudget(612, 11)
-	if budget.RingDegree != 65536 || budget.HiddenPaddedSlots != 4096 || budget.SubringStepK != 3 {
-		t.Fatalf("unexpected RX 5700 XT budget: %+v", budget)
-	}
-	if budget.EstimatedRefreshesPerToken != 56 {
-		t.Fatalf("expected 56 refreshes for 612 levels / 11 per refresh, got %d", budget.EstimatedRefreshesPerToken)
+	if _, _, err := NewParametersForProfile("boot16"); err == nil {
+		t.Fatal("unknown profile accepted")
 	}
 }
 
 func TestChebyshevPolynomialParity(t *testing.T) {
 	slots := 64
-	ctx, err := NewCKKSContext(ProfileFast15, slots, nil)
+	ctx, err := NewCKKSContext(ProfileFast15, slots, nil, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +224,7 @@ func TestMatVecBSGSAllShapes(t *testing.T) {
 		inPad := NextPow2(tc.dIn)
 		outPad := NextPow2(tc.dOut)
 		rots := CollectMatVecRotations(nil, inPad, outPad)
-		ctx, err := NewCKKSContext(ProfileFast14, tc.slots, rots)
+		ctx, err := NewCKKSContext(ProfileFast14, tc.slots, rots, 3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +239,11 @@ func TestMatVecBSGSAllShapes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		outCt, err := ctx.MatVecBSGS(ct, W, tc.dOut, tc.dIn, inPad, outPad, bias, ctx.Params.DefaultScale(), nil)
+		babies, err := ctx.BabySteps(ct, inPad, outPad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		outCt, err := ctx.MatVecBSGS(ct, babies, W, tc.dOut, tc.dIn, inPad, outPad, bias, ctx.Params.DefaultScale())
 		if err != nil {
 			t.Fatalf("%s MatVecBSGS failed: %v", tc.name, err)
 		}
@@ -612,29 +609,19 @@ func buildSyntheticAttentionFixture(seed int64, mode string) *BlockFixture {
 				}
 			}
 		}
-		if mode == "bounded_poly_exp" {
-			shiftM[h] = maxS + 0.1
-		} else {
-			shiftM[h] = 2.0 // c > 0 so s + c is strictly positive
-		}
+		shiftM[h] = maxS + 0.1
 	}
 
-	var scoreLo, scoreHi, shiftSign float64
-	var scoreCoeffs []float64
-	var expDeg int
+	// Both modes evaluate their kernel on s - m in [-B, 0], as FHEAttention does.
 	B := 12.0
-	if mode == "bounded_poly_exp" {
-		scoreLo, scoreHi, shiftSign, expDeg = -B, 0.0, -1.0, 7
-		scoreCoeffs = fitChebyshev1D(math.Exp, scoreLo, scoreHi, expDeg)
-	} else {
-		B = 6.0
-		scoreLo, scoreHi, shiftSign, expDeg = -B, B, 1.0, 4
+	expDeg := 7
+	scoreCoeffs := fitChebyshev1D(math.Exp, -B, 0, expDeg)
+	if mode == "power_relu2" {
+		expDeg = 2
 		scoreCoeffs = fitChebyshev1D(func(u float64) float64 {
-			if u > 0 {
-				return u * u
-			}
-			return 0
-		}, scoreLo, scoreHi, expDeg)
+			r := math.Max(0, u+B) / B
+			return r * r
+		}, -B, 0, expDeg)
 	}
 
 	eVals := make([][][]float64, nHeads)
@@ -648,7 +635,7 @@ func buildSyntheticAttentionFixture(seed int64, mode string) *BlockFixture {
 			eVals[h][i] = make([]float64, i+1)
 			var z float64
 			for j := 0; j <= i; j++ {
-				e := EvalChebyshevPlain(scores[h][i][j]+shiftSign*shiftM[h], scoreLo, scoreHi, scoreCoeffs)
+				e := EvalChebyshevPlain(scores[h][i][j]-shiftM[h], -B, 0, scoreCoeffs)
 				eVals[h][i][j] = e
 				z += e
 			}
@@ -699,20 +686,18 @@ func buildSyntheticAttentionFixture(seed int64, mode string) *BlockFixture {
 		NumKeyValueHeads:  nKVHeads,
 		HeadDim:           headDim,
 		SeqLen:            seqLen,
+		AttentionScaling:  invSqrtD,
 		Norm:              normCfg,
 		Attn: &AttnPolyConfig{
-			Mode:           mode,
-			ShiftM:         shiftM,
-			ScoreShiftSign: shiftSign,
-			LogitRangeB:    B,
-			ScoreLo:        &scoreLo,
-			ScoreHi:        &scoreHi,
-			ExpDeg:         expDeg,
-			ExpChebCoeffs:  scoreCoeffs,
-			InvDeg:         7,
-			InvSumMin:      zMin,
-			InvSumMax:      zMax,
-			InvChebCoeffs:  invCoeffs,
+			Mode:          mode,
+			ShiftM:        shiftM,
+			LogitRangeB:   B,
+			ExpDeg:        expDeg,
+			ExpChebCoeffs: scoreCoeffs,
+			InvDeg:        7,
+			InvSumMin:     zMin,
+			InvSumMax:     zMax,
+			InvChebCoeffs: invCoeffs,
 		},
 		FixtureSHA256: "synthetic-attn-" + mode,
 		Tensors: map[string]TensorRef{
@@ -730,12 +715,12 @@ func buildSyntheticAttentionFixture(seed int64, mode string) *BlockFixture {
 func TestMLPBlock128Bit(t *testing.T) {
 	f := buildSyntheticMLPFixture(101, 48, 96, 7, 4)
 	for _, prof := range []ProfileName{ProfileFast14, ProfileFast15, ProfileFull16} {
-		rec, err := VerifyMLPBlock(f, prof, 1e-4)
+		rec, err := VerifyMLPBlock(f, prof, 1e-4, 2)
 		if err != nil {
 			t.Fatalf("MLP %s failed: %v", prof, err)
 		}
 		t.Logf("MLP [%s] sec=%dbit N=%d levels=%d max_abs=%.3e rmse=%.3e wall=%.2fs",
-			prof, rec.SecurityBits, rec.RingDegree, rec.LevelsConsumed, rec.MaxAbsError, rec.RMSE, rec.WallTimeS)
+			prof, rec.SecuritySpec.SecurityBits, rec.RingDegree, rec.LevelsConsumed, rec.MaxAbsError, rec.RMSE, rec.WallTimeS)
 		if !rec.Passed {
 			t.Fatalf("MLP [%s] max_abs=%.3e >= %.3e", prof, rec.MaxAbsError, rec.Tolerance)
 		}
@@ -746,12 +731,12 @@ func TestMamba2Block128Bit(t *testing.T) {
 	for _, mode := range []string{"poly_selective", "static"} {
 		f := buildSyntheticMambaFixture(202, mode)
 		for _, prof := range []ProfileName{ProfileFast15, ProfileFull16} {
-			rec, err := VerifyMamba2Block(f, prof, 1e-4)
+			rec, err := VerifyMamba2Block(f, prof, 1e-4, 2)
 			if err != nil {
 				t.Fatalf("Mamba2(%s) %s failed: %v", mode, prof, err)
 			}
 			t.Logf("Mamba2(%s) [%s] sec=%dbit N=%d levels=%d max_abs=%.3e state_max_abs=%.3e rmse=%.3e wall=%.2fs",
-				mode, prof, rec.SecurityBits, rec.RingDegree, rec.LevelsConsumed, rec.MaxAbsError, rec.StateMaxAbsError, rec.RMSE, rec.WallTimeS)
+				mode, prof, rec.SecuritySpec.SecurityBits, rec.RingDegree, rec.LevelsConsumed, rec.MaxAbsError, rec.StateMaxAbsError, rec.RMSE, rec.WallTimeS)
 			if !rec.Passed {
 				t.Fatalf("Mamba2(%s) [%s] max_abs=%.3e state_max_abs=%.3e >= %.3e", mode, prof, rec.MaxAbsError, rec.StateMaxAbsError, rec.Tolerance)
 			}
@@ -763,12 +748,12 @@ func TestAttentionBlock128Bit(t *testing.T) {
 	for _, mode := range []string{"bounded_poly_exp", "power_relu2"} {
 		f := buildSyntheticAttentionFixture(303, mode)
 		for _, prof := range []ProfileName{ProfileFast15, ProfileFull16} {
-			rec, err := VerifyAttentionBlock(f, prof, 1e-4)
+			rec, err := VerifyAttentionBlock(f, prof, 1e-4, 2)
 			if err != nil {
 				t.Fatalf("Attention(%s) %s failed: %v", mode, prof, err)
 			}
 			t.Logf("Attention(%s) [%s] sec=%dbit N=%d levels=%d max_abs=%.3e rmse=%.3e wall=%.2fs",
-				mode, prof, rec.SecurityBits, rec.RingDegree, rec.LevelsConsumed, rec.MaxAbsError, rec.RMSE, rec.WallTimeS)
+				mode, prof, rec.SecuritySpec.SecurityBits, rec.RingDegree, rec.LevelsConsumed, rec.MaxAbsError, rec.RMSE, rec.WallTimeS)
 			if !rec.Passed {
 				t.Fatalf("Attention(%s) [%s] max_abs=%.3e >= %.3e", mode, prof, rec.MaxAbsError, rec.Tolerance)
 			}
