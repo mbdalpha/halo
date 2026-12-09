@@ -426,6 +426,57 @@ def row_canonical_hash(row: dict[str, Any]) -> str:
     return sha256_str(" || ".join(normalize_text(t) for t in extract_row_texts(row)))
 
 
+def minhash_near_duplicates(
+    texts: list[str],
+    *,
+    threshold: float = 0.8,
+    shingle: int = 5,
+    bands: int = 16,
+    rows_per_band: int = 8,
+    seed: int = 0,
+) -> set[int]:
+    """Indices of texts that near-duplicate an earlier text (MinHash LSH over word shingles).
+
+    Candidates from LSH banding are confirmed by the signature's estimated Jaccard >= `threshold`;
+    the first occurrence of each cluster is kept.
+    """
+    import numpy as np
+
+    num_perm = bands * rows_per_band
+    prime = np.uint64((1 << 61) - 1)
+    rng = np.random.default_rng(seed)
+    a = rng.integers(1, 1 << 30, size=num_perm, dtype=np.uint64)
+    b = rng.integers(0, 1 << 30, size=num_perm, dtype=np.uint64)
+    sigs = np.full((len(texts), num_perm), np.iinfo(np.uint64).max, dtype=np.uint64)
+    has_sig = np.zeros(len(texts), dtype=bool)
+    for i, t in enumerate(texts):
+        words = _WORD_RE.findall(unicodedata.normalize("NFKC", t).lower())
+        if len(words) < shingle:
+            continue
+        sh = {" ".join(words[j : j + shingle]) for j in range(len(words) - shingle + 1)}
+        # 30-bit shingle hashes keep a*x+b below 2^61, so uint64 arithmetic cannot overflow.
+        x = np.fromiter((int.from_bytes(hashlib.blake2b(s.encode(), digest_size=4).digest(), "little") >> 2
+                         for s in sh), dtype=np.uint64, count=len(sh))
+        sigs[i] = ((np.outer(x, a) + b) % prime).min(axis=0)
+        has_sig[i] = True
+
+    dups: set[int] = set()
+    for band in range(bands):
+        buckets: dict[bytes, int] = {}
+        cols = sigs[:, band * rows_per_band : (band + 1) * rows_per_band]
+        for i in np.flatnonzero(has_sig):
+            i = int(i)
+            if i in dups:
+                continue
+            key = cols[i].tobytes()
+            j = buckets.get(key)
+            if j is None:
+                buckets[key] = i
+            elif float(np.mean(sigs[i] == sigs[j])) >= threshold:
+                dups.add(i)
+    return dups
+
+
 def audit_and_clean_jsonl(
     input_path: Path,
     index: EvalContaminationIndex,
