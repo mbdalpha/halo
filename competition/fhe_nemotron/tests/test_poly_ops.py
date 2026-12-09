@@ -18,6 +18,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch import nn
+from transformers.models.nemotron_h.configuration_nemotron_h import NemotronHConfig
+from transformers.models.nemotron_h.modeling_nemotron_h import NemotronHForCausalLM
 
 # Ensure repo root is importable when executed directly as a script.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -31,6 +33,7 @@ from competition.fhe_nemotron import (
     FHEMamba2Mixer,
     FHEMLP,
     GroupPolyRMSNorm,
+    MambaDecayPolyConfig,
     PolyMamba2Decay,
     PolyReLU2,
     PolyRMSNorm,
@@ -39,6 +42,7 @@ from competition.fhe_nemotron import (
     compute_ckks_budget,
     eval_chebyshev_torch,
     fit_chebyshev_1d,
+    fit_mamba_decay_chebyshev,
     get_fhe_controller,
     install_fhe_circuit,
     unwrap_fhe_circuit,
@@ -66,7 +70,7 @@ class TinyNemotronHConfig:
     chunk_size: int = 8
     time_step_min: float = 0.001
     time_step_max: float = 0.1
-    time_step_limit: tuple[float, float] = (0.001, 0.1)
+    time_step_limit: tuple[float, float] = (0.0, float("inf"))
     use_conv_bias: bool = True
     use_bias: bool = False
     mlp_bias: bool = False
@@ -491,7 +495,83 @@ def _pure_poly_reference_forward(
 # ---------------------------------------------------------------------------
 
 
+def _stock_nemotron_h(dt_bias: torch.Tensor) -> NemotronHForCausalLM:
+    """A tiny transformers 5.x ``NemotronHForCausalLM`` (Mamba, MLP, attention, Mamba) whose Mamba heads all take
+    ``dt_bias``, at the stock ``time_step_limit`` of (0, inf)."""
+    torch.manual_seed(5)
+    config = NemotronHConfig(
+        vocab_size=128,
+        hidden_size=64,
+        intermediate_size=128,
+        layers_block_type=["linear_attention", "mlp", "full_attention", "linear_attention"],
+        mamba_num_heads=dt_bias.numel(),
+        mamba_head_dim=16,
+        n_groups=2,
+        ssm_state_size=16,
+        conv_kernel=4,
+        chunk_size=8,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=16,
+    )
+    model = NemotronHForCausalLM(config).float().eval()
+    with torch.no_grad():
+        for layer in model.model.layers:
+            if layer.block_type == "linear_attention":
+                layer.mixer.dt_bias.copy_(dt_bias)
+    return model
+
+
 class TestFHEPolyOps(unittest.TestCase):
+    def test_alpha0_matches_stock_mixer_for_dt_above_0_1(self) -> None:
+        """At alpha=0 the student's Mamba mixer and whole model equal stock transformers for dt = softplus(u) well
+        above 0.1 (the dt_bias init bound the spec mistook for a forward clamp)."""
+        dt_bias = torch.linspace(0.0, 2.0, 8)  # softplus: 0.69 .. 2.13
+        teacher = _stock_nemotron_h(dt_bias)
+        self.assertEqual(tuple(teacher.model.layers[0].mixer.time_step_limit), (0.0, float("inf")))
+        student = copy.deepcopy(teacher)
+        ctrl = install_fhe_circuit(student, build_default_fhe_config(student, preset="medium", poly_alpha=0.0))
+        student.eval()
+
+        torch.manual_seed(9)
+        x = torch.randint(0, 128, (2, 20))
+        hidden = torch.randn(2, 20, 64)
+        with torch.no_grad():
+            u = teacher.model.layers[0].mixer.in_proj(hidden)[..., -8:] + dt_bias
+            self.assertGreater(F.softplus(u).min().item(), 0.1)
+            mixer_diff = (student.model.layers[0].mixer(hidden) - teacher.model.layers[0].mixer(hidden)).abs().max()
+            logits_diff = (student(x).logits - teacher(x).logits).abs().max()
+        self.assertLess(mixer_diff.item(), 1e-5)
+        self.assertLess(logits_diff.item(), 1e-4)
+        self.assertIs(get_fhe_controller(student), ctrl)
+
+    def test_decay_poly_static_and_stab_follow_teacher_dt_above_0_1(self) -> None:
+        """Q_h fits softplus past 0.1, static dt equals softplus(dt_bias) unclamped, and L_stab is zero where the
+        polynomial equals the exact step, however large dt is."""
+        dt_bias = torch.linspace(0.0, 2.0, 8)
+        a_log = torch.log(torch.linspace(0.5, 4.0, 8))
+        u_min, u_max = (dt_bias - 2.0).tolist(), (dt_bias + 2.0).tolist()
+        dt_c, dA_c = fit_mamba_decay_chebyshev(a_log, u_min, u_max, 15)
+        decay = PolyMamba2Decay(
+            MambaDecayPolyConfig(mode="poly_selective", deg=15, u_min=u_min, u_max=u_max, dt_cheb_coeffs=dt_c,
+                                 dA_cheb_coeffs=dA_c),
+            num_heads=8,
+        ).eval()
+        dt_raw = torch.linspace(-2.0, 2.0, 41)[:, None].expand(41, 8)
+        dt_poly, dA_poly, _ = decay(dt_raw, dt_bias, a_log)
+        dt_exact = F.softplus(dt_raw + dt_bias)
+        self.assertGreater(dt_exact.max().item(), 4.0)
+        self.assertLess((dt_poly - dt_exact).abs().max().item(), 1e-3)
+        self.assertLess((dA_poly - torch.exp(-torch.exp(a_log) * dt_exact)).abs().max().item(), 1e-3)
+
+        decay.set_collect_aux(True)
+        decay(dt_raw, dt_bias, a_log)
+        self.assertLess(decay.pop_aux_losses()["stab_loss"].item(), 1e-6)
+
+        static = PolyMamba2Decay(MambaDecayPolyConfig(mode="static", deg=0), num_heads=8)
+        dt_static, _, _ = static(dt_raw, dt_bias, a_log)
+        self.assertTrue(torch.allclose(dt_static[0], F.softplus(dt_bias)))
+
     def test_teacher_untouched_student_polynomial(self) -> None:
         """Mandatory Test 1: teacher bit-identical (0.0 diff); student alpha=0 matches teacher (<1e-4);
         student alpha=1 matches independent pure-polynomial reference (<1e-5)."""

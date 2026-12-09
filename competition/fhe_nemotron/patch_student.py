@@ -30,6 +30,7 @@ from competition.fhe_nemotron.poly_ops import (
     PolyReLU2,
     PolyRMSNorm,
     PolySiLU,
+    _torch_dt,
 )
 from competition.fhe_nemotron.schema import FHECircuitConfig, LayerPolyConfig, _infer_block_type
 
@@ -290,11 +291,7 @@ class FHECircuitController:
                             for row in mixer_w.decay.dA_cheb_coeffs.detach().float().cpu().tolist()
                         ]
                     elif mixer_w.decay.mode == "static":
-                        lo_lim = max(0.001, float(mixer_w.time_step_limit[0]))
-                        hi_lim = float(mixer_w.time_step_limit[1]) if np.isfinite(mixer_w.time_step_limit[1]) else 0.1
-                        dt_s = torch.clamp(
-                            torch.nn.functional.softplus(mixer_w.dt_bias.detach().float()), min=lo_lim, max=hi_lim
-                        )
+                        dt_s = _torch_dt(mixer_w.dt_bias.detach().float(), mixer_w.time_step_limit)
                         a_val = -torch.exp(mixer_w.A_log.detach().float())
                         dA_s = torch.exp(a_val * dt_s)
                         lcfg.mamba_decay.static_dt = [float(v) for v in dt_s.cpu().tolist()]

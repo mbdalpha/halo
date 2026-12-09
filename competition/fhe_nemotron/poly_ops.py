@@ -44,6 +44,7 @@ from competition.fhe_nemotron.schema import (
     fit_attention_exp_chebyshev,
     fit_chebyshev_1d,
     fit_mamba_decay_chebyshev,
+    resolve_time_step_limit,
 )
 
 _MAX_PADDED_AREA = 1.25
@@ -105,6 +106,11 @@ def _safe_quantile_ratio(values: torch.Tensor) -> float:
     lo = max(float(q[0].item()), 1e-12)
     hi = float(q[1].item())
     return max(1.0, hi / lo)
+
+
+def _torch_dt(u: torch.Tensor, time_step_limit: tuple[float, float]) -> torch.Tensor:
+    """The teacher's Mamba-2 step ``clamp(softplus(u), *time_step_limit)``; the stock limit ``(0, inf)`` is a no-op."""
+    return torch.clamp(F.softplus(u), min=float(time_step_limit[0]), max=float(time_step_limit[1]))
 
 
 def _repeat_kv(hidden_states: torch.Tensor, n_rep: int) -> torch.Tensor:
@@ -564,7 +570,6 @@ class PolyMamba2Decay(FHEPolyModule):
         num_heads: int,
         learnable: bool = False,
         alpha: float = 1.0,
-        dt_stab_max: float = 0.12,
         train_safety_clamp: bool = True,
     ) -> None:
         super().__init__(alpha=alpha, train_safety_clamp=train_safety_clamp)
@@ -572,7 +577,6 @@ class PolyMamba2Decay(FHEPolyModule):
         self.deg: int = int(cfg.deg)
         self.num_heads: int = int(num_heads)
         self.learnable: bool = bool(learnable)
-        self.dt_stab_max: float = float(dt_stab_max)
 
         if self.mode == "poly_selective":
             if len(cfg.u_min) != self.num_heads or len(cfg.u_max) != self.num_heads:
@@ -603,10 +607,7 @@ class PolyMamba2Decay(FHEPolyModule):
         A_log: torch.Tensor,
         time_step_limit: tuple[float, float],
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        dt_exact = F.softplus(u)
-        lo_lim, hi_lim = float(time_step_limit[0]), float(time_step_limit[1])
-        if lo_lim > 0.0 or math.isfinite(hi_lim):
-            dt_exact = torch.clamp(dt_exact, min=lo_lim, max=hi_lim if math.isfinite(hi_lim) else None)
+        dt_exact = _torch_dt(u, time_step_limit)
         a_val = -torch.exp(A_log.to(torch.float32))
         log_dA_exact = dt_exact * a_val
         dA_exact = torch.exp(log_dA_exact)
@@ -635,9 +636,7 @@ class PolyMamba2Decay(FHEPolyModule):
             dt_s = self.static_dt.to(device=u.device, dtype=torch.float32)
             dA_s = self.static_dA.to(device=u.device, dtype=torch.float32)
         else:
-            lo_lim = max(0.001, float(time_step_limit[0]))
-            hi_lim = float(time_step_limit[1]) if math.isfinite(float(time_step_limit[1])) else 0.1
-            dt_s = torch.clamp(F.softplus(dt_bias.to(torch.float32)), min=lo_lim, max=hi_lim)
+            dt_s = _torch_dt(dt_bias.to(torch.float32), time_step_limit)
             a_val = -torch.exp(A_log.to(torch.float32))
             dA_s = torch.exp(a_val * dt_s)
         # Broadcast per-head constants to u.shape (..., H)
@@ -663,13 +662,13 @@ class PolyMamba2Decay(FHEPolyModule):
         if self.alpha <= 0.0:
             dt_exact, dA_exact, log_dA_exact = self._compute_exact(u, A_log, time_step_limit)
             if self.collect_aux:
-                self._record_decay_aux(u, dt_exact, dA_exact)
+                self._record_decay_aux(u, dt_exact, dA_exact, A_log, time_step_limit)
             return dt_exact, dA_exact, (log_dA_exact if need_log_dA else None)
 
         dt_poly, dA_poly = self._compute_poly(u, dt_bias, A_log, time_step_limit)
 
         if self.collect_aux:
-            self._record_decay_aux(u, dt_poly, dA_poly)
+            self._record_decay_aux(u, dt_poly, dA_poly, A_log, time_step_limit)
 
         if self.alpha >= 1.0:
             log_dA_eff = torch.log(torch.clamp(dA_poly, min=1e-4, max=0.99999)) if need_log_dA else None
@@ -681,19 +680,33 @@ class PolyMamba2Decay(FHEPolyModule):
         log_dA_eff = torch.log(torch.clamp(dA_eff, min=1e-4, max=0.99999)) if need_log_dA else None
         return dt_eff, dA_eff, log_dA_eff
 
-    def _record_decay_aux(self, u: torch.Tensor, dt_val: torch.Tensor, dA_val: torch.Tensor) -> None:
-        stab_loss = (
-            F.relu(dA_val - 0.9995).square().mean()
-            + F.relu(0.001 - dA_val).square().mean()
-            + F.relu(0.0005 - dt_val).square().mean()
-            + F.relu(dt_val - self.dt_stab_max).square().mean()
-        )
+    def _record_decay_aux(
+        self,
+        u: torch.Tensor,
+        dt_val: torch.Tensor,
+        dA_val: torch.Tensor,
+        A_log: torch.Tensor,
+        time_step_limit: tuple[float, float],
+    ) -> None:
         if self.mode == "poly_selective":
             u_lo = self.u_min.to(device=u.device, dtype=torch.float32)
             u_hi = self.u_max.to(device=u.device, dtype=torch.float32)
+            # L_stab keeps Q_h and P_h inside the range the exact step takes on the calibrated domain:
+            # dt is increasing in u and dA decreasing, so the domain's ends bound both.
+            dt_lo, dt_hi = _torch_dt(u_lo, time_step_limit), _torch_dt(u_hi, time_step_limit)
+            a_val = -torch.exp(A_log.detach().to(device=u.device, dtype=torch.float32))
+            dA_lo, dA_hi = torch.exp(a_val * dt_hi), torch.exp(a_val * dt_lo)
+            stab_loss = (
+                F.relu(dA_val - dA_hi).square().mean()
+                + F.relu(dA_lo - dA_val).square().mean()
+                + F.relu(dt_lo - dt_val).square().mean()
+                + F.relu(dt_val - dt_hi).square().mean()
+            )
             range_loss = F.relu(u - u_hi).square().mean() + F.relu(u_lo - u).square().mean()
             oor = float(((u > u_hi) | (u < u_lo)).float().mean().item())
         else:
+            # Static decay is softplus/exp of plaintext per-head constants: always inside (0, 1).
+            stab_loss = dt_val.new_zeros(())
             range_loss = dt_val.new_zeros(())
             oor = 0.0
         self._record_aux(
@@ -1093,10 +1106,7 @@ class FHEMamba2Mixer(FHEPolyModule):
         self.conv_dim: int = int(
             getattr(orig_mixer, "conv_dim", self.intermediate_size + 2 * self.n_groups * self.ssm_state_size)
         )
-        raw_limit = getattr(orig_mixer, "time_step_limit", (0.0, float("inf")))
-        self.time_step_limit: tuple[float, float] = (float(raw_limit[0]), float(raw_limit[1]))
-        self.time_step_min: float = float(getattr(orig_mixer, "time_step_min", 0.001))
-        self.time_step_max: float = float(getattr(orig_mixer, "time_step_max", 0.1))
+        self.time_step_limit: tuple[float, float] = resolve_time_step_limit(orig_mixer)
         self.use_bias: bool = bool(getattr(orig_mixer, "use_bias", False))
 
         # Polynomial operators (non-persistent buffers when learnable=False -> zero extra state_dict keys)
