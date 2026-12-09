@@ -74,11 +74,15 @@ func (g *slotCoeffGetter) GetSingleCoefficient(pol commonpoly.Polynomial, k int)
 	return pol.Coeffs[k]
 }
 
-func newSlotPolyEvaluator(params ckks.Parameters, eval *ckks.Evaluator, slots int) *ckkspoly.Evaluator {
-	pe := ckkspoly.NewEvaluator(params, eval)
-	pe.Evaluator.CoefficientGetter = &slotCoeffGetter{
-		values: make([]*bignum.Complex, slots),
+// polyEvaluator returns Lattigo's polynomial evaluator on ctx's counting evaluator. With slots > 0
+// it reads per-slot coefficients for a ciphertext of that many slots (PolynomialVector).
+func polyEvaluator(ctx *CKKSContext, slots int) *ckkspoly.Evaluator {
+	pe := ckkspoly.NewEvaluator(ctx.Params, ctx.Eval)
+	pe.Evaluator.Evaluator = countingEvaluator{Evaluator: ctx.Eval, st: ctx.ops}
+	if slots > 0 {
+		pe.Evaluator.CoefficientGetter = &slotCoeffGetter{values: make([]*bignum.Complex, slots)}
 	}
+	ctx.ops.polyEvals.Add(1)
 	return pe
 }
 
@@ -141,7 +145,7 @@ func EvalChebyshevNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, coeffs []floa
 	}
 
 	poly := bignum.NewPolynomial(bignum.Chebyshev, coeffs, [2]float64{-1, 1})
-	pe := ckkspoly.NewEvaluator(ctx.Params, ctx.Eval)
+	pe := polyEvaluator(ctx, 0)
 	out, err := pe.Evaluate(t, poly, ctx.Params.DefaultScale())
 	if err != nil {
 		return nil, fmt.Errorf("evaluate cheb(deg=%d) at level %d: %w", deg, t.Level(), err)
@@ -223,7 +227,7 @@ func EvalChebyshevVectorNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, polys [
 	if err != nil {
 		return nil, fmt.Errorf("build polynomial vector: %w", err)
 	}
-	pe := newSlotPolyEvaluator(ctx.Params, ctx.Eval, slots)
+	pe := polyEvaluator(ctx, slots)
 	out, err := pe.Evaluate(t, polyVec, ctx.Params.DefaultScale())
 	if err != nil {
 		return nil, fmt.Errorf("evaluate cheb vector(deg=%d) at level %d: %w", deg, t.Level(), err)
@@ -278,7 +282,7 @@ func EvalChebyshevVectorPairNormalized(
 	}
 
 	slots := t.Slots()
-	pe := newSlotPolyEvaluator(ctx.Params, ctx.Eval, slots)
+	pe := polyEvaluator(ctx, slots)
 	pb := commonpoly.NewPowerBasis(t, bignum.Chebyshev)
 
 	outA, err := pe.EvaluateFromPowerBasis(pb, vecA, ctx.Params.DefaultScale())

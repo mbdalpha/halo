@@ -128,6 +128,7 @@ type BlockReceipt struct {
 	GaloisKeys     int                `json:"galois_keys"`
 	Workers        int                `json:"workers"`
 	RefreshStats                      // bootstraps (bootstrapping profiles only)
+	OpCounts       OpCounts           `json:"op_counts"`
 	PhaseTimesS    map[string]float64 `json:"phase_times_s,omitempty"`
 	BlockErrors                       // vs the fixture's expected output and SSM state
 	KeygenTimeS    float64            `json:"keygen_time_s"`
@@ -389,6 +390,7 @@ func VerifyFixture(f *BlockFixture, profile ProfileName, tol float64, workers in
 		GaloisKeys:     ctx.GaloisKeys,
 		Workers:        ctx.Workers,
 		RefreshStats:   ctx.RefreshStats(),
+		OpCounts:       ctx.OpCounts(),
 		PhaseTimesS:    c.phases(),
 		BlockErrors:    errs,
 		KeygenTimeS:    keygen,
@@ -407,16 +409,17 @@ func VerifyFixture(f *BlockFixture, profile ProfileName, tol float64, workers in
 
 // StackLayerReceipt is one layer of a chained encrypted run.
 type StackLayerReceipt struct {
-	BlockName      string  `json:"block_name"`
-	BlockType      string  `json:"block_type"`
-	LayerIndex     int     `json:"layer_index"`
-	Mode           string  `json:"mode"`
-	FixtureSHA256  string  `json:"fixture_sha256"`
-	StateEncryptS  float64 `json:"state_encrypt_time_s"`
-	EvalTimeS      float64 `json:"eval_time_s"`
-	Bootstraps     int     `json:"bootstraps"`
-	BootstrapTimeS float64 `json:"bootstrap_time_s"`
-	OutputLevel    int     `json:"output_level"`
+	BlockName      string   `json:"block_name"`
+	BlockType      string   `json:"block_type"`
+	LayerIndex     int      `json:"layer_index"`
+	Mode           string   `json:"mode"`
+	FixtureSHA256  string   `json:"fixture_sha256"`
+	StateEncryptS  float64  `json:"state_encrypt_time_s"`
+	EvalTimeS      float64  `json:"eval_time_s"`
+	Bootstraps     int      `json:"bootstraps"`
+	BootstrapTimeS float64  `json:"bootstrap_time_s"`
+	OpCounts       OpCounts `json:"op_counts"`
+	OutputLevel    int      `json:"output_level"`
 	BlockErrors
 
 	Observed      []float64 `json:"-"`
@@ -438,6 +441,7 @@ type StackReceipt struct {
 	DecryptTimeS      float64              `json:"decrypt_time_s"`
 	WallTimeS         float64              `json:"wall_time_s"`
 	RefreshStats                           // totals over the stack
+	OpCounts          OpCounts             `json:"op_counts"`
 	Layers            []*StackLayerReceipt `json:"layers"`
 	Tolerance         float64              `json:"tolerance"`
 	Passed            bool                 `json:"passed"`
@@ -493,7 +497,7 @@ func VerifyStack(fixtures []*BlockFixture, profile ProfileName, tol float64, wor
 			return nil, err
 		}
 		layer.StateEncryptS = tm.lap()
-		before := ctx.RefreshStats()
+		before, opsBefore := ctx.RefreshStats(), ctx.OpCounts()
 		if outputs[i], err = c.eval(ctx, xs); err != nil {
 			return nil, fmt.Errorf("stack layer %s: %w", f.BlockName, err)
 		}
@@ -501,6 +505,7 @@ func VerifyStack(fixtures []*BlockFixture, profile ProfileName, tol float64, wor
 		after := ctx.RefreshStats()
 		layer.Bootstraps = after.Bootstraps - before.Bootstraps
 		layer.BootstrapTimeS = after.BootstrapTimeS - before.BootstrapTimeS
+		layer.OpCounts = ctx.OpCounts().Sub(opsBefore)
 		layer.OutputLevel = outputs[i][0].Level()
 		fmt.Fprintf(os.Stderr, "[stack] %s eval=%.1fs bootstraps=%d (%.1fs) output_level=%d\n",
 			f.BlockName, layer.EvalTimeS, layer.Bootstraps, layer.BootstrapTimeS, layer.OutputLevel)
@@ -525,6 +530,7 @@ func VerifyStack(fixtures []*BlockFixture, profile ProfileName, tol float64, wor
 	rec.Passed = rec.Layers[len(rec.Layers)-1].within(tol)
 	rec.DecryptTimeS = tm.lap()
 	rec.RefreshStats = ctx.RefreshStats()
+	rec.OpCounts = ctx.OpCounts()
 	rec.WallTimeS = time.Since(tm.start).Seconds()
 	return rec, nil
 }

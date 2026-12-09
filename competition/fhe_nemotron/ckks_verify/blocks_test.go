@@ -810,3 +810,39 @@ func TestStackBootstrapped(t *testing.T) {
 		t.Fatalf("stack final max_abs=%.3e >= %.1e", rec.Layers[len(rec.Layers)-1].MaxAbsError, rec.Tolerance)
 	}
 }
+
+// TestRefreshRanges bootstraps messages of very different magnitudes (one needing a lowered
+// encoding scale) and checks the refreshed values relative to their range.
+func TestRefreshRanges(t *testing.T) {
+	if testing.Short() {
+		t.Skip("bootstrapping keys at N=2^16 take minutes")
+	}
+	slots := 64
+	ctx, err := NewCKKSContext(ProfileBoot16, slots, nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rng := rand.New(rand.NewSource(7))
+	for _, peak := range []float64{0.01, 3, 900, 5e4} {
+		vals := makeRandVec(rng, slots, peak/3)
+		vals[0] = peak
+		ct, err := ctx.Encrypt(vals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		low := ctx.DropTo(ct, 2)
+		fresh, err := ctx.Ready(low, 6)
+		if err != nil {
+			t.Fatalf("peak %g: %v", peak, err)
+		}
+		got, err := ctx.Decrypt(fresh, slots)
+		if err != nil {
+			t.Fatal(err)
+		}
+		maxAbs, _, _, _ := ComputeErrorMetrics(got, vals)
+		t.Logf("peak=%g level %d -> %d max_abs=%.3e relative_to_peak=%.3e", peak, low.Level(), fresh.Level(), maxAbs, maxAbs/peak)
+		if fresh.Level() < 7 || maxAbs > 1e-5*math.Max(1, peak) {
+			t.Fatalf("peak %g: level %d, max_abs %.3e", peak, fresh.Level(), maxAbs)
+		}
+	}
+}

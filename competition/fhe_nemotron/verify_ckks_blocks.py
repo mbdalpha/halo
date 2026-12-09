@@ -131,6 +131,7 @@ def _block_entry(record: dict[str, Any], go_block: dict[str, Any], decrypted_dir
             "bootstraps": go_block["bootstraps"],
             "bootstrap_time_s": go_block["bootstrap_time_s"],
             "max_refresh_log_range": go_block["max_refresh_log_range"],
+            "op_counts": go_block["op_counts"],
         },
         "errors_vs_pytorch_student": errors,
         "ssm_state_errors_vs_pytorch_student": state_errors,
@@ -165,6 +166,7 @@ def _stack_entry(records: list[dict[str, Any]], go_stack: dict[str, Any], decryp
             "state_encrypt_time_s": go_layer["state_encrypt_time_s"],
             "bootstraps": go_layer["bootstraps"],
             "bootstrap_time_s": go_layer["bootstrap_time_s"],
+            "op_counts": go_layer["op_counts"],
             "output_level": go_layer["output_level"],
             "errors_vs_pytorch_student": errors,
             "ssm_state_errors_vs_pytorch_student": state_errors,
@@ -197,18 +199,31 @@ NEMOTRON_LAYER_COUNTS = {"mamba": 21, "mlp": 17, "attention": 4}
 ATTENTION_CONTEXTS = (8, 128, 512, 2048)
 
 
-def extrapolate(stack: dict[str, Any], attention: dict[str, Any], leveled: dict[str, Any]) -> dict[str, Any]:
+def gpu_seconds(ops: dict[str, float], bootstraps: float, gpu: dict[str, float], *, encode: bool) -> float:
+    """Price counted CKKS primitives at one GPU's measured per-primitive medians (milliseconds), run one after
+    another. A ct x ct product carries its relinearization and rescale; every other rescale is priced alone;
+    scalar products are priced as plaintext products (an upper bound)."""
+    rescale_ms = max(gpu["ptmul_rescale_ms"] - gpu["ptmul_ms"], 0.0)
+    ms = (bootstraps * gpu["bootstrap_ms"] + ops["rotations"] * gpu["rotate_ms"]
+          + ops["ct_muls"] * gpu["ctmul_relin_rescale_ms"] + (ops["pt_muls"] + ops["const_muls"]) * gpu["ptmul_ms"]
+          + max(ops["rescales"] - ops["ct_muls"], 0) * rescale_ms + (ops["encodes"] * gpu["encode_ms"] if encode else 0.0))
+    return ms / 1000.0
+
+
+def extrapolate(stack: dict[str, Any], attention: dict[str, Any], leveled: dict[str, Any],
+                gpu: dict[str, Any] | None = None) -> dict[str, Any]:
     """Per-token cost of all 42 layers from measured per-layer numbers (see ``method``)."""
     layers = stack["stack"]["layers"]
     ck = stack["stack"]["ckks"]
     t_boot = ck["bootstrap_time_s"] / ck["bootstraps"]
 
-    def per_type(kind: str) -> dict[str, float]:
+    def per_type(kind: str) -> dict[str, Any]:
         ls = [l for l in layers if l["block_type"] == kind]
         return {
             "layers_measured": [l["layer_index"] for l in ls],
             "eval_s": float(np.mean([l["eval_time_s"] for l in ls])),
             "bootstraps": float(np.mean([l["bootstraps"] for l in ls])),
+            "op_counts": {k: float(np.mean([l["op_counts"][k] for l in ls])) for k in ls[0]["op_counts"]},
         }
 
     mamba, mlp = per_type("mamba"), per_type("mlp")
@@ -237,6 +252,36 @@ def extrapolate(stack: dict[str, Any], attention: dict[str, Any], leveled: dict[
             "total_s_per_token": total,
             "bootstraps_per_token": boots,
             "share_mamba_state_refresh": n["mamba"] * state_refresh["time_s"] / total,
+        }
+    gpu_part = None
+    if gpu is not None:
+        keys = ("rotations", "ct_muls", "pt_muls", "const_muls", "rescales", "encodes")
+        tok_ops = {k: (ph[f"project_{k}"] + ph[f"finalize_{k}"]) / tokens for k in keys}
+        pair_ops = {k: ph[f"pairs_{k}"] / pairs for k in keys}
+        by_ctx = {}
+        for encode in (False, True):
+            g_mamba = gpu_seconds(mamba["op_counts"], mamba["bootstraps"] + d_state, gpu, encode=encode)
+            g_mlp = gpu_seconds(mlp["op_counts"], mlp["bootstraps"], gpu, encode=encode)
+            g_tok = gpu_seconds(tok_ops, a_boot_tok, gpu, encode=encode)
+            g_pair = gpu_seconds(pair_ops, a_boot_pair, gpu, encode=encode)
+            label = "with_weight_encoding" if encode else "weights_pre_encoded"
+            by_ctx[label] = {
+                "mamba_layer_s_incl_state_refresh": g_mamba,
+                "mlp_layer_s": g_mlp,
+                "attention_per_token_s": g_tok,
+                "attention_per_pair_s": g_pair,
+                "total_s_per_token": {str(L): n["mamba"] * g_mamba + n["mlp"] * g_mlp + n["attention"] * (g_tok + L * g_pair)
+                                      for L in ATTENTION_CONTEXTS},
+            }
+        gpu_part = {
+            "label": "MODELLED, not end-to-end GPU execution: CPU-run op counts x GPU per-primitive medians",
+            "gpu_primitives": gpu,
+            "method": "every primitive the CPU circuits ran (counted in the Go context and inside Lattigo's polynomial "
+                      "evaluator) priced at the GPU's median time for that primitive at the post-bootstrap level, run "
+                      "sequentially on one stream; Mamba state refresh = ssm_state_size bootstraps per layer per token; "
+                      "the GPU bootstrap is HEonGPU's full-slot (2^15) regular bootstrap, the CPU circuits bootstrap "
+                      "2^13-2^14 slots",
+            **by_ctx,
         }
     depth = {k: blocks[k]["ckks"]["levels_consumed"] for k in ("mamba", "mlp", "attention")}
     total_depth = sum(n[k] * depth[k] for k in depth)
@@ -268,6 +313,7 @@ def extrapolate(stack: dict[str, Any], attention: dict[str, Any], leveled: dict[
             "bootstraps_per_pair": a_boot_pair,
         },
         "per_token_by_attention_context": per_context,
+        "gpu_model": gpu_part,
         "levels": {
             "per_layer_depth_leveled_full16": depth,
             "total_depth_42_layers": total_depth,
@@ -305,11 +351,13 @@ def main() -> int:
         ex.add_argument("--stack", type=Path, required=True, help="bootstrapped stack receipt")
         ex.add_argument("--attention", type=Path, required=True, help="bootstrapped attention block receipt")
         ex.add_argument("--leveled", type=Path, required=True, help="leveled per-block receipt (depths)")
+        ex.add_argument("--gpu", type=Path, default=None, help="GPU primitive benchmark JSON")
         ex.add_argument("--out", type=Path, required=True)
         a = ex.parse_args()
         load = lambda p: json.loads(p.read_text())  # noqa: E731
-        result = extrapolate(load(a.stack), load(a.attention), load(a.leveled))
-        result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (a.stack, a.attention, a.leveled)}
+        result = extrapolate(load(a.stack), load(a.attention), load(a.leveled), load(a.gpu) if a.gpu else None)
+        inputs = [p for p in (a.stack, a.attention, a.leveled, a.gpu) if p]
+        result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
         a.out.write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result["per_token_by_attention_context"], indent=1))
         return 0

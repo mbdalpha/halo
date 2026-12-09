@@ -741,12 +741,22 @@ func (a *attentionCircuit) eval(ctx *CKKSContext, xs []*rlwe.Ciphertext) ([]*rlw
 		}
 	}
 
-	phase := func(name string, start time.Time, before RefreshStats) {
-		after := ctx.RefreshStats()
-		a.phaseS[name+"_s"] = time.Since(start).Seconds()
-		a.phaseS[name+"_bootstraps"] = float64(after.Bootstraps - before.Bootstraps)
+	type mark struct {
+		at    time.Time
+		boots RefreshStats
+		ops   OpCounts
 	}
-	start, before := time.Now(), ctx.RefreshStats()
+	now := func() mark { return mark{time.Now(), ctx.RefreshStats(), ctx.OpCounts()} }
+	phase := func(name string, from mark) {
+		a.phaseS[name+"_s"] = time.Since(from.at).Seconds()
+		a.phaseS[name+"_bootstraps"] = float64(ctx.RefreshStats().Bootstraps - from.boots.Bootstraps)
+		d := ctx.OpCounts().Sub(from.ops)
+		for k, v := range map[string]int64{"rotations": d.Rotations, "ct_muls": d.CtMuls, "pt_muls": d.PtMuls,
+			"const_muls": d.ConstMuls, "rescales": d.Rescales, "encodes": d.Encodes} {
+			a.phaseS[name+"_"+k] = float64(v)
+		}
+	}
+	from := now()
 	xFresh := make([]*rlwe.Ciphertext, a.seqLen)
 	qCts := make([]*rlwe.Ciphertext, a.seqLen)
 	kCts := make([]*rlwe.Ciphertext, a.seqLen)
@@ -780,9 +790,9 @@ func (a *attentionCircuit) eval(ctx *CKKSContext, xs []*rlwe.Ciphertext) ([]*rlw
 			}
 		}
 	}
-	phase("project", start, before)
+	phase("project", from)
 
-	start, before = time.Now(), ctx.RefreshStats()
+	from = now()
 	type pair struct{ i, j int }
 	var pairs []pair
 	for i := 0; i < a.seqLen; i++ {
@@ -824,11 +834,11 @@ func (a *attentionCircuit) eval(ctx *CKKSContext, xs []*rlwe.Ciphertext) ([]*rlw
 	if err != nil {
 		return nil, fmt.Errorf("Attn scores: %w", err)
 	}
-	phase("pairs", start, before)
+	phase("pairs", from)
 	a.phaseS["pairs"] = float64(len(pairs))
 	a.phaseS["tokens"] = float64(a.seqLen)
 
-	start, before = time.Now(), ctx.RefreshStats()
+	from = now()
 	outCts := make([]*rlwe.Ciphertext, a.seqLen)
 	k := 0
 	for i := 0; i < a.seqLen; i++ {
@@ -869,6 +879,6 @@ func (a *attentionCircuit) eval(ctx *CKKSContext, xs []*rlwe.Ciphertext) ([]*rlw
 			return nil, fmt.Errorf("Attn residual(%d): %w", i, err)
 		}
 	}
-	phase("finalize", start, before)
+	phase("finalize", from)
 	return outCts, nil
 }

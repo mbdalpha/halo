@@ -46,9 +46,9 @@ func (t *levelTracker) record(level int) {
 	t.mu.Unlock()
 }
 
-// maxRefreshLogRange bounds log2 of the message range a refresh accepts: the bootstrapping input
-// scale 2^(40+k) must stay below Q[0]/2^LogMessageRatio = 2^52.
-const maxRefreshLogRange = 11
+// maxRefreshLogScale bounds log2 of the bootstrapping input scale at level 0: it must stay below
+// Q[0]/2^LogMessageRatio = 2^52 and be an exact power of two.
+const maxRefreshLogScale = 51
 
 type refreshEntry struct {
 	once sync.Once
@@ -94,6 +94,7 @@ type CKKSContext struct {
 	GaloisKeys int
 	levels     *levelTracker
 	refr       *refresher
+	ops        *opStats
 	pool       []*CKKSContext
 }
 
@@ -162,6 +163,7 @@ func NewCKKSContext(profile ProfileName, slots int, rotOffsets []int, workers in
 		GaloisKeys: len(galEls),
 		levels:     &levelTracker{min: params.MaxLevel()},
 		refr:       refr,
+		ops:        &opStats{},
 	}, nil
 }
 
@@ -267,18 +269,16 @@ func (c *CKKSContext) Fresh(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
 	return c.Ready(ct, c.Params.MaxLevel()-c.reserve())
 }
 
-// bootstrap refreshes ct. The message is divided by 2^k for Bootstrap and multiplied back
-// exactly afterwards, with 2^k >= 1.25 max|m|. k is read with the secret key; a deployment uses
-// a calibrated bound instead, and the receipts record every k.
+// bootstrap refreshes ct. Bootstrap needs |m| <= 1 at an exact power-of-two scale, so the message is
+// divided by 2^k (2^k >= 1.25 max|m|) by relabelling the scale, and multiplied back exactly afterwards.
+// Above 2^(51-40) the encoding scale itself is lowered by 2^e so the relabelled scale stays <= 2^51.
+// k is read with the secret key; a deployment uses a calibrated bound instead, and the receipts record every k.
 func (c *CKKSContext) bootstrap(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
 	if ct.Level() < 1 {
 		return nil, fmt.Errorf("refresh needs a level-1 ciphertext to set an exact scale, got level 0")
 	}
 	in := ct.CopyNew()
 	c.Eval.DropLevel(in, in.Level()-1)
-	if err := c.Eval.SetScale(in, c.Params.DefaultScale()); err != nil {
-		return nil, fmt.Errorf("refresh scale: %w", err)
-	}
 	vals, err := c.Decrypt(in, in.Slots())
 	if err != nil {
 		return nil, err
@@ -288,10 +288,17 @@ func (c *CKKSContext) bootstrap(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
 		maxAbs = math.Max(maxAbs, math.Abs(v))
 	}
 	k := max(0, int(math.Ceil(math.Log2(1.25*maxAbs))))
-	if k > maxRefreshLogRange {
-		return nil, fmt.Errorf("refresh input max|m|=%.4g exceeds the bootstrappable range 2^%d", maxAbs, maxRefreshLogRange)
+	logScale := c.Params.LogDefaultScale()
+	e := max(0, logScale+k-maxRefreshLogScale)
+	if logScale-e < 20 {
+		return nil, fmt.Errorf("refresh input max|m|=%.4g is too large to bootstrap", maxAbs)
 	}
-	in.Scale = in.Scale.Mul(rlwe.NewScale(math.Exp2(float64(k))))
+	c.ops.constMuls.Add(1)
+	c.ops.rescales.Add(1)
+	if err := c.Eval.SetScale(in, rlwe.NewScale(math.Exp2(float64(logScale-e)))); err != nil {
+		return nil, fmt.Errorf("refresh scale: %w", err)
+	}
+	in.Scale = rlwe.NewScale(math.Exp2(float64(logScale - e + k)))
 
 	r := c.refr
 	r.mu.Lock()
@@ -311,6 +318,9 @@ func (c *CKKSContext) bootstrap(ct *rlwe.Ciphertext) (*rlwe.Ciphertext, error) {
 	}
 	return out, nil
 }
+
+// OpCounts returns the primitive counters so far (bootstraps are in RefreshStats).
+func (c *CKKSContext) OpCounts() OpCounts { return c.ops.snapshot() }
 
 // RefreshStats returns the bootstrap counters so far (zero on a leveled profile).
 func (c *CKKSContext) RefreshStats() RefreshStats {
@@ -397,6 +407,9 @@ func (c *CKKSContext) MulPlainRescale(ct *rlwe.Ciphertext, vec []float64, target
 	if err := c.Encoder.Encode(vec, pt); err != nil {
 		return nil, fmt.Errorf("encode plain vector: %w", err)
 	}
+	c.ops.encodes.Add(1)
+	c.ops.ptMuls.Add(1)
+	c.ops.rescales.Add(1)
 	out, err := c.Eval.MulNew(ct, pt)
 	if err != nil {
 		return nil, fmt.Errorf("mul plain: %w", err)
@@ -433,6 +446,8 @@ func (c *CKKSContext) MulRelinRescale(a, b *rlwe.Ciphertext) (*rlwe.Ciphertext, 
 	} else if b.Level() > a.Level() {
 		bUse = c.DropTo(b, a.Level())
 	}
+	c.ops.ctMuls.Add(1)
+	c.ops.rescales.Add(1)
 	out, err := c.Eval.MulRelinNew(aUse, bUse)
 	if err != nil {
 		return nil, fmt.Errorf("mul relin: %w", err)
@@ -477,6 +492,7 @@ func (c *CKKSContext) RotateLeft(ct *rlwe.Ciphertext, k int) (*rlwe.Ciphertext, 
 	if r == 0 {
 		return ct.CopyNew(), nil
 	}
+	c.ops.rotations.Add(1)
 	return c.Eval.RotateNew(ct, r)
 }
 

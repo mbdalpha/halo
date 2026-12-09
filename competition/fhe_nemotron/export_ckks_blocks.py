@@ -9,8 +9,10 @@ the carried Mamba states, and the PyTorch polynomial student's output for that i
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,9 @@ from competition.fhe_nemotron.schema import (
     DEFAULT_BASE_REVISION,
     FHECircuitConfig,
     _infer_block_type,
+    _np_inv,
+    eval_chebyshev_torch,
+    fit_chebyshev_1d,
 )
 
 FIXTURE_SCHEMA_VERSION = 2
@@ -115,86 +120,208 @@ class _MinMax:
         self.lo = lo if self.lo is None else torch.minimum(self.lo, lo)
         self.hi = hi if self.hi is None else torch.maximum(self.hi, hi)
 
-    def finish(self) -> dict[str, float] | list[dict[str, float]]:
+    def finish(self) -> dict[str, float] | list[dict[str, float]] | None:
+        if self.lo is None:
+            return None
         recs = [{"min": float(a), "max": float(b)} for a, b in zip(self.lo, self.hi, strict=True)]
         return recs if self.columns > 1 else recs[0]
+
+
+def _norm_hook(stats: _MinMax, eps: float):
+    return lambda _m, args: stats.add(args[0].float().square().mean(-1) + eps)
+
+
+def _hook_layer(layer: nn.Module, handles: list) -> dict[str, Any]:
+    """Register min/max hooks on every approximated op's input of one block (stock or student)."""
+    bt = _infer_block_type(layer)
+    rec: dict[str, Any] = {"block_type": bt, "norm_v": _MinMax()}
+    handles.append(layer.norm.register_forward_pre_hook(_norm_hook(rec["norm_v"], float(layer.norm.variance_epsilon))))
+    mixer = layer.mixer
+    if bt == "mlp":
+        rec["relu2_x"] = _MinMax()
+        handles.append(mixer.up_proj.register_forward_hook(lambda _m, _a, out, s=rec["relu2_x"]: s.add(out)))
+    elif bt == "mamba":
+        heads, inner, conv_dim, conv = mixer.num_heads, mixer.intermediate_size, mixer.conv_dim, mixer.conv1d
+        rec |= {
+            "conv_silu_x": _MinMax(), "gate_silu_x": _MinMax(), "decay_u": _MinMax(heads),
+            "group_norm_v": _MinMax(mixer.n_groups), "A_log": mixer.A_log.detach().float().tolist(),
+            "time_step_limit": [float(v) for v in mixer.time_step_limit],
+        }
+
+        def in_proj_hook(_m, _a, out):
+            gate, xbc, dt_raw = out.split([inner, conv_dim, heads], dim=-1)
+            rec["gate_silu_x"].add(gate)
+            pre = F.conv1d(xbc.transpose(1, 2), conv.weight, conv.bias, padding=conv.kernel_size[0] - 1,
+                           groups=conv_dim)[..., : xbc.shape[1]]
+            rec["conv_silu_x"].add(pre)
+            rec["decay_u"].add(dt_raw.float() + mixer.dt_bias.float())
+
+        def group_norm_hook(_m, args):
+            y, gate = args[0].float(), args[1].float()
+            g = (y * F.silu(gate)).reshape(*y.shape[:-1], -1, mixer.norm.group_size)
+            rec["group_norm_v"].add(g.square().mean(-1) + float(mixer.norm.variance_epsilon))
+
+        handles.append(mixer.in_proj.register_forward_hook(in_proj_hook))
+        handles.append(mixer.norm.register_forward_pre_hook(group_norm_hook))
+    else:
+        heads = mixer.config.num_attention_heads
+        rec |= {"row_max": _MinMax(heads), "row_lse": _MinMax(heads), "z_student": _MinMax(heads)}
+
+        def attn_hook(module, args, kwargs):
+            h = kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]
+            bsz, t, _ = h.shape
+            q = module.q_proj(h).view(bsz, t, -1, module.head_dim).transpose(1, 2).float()
+            k = module.k_proj(h).view(bsz, t, -1, module.head_dim).transpose(1, 2).float()
+            k = k.repeat_interleave(module.num_key_value_groups, dim=1)
+            s = (q @ k.transpose(-1, -2)) * module.scaling
+            causal = torch.ones(t, t, dtype=torch.bool).tril()
+            masked = s.masked_fill(~causal, float("-inf"))
+            rec["row_max"].add(masked.amax(-1).permute(0, 2, 1))
+            rec["row_lse"].add(torch.logsumexp(masked, dim=-1).permute(0, 2, 1))
+            if hasattr(module, "exp_cheb_coeffs"):
+                shifted = s - module.shift_m.view(1, -1, 1, 1)
+                w = eval_chebyshev_torch(shifted, -module.logit_range_B, 0.0, module.exp_cheb_coeffs, cast_back=False)
+                rec["z_student"].add((w * causal).sum(-1).permute(0, 2, 1))
+
+        handles.append(mixer.register_forward_pre_hook(attn_hook, with_kwargs=True))
+    return rec
+
+
+def _finish_layer(rec: dict[str, Any]) -> dict[str, Any]:
+    out = {k: (v.finish() if isinstance(v, _MinMax) else v) for k, v in rec.items()}
+    if rec["block_type"] == "attention":
+        z = out.pop("z_student") or [None] * len(out["row_max"])
+        out["attn_heads"] = [{"row_max": m, "row_lse": l, "z_student": zz}
+                             for m, l, zz in zip(out.pop("row_max"), out.pop("row_lse"), z, strict=True)]
+    return out
 
 
 def profile_prompt(model: nn.Module, input_ids: torch.Tensor, model_id: str, revision: str | None) -> dict[str, Any]:
     """Min/max of every approximated op's input on the stock model over ``input_ids``, in the profile layout
     ``calibrate_ckks.build_calibrated_config`` reads."""
     backbone, final_norm_attr = get_nemotron_backbone(model)
-    sites: dict[str, dict[str, Any]] = {}
-    handles = []
-
-    def norm_hook(stats: _MinMax, eps: float):
-        return lambda _m, args: stats.add(args[0].float().square().mean(-1) + eps)
-
-    for idx, layer in enumerate(backbone.layers):
-        bt = _infer_block_type(layer)
-        rec: dict[str, Any] = {"block_type": bt, "norm_v": _MinMax()}
-        handles.append(layer.norm.register_forward_pre_hook(norm_hook(rec["norm_v"], float(layer.norm.variance_epsilon))))
-        mixer = layer.mixer
-        if bt == "mlp":
-            rec["relu2_x"] = _MinMax()
-            handles.append(mixer.up_proj.register_forward_hook(lambda _m, _a, out, s=rec["relu2_x"]: s.add(out)))
-        elif bt == "mamba":
-            heads, inner, conv_dim, conv = mixer.num_heads, mixer.intermediate_size, mixer.conv_dim, mixer.conv1d
-            rec |= {
-                "conv_silu_x": _MinMax(), "gate_silu_x": _MinMax(), "decay_u": _MinMax(heads),
-                "group_norm_v": _MinMax(mixer.n_groups), "A_log": mixer.A_log.detach().float().tolist(),
-                "time_step_limit": [float(v) for v in mixer.time_step_limit],
-            }
-
-            def in_proj_hook(_m, _a, out, rec=rec, mixer=mixer, heads=heads, inner=inner, conv_dim=conv_dim, conv=conv):
-                gate, xbc, dt_raw = out.split([inner, conv_dim, heads], dim=-1)
-                rec["gate_silu_x"].add(gate)
-                pre = F.conv1d(xbc.transpose(1, 2), conv.weight, conv.bias, padding=conv.kernel_size[0] - 1,
-                               groups=conv_dim)[..., : xbc.shape[1]]
-                rec["conv_silu_x"].add(pre)
-                rec["decay_u"].add(dt_raw.float() + mixer.dt_bias.float())
-
-            def group_norm_hook(_m, args, rec=rec, norm=mixer.norm):
-                y, gate = args[0].float(), args[1].float()
-                g = (y * F.silu(gate)).reshape(*y.shape[:-1], -1, norm.group_size)
-                rec["group_norm_v"].add(g.square().mean(-1) + float(norm.variance_epsilon))
-
-            handles.append(mixer.in_proj.register_forward_hook(in_proj_hook))
-            handles.append(mixer.norm.register_forward_pre_hook(group_norm_hook))
-        else:
-            heads = mixer.config.num_attention_heads
-            rec |= {"row_max": _MinMax(heads), "row_lse": _MinMax(heads)}
-
-            def attn_hook(module, args, kwargs, rec=rec):
-                h = kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]
-                bsz, t, _ = h.shape
-                q = module.q_proj(h).view(bsz, t, -1, module.head_dim).transpose(1, 2).float()
-                k = module.k_proj(h).view(bsz, t, -1, module.head_dim).transpose(1, 2).float()
-                k = k.repeat_interleave(module.num_key_value_groups, dim=1)
-                s = (q @ k.transpose(-1, -2)) * module.scaling
-                masked = s.masked_fill(~torch.ones(t, t, dtype=torch.bool).tril(), float("-inf"))
-                rec["row_max"].add(masked.amax(-1).permute(0, 2, 1))
-                rec["row_lse"].add(torch.logsumexp(masked, dim=-1).permute(0, 2, 1))
-
-            handles.append(mixer.register_forward_pre_hook(attn_hook, with_kwargs=True))
-        sites[str(idx)] = rec
+    handles: list = []
+    sites = {str(idx): _hook_layer(layer, handles) for idx, layer in enumerate(backbone.layers)}
     final = _MinMax()
     final_norm = getattr(backbone, final_norm_attr)
-    handles.append(final_norm.register_forward_pre_hook(norm_hook(final, float(final_norm.variance_epsilon))))
+    handles.append(final_norm.register_forward_pre_hook(_norm_hook(final, float(final_norm.variance_epsilon))))
     try:
         with torch.no_grad():
             model(input_ids=input_ids, use_cache=False)
     finally:
         for h in handles:
             h.remove()
-
-    layers = {}
-    for key, rec in sites.items():
-        out = {k: (v.finish() if isinstance(v, _MinMax) else v) for k, v in rec.items()}
-        if rec["block_type"] == "attention":
-            out["attn_heads"] = [{"row_max": m, "row_lse": l} for m, l in zip(out.pop("row_max"), out.pop("row_lse"), strict=True)]
-        layers[key] = out
+    layers = {key: _finish_layer(rec) for key, rec in sites.items()}
     return {"layers": layers, "final_norm_v": final.finish(), "model": model_id, "revision": revision}
+
+
+def _run_block(layer: nn.Module, x: torch.Tensor) -> torch.Tensor:
+    """One block's full-sequence output ``x + mixer(norm(x))`` (Mamba as a prefill)."""
+    with torch.no_grad():
+        out = layer.mixer(layer.norm(x))
+    return x + (out[0] if isinstance(out, tuple) else out)
+
+
+def profile_layer(layer: nn.Module, x: torch.Tensor) -> dict[str, Any]:
+    """Min/max of the op inputs of one (student) block run on ``x``."""
+    handles: list = []
+    rec = _hook_layer(layer, handles)
+    try:
+        _run_block(layer, x)
+    finally:
+        for h in handles:
+            h.remove()
+    return _finish_layer(rec)
+
+
+def _union(a: Any, b: Any) -> Any:
+    """Widen min/max records in ``a`` to cover ``b`` (same layout); other values are kept from ``a``."""
+    if a is None:
+        return b
+    if isinstance(a, dict) and "min" in a and "max" in a and isinstance(b, dict):
+        return {"min": min(a["min"], b["min"]), "max": max(a["max"], b["max"])}
+    if isinstance(a, dict) and isinstance(b, dict):
+        return {k: (_union(v, b[k]) if k in b and b[k] is not None else v) for k, v in a.items()} | {
+            k: v for k, v in b.items() if k not in a}
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b) and a and isinstance(a[0], dict):
+        return [_union(x, y) for x, y in zip(a, b, strict=True)]
+    return a
+
+
+def _fit_student_denominators(cfg: FHECircuitConfig, profile: dict[str, Any], margin: float) -> None:
+    """Refit each attention head's 1/Z polynomial on the student's own polynomial denominators."""
+    for key, layer in profile["layers"].items():
+        attn = cfg.layers[key].attn if key in cfg.layers else None
+        if attn is None or attn.mode != "bounded_poly_exp":
+            continue
+        for h, head in enumerate(layer["attn_heads"]):
+            if head.get("z_student") is None:
+                continue
+            lo = max(head["z_student"]["min"] / (1.0 + margin), 1e-3)
+            hi = max(head["z_student"]["max"] * (1.0 + margin), 2 * lo)
+            attn.inv_sum_min[h], attn.inv_sum_max[h] = lo, hi
+            attn.inv_cheb_coeffs[h] = fit_chebyshev_1d(_np_inv, lo, hi, attn.inv_deg)
+
+
+def calibrate_per_layer(
+    stock: nn.Module, input_ids: torch.Tensor, model_id: str, revision: str | None, *, layers: list[int],
+    layer_inputs: dict[int, torch.Tensor] | None, preset: str, margin: float, max_passes: int = 8,
+) -> tuple[FHECircuitConfig, dict[str, int]]:
+    """Domains that hold every op's input of each requested layer on that layer's real input.
+
+    Starts from the stock model's per-op ranges on the prompt. For each layer in order it installs the circuit on a
+    copy, runs the student's block on its input (``layer_inputs[i]``, the stock hidden state, or for a stack the
+    previous student block's output starting from the embedding) and widens that layer's ranges until a pass widens
+    nothing. Returns the config and, per layer, the passes it took (negative: not settled after ``max_passes``)."""
+    profile = profile_prompt(stock, input_ids, model_id, revision)
+    backbone, _ = get_nemotron_backbone(stock)
+    passes: dict[str, int] = {}
+    if layer_inputs is None:
+        with torch.no_grad():
+            x = backbone.embeddings(input_ids).to(torch.float32)
+    for i in layers:
+        if layer_inputs is not None:
+            x = layer_inputs[i]
+        key = str(i)
+        for n in range(1, max_passes + 1):
+            cfg = build_calibrated_config(profile, preset, coverage="minmax", margin=margin)
+            _fit_student_denominators(cfg, profile, margin)
+            student = copy.deepcopy(stock)
+            install_fhe_circuit(student, cfg)
+            student.eval()
+            block = get_nemotron_backbone(student)[0].layers[i]
+            seen = profile_layer(block, x)
+            widened = _union(profile["layers"][key], seen)
+            if _has_nonfinite(widened):
+                raise ValueError(f"layer {i}: the student's op inputs are not finite on this prompt (pass {n})")
+            if widened == profile["layers"][key]:
+                passes[key] = n
+                break
+            profile["layers"][key] = widened
+            del student
+        else:
+            passes[key] = -max_passes
+            cfg = build_calibrated_config(profile, preset, coverage="minmax", margin=margin)
+            _fit_student_denominators(cfg, profile, margin)
+            student = copy.deepcopy(stock)
+            install_fhe_circuit(student, cfg)
+            student.eval()
+            block = get_nemotron_backbone(student)[0].layers[i]
+        if layer_inputs is None:
+            x = _run_block(block, x)
+        del student
+    return cfg, passes
+
+
+def _has_nonfinite(tree: Any) -> bool:
+    """Whether any min/max record is non-finite (time_step_limit may legitimately hold inf)."""
+    if isinstance(tree, dict):
+        if "min" in tree and "max" in tree:
+            return not (math.isfinite(tree["min"]) and math.isfinite(tree["max"]))
+        return any(_has_nonfinite(v) for v in tree.values())
+    if isinstance(tree, list):
+        return any(_has_nonfinite(v) for v in tree)
+    return False
 
 
 def capture_layer_inputs(model: nn.Module, input_ids: torch.Tensor, layers: list[int]) -> dict[int, torch.Tensor]:
@@ -486,13 +613,17 @@ def export_blocks(
         cfg = FHECircuitConfig.load(fhe_config)
         coeff_source = {"kind": "calibrated", "path": str(fhe_config), "sha256": hashlib.sha256(fhe_config.read_bytes()).hexdigest()}
     else:
-        # Schema-default domains overflow the student on real hidden states; fit domains on this prompt instead.
-        cfg = build_calibrated_config(profile_prompt(model, input_ids, model_id, revision), preset,
-                                      coverage="minmax", margin=calibration_margin)
+        # Schema-default (and stock-trajectory) domains overflow the untrained student on real hidden states.
+        cfg, passes = calibrate_per_layer(model, input_ids, model_id, revision, layers=layers,
+                                          layer_inputs=None if stack else hidden, preset=preset,
+                                          margin=calibration_margin)
         coeff_source = {
             "kind": "uncalibrated for the gate: WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
             "method": f"calibrate_ckks.build_calibrated_config(coverage='minmax', margin={calibration_margin}) on the stock "
-                      "model's per-op input min/max over the fixture prompt",
+                      "model's per-op input min/max over the prompt, then per requested layer widened to the student "
+                      "block's own op inputs on that layer's fixture input until a pass widens nothing; attention 1/Z "
+                      "refit on the student's polynomial denominators",
+            "passes_per_layer": passes,
             "preset": preset,
         }
     if cfg.poly_alpha != 1.0:
