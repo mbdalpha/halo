@@ -89,6 +89,8 @@ class CalibrationSpec:
     norm: str = "static"
     norm_deg: int = 7
     norm_margin: float = 1.0
+    # Mamba gated group norms (default: norm_margin). Their rare excursions run past block norms' (probe_dead_windows).
+    group_margin: float = -1.0
     norm_newton: int = 0
     # soft fits: the uniform grid's share of the least-squares weight
     soft_grid: float = 0.3
@@ -279,7 +281,8 @@ class Calibration:
         v_enc = v[self.encrypted(mod)]  # [N, groups]
         self._check(mod, "input variance", v_enc)
         s = self.spec
-        fits = [norm_poly(s.norm, v_enc[:, g], deg=s.norm_deg, margin=s.norm_margin, band=s.norm_band,
+        margin = s.group_margin if (mod.group_size is not None and s.group_margin >= 0) else s.norm_margin
+        fits = [norm_poly(s.norm, v_enc[:, g], deg=s.norm_deg, margin=margin, band=s.norm_band,
                           grid_weight=s.soft_grid) for g in range(groups)]
         mod.deg, mod.newton_steps = fits[0][0], s.norm_newton
         lo, hi, coeffs = [f[1] for f in fits], [f[2] for f in fits], [f[3] for f in fits]
@@ -575,8 +578,9 @@ def diag(args: argparse.Namespace) -> None:
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     torch.manual_seed(0)
-    tok = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
-    model = AutoModelForCausalLM.from_pretrained(args.model, revision=args.revision, dtype=torch.bfloat16,
+    revision = args.revision or None  # "" for a local checkpoint
+    tok = AutoTokenizer.from_pretrained(args.model, revision=revision)
+    model = AutoModelForCausalLM.from_pretrained(args.model, revision=revision, dtype=torch.bfloat16,
                                                  attn_implementation="sdpa").cuda().eval()
     calib_ids, calib_mask = calibration_rows(tok, n_wiki=args.calib_wiki, n_chat_each=args.calib_chat)
     ppl_windows = wikitext_windows(tok, "test", args.ppl_windows * 1023, 1024)
