@@ -1,0 +1,237 @@
+{
+ "generated_by": "competition/fhe_nemotron/results/final/recovery/scripts/summarize_onpolicy.py",
+ "base_ifeval_3seed_mean": 87.0,
+ "base_ifeval_union": 86.17886178861788,
+ "base_ifeval_heldout_screen": 82.1969696969697,
+ "heldout_n": 264,
+ "base_union_screen_vs_eval_fhe_mismatches": 12,
+ "rule": {
+  "eligible": "implied 3-seed IFEval drop <= 2.5, stock ARC s0 >= 85.0, stock ppl s0 < 13.70, P1 ARC s0 >= 80.0, no non-finite P1 window",
+  "select": "the eligible candidate with the highest implied 3-seed IFEval",
+  "confirm": "its held-out IFEval drop against base (same screen) <= 3.0; otherwise stop, no fallback"
+ },
+ "selected": null,
+ "passes_to_confirmation": false,
+ "candidates": [
+  {
+   "name": "soup0",
+   "label": "O (on-policy, 200 steps)",
+   "candidate": "soup:0",
+   "ifeval_union": 81.30081300813008,
+   "implied_ifeval_per_seed": {
+    "0": 83.0,
+    "1": 82.0,
+    "2": 81.0
+   },
+   "implied_ifeval_3seed_mean": 82.0,
+   "implied_ifeval_delta": -5.0,
+   "union_vs_base_eval": {
+    "gained": 4,
+    "lost": 16,
+    "sign_test_p": 0.01181793212890625
+   },
+   "ifeval_heldout_n": 264,
+   "ifeval_heldout": 82.1969696969697,
+   "ifeval_heldout_delta": 0.0,
+   "heldout_vs_base": {
+    "gained": 14,
+    "lost": 14,
+    "sign_test_p": 1.0
+   },
+   "same_screen_vs_base": {
+    "union": {
+     "acc": 81.30081300813008,
+     "delta": -3.2520325203252014,
+     "gained": 8,
+     "lost": 16,
+     "sign_test_p": 0.15158963203430176
+    },
+    "heldout": {
+     "acc": 82.1969696969697,
+     "delta": 0.0,
+     "gained": 14,
+     "lost": 14,
+     "sign_test_p": 1.0
+    },
+    "all": {
+     "n": 510,
+     "acc": 81.76470588235294,
+     "delta": -1.5686274509803866,
+     "gained": 22,
+     "lost": 30,
+     "sign_test_p": 0.3317497633694906
+    },
+    "union_vs_heldout_fisher_p": 0.26918515072948596
+   },
+   "stock_arc_s0": 85.2,
+   "stock_ppl_s0": 13.729049941712722,
+   "p1_arc_s0": 81.2,
+   "p1_ppl_s0": 14.164244811774717,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": 79.0,
+   "p1_total_ckks_levels": 789,
+   "eligible": false
+  },
+  {
+   "name": "soup0.15",
+   "label": "O, soup t = 0.15",
+   "candidate": "soup:0.15",
+   "ifeval_union": 80.48780487804878,
+   "implied_ifeval_per_seed": {
+    "0": 80.0,
+    "1": 84.0,
+    "2": 79.0
+   },
+   "implied_ifeval_3seed_mean": 81.0,
+   "implied_ifeval_delta": -6.0,
+   "union_vs_base_eval": {
+    "gained": 4,
+    "lost": 18,
+    "sign_test_p": 0.004343509674072266
+   },
+   "ifeval_heldout_n": 264,
+   "ifeval_heldout": 83.33333333333333,
+   "ifeval_heldout_delta": 1.136363636363626,
+   "heldout_vs_base": {
+    "gained": 13,
+    "lost": 10,
+    "sign_test_p": 0.6776394844055176
+   },
+   "same_screen_vs_base": {
+    "union": {
+     "acc": 80.48780487804878,
+     "delta": -4.065040650406502,
+     "gained": 7,
+     "lost": 17,
+     "sign_test_p": 0.06391465663909912
+    },
+    "heldout": {
+     "acc": 83.33333333333333,
+     "delta": 1.136363636363626,
+     "gained": 13,
+     "lost": 10,
+     "sign_test_p": 0.6776394844055176
+    },
+    "all": {
+     "n": 510,
+     "acc": 81.96078431372548,
+     "delta": -1.3725490196078454,
+     "gained": 20,
+     "lost": 27,
+     "sign_test_p": 0.38169339766321286
+    },
+    "union_vs_heldout_fisher_p": 0.07977022342742685
+   },
+   "stock_arc_s0": 85.6,
+   "stock_ppl_s0": 13.582700532386063,
+   "p1_arc_s0": 79.2,
+   "p1_ppl_s0": 14.186168877697284,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": 74.0,
+   "p1_total_ckks_levels": 789,
+   "eligible": false
+  },
+  {
+   "name": "ref-soup1",
+   "label": "Base (screen reference)",
+   "candidate": "ref:soup:1",
+   "ifeval_union": 84.55284552845528,
+   "implied_ifeval_per_seed": {
+    "0": 86.0,
+    "1": 87.0,
+    "2": 84.0
+   },
+   "implied_ifeval_3seed_mean": 85.66666666666667,
+   "implied_ifeval_delta": -1.3333333333333286,
+   "union_vs_base_eval": {
+    "gained": 4,
+    "lost": 8,
+    "sign_test_p": 0.3876953125
+   },
+   "ifeval_heldout_n": 264,
+   "ifeval_heldout": 82.1969696969697,
+   "ifeval_heldout_delta": 0.0,
+   "heldout_vs_base": {
+    "gained": 0,
+    "lost": 0,
+    "sign_test_p": null
+   },
+   "same_screen_vs_base": {
+    "union": {
+     "acc": 84.55284552845528,
+     "delta": 0.0,
+     "gained": 0,
+     "lost": 0,
+     "sign_test_p": null
+    },
+    "heldout": {
+     "acc": 82.1969696969697,
+     "delta": 0.0,
+     "gained": 0,
+     "lost": 0,
+     "sign_test_p": null
+    },
+    "all": {
+     "n": 510,
+     "acc": 83.33333333333333,
+     "delta": 0.0,
+     "gained": 0,
+     "lost": 0,
+     "sign_test_p": null
+    },
+    "union_vs_heldout_fisher_p": 1.0
+   }
+  },
+  {
+   "name": "ref-ckpt-checkpoint",
+   "label": "028bf61e (screen reference)",
+   "candidate": "ref:ckpt:/mnt/fhe/runs/full-p1/checkpoint",
+   "ifeval_union": 80.89430894308943,
+   "implied_ifeval_per_seed": {
+    "0": 82.0,
+    "1": 85.0,
+    "2": 79.0
+   },
+   "implied_ifeval_3seed_mean": 82.0,
+   "implied_ifeval_delta": -5.0,
+   "union_vs_base_eval": {
+    "gained": 7,
+    "lost": 20,
+    "sign_test_p": 0.0191572904586792
+   },
+   "ifeval_heldout_n": 264,
+   "ifeval_heldout": 82.1969696969697,
+   "ifeval_heldout_delta": 0.0,
+   "heldout_vs_base": {
+    "gained": 8,
+    "lost": 8,
+    "sign_test_p": 1.0
+   },
+   "same_screen_vs_base": {
+    "union": {
+     "acc": 80.89430894308943,
+     "delta": -3.6585365853658516,
+     "gained": 10,
+     "lost": 19,
+     "sign_test_p": 0.13604594767093658
+    },
+    "heldout": {
+     "acc": 82.1969696969697,
+     "delta": 0.0,
+     "gained": 8,
+     "lost": 8,
+     "sign_test_p": 1.0
+    },
+    "all": {
+     "n": 510,
+     "acc": 81.56862745098039,
+     "delta": -1.764705882352942,
+     "gained": 18,
+     "lost": 27,
+     "sign_test_p": 0.23269319190831084
+    },
+    "union_vs_heldout_fisher_p": 0.3543824021565408
+   }
+  }
+ ]
+}

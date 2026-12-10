@@ -12,9 +12,11 @@ CPU, and for each candidate writes the candidate's weights into the loaded model
 - the P1 circuit calibrated downstream of the candidate (``--p1``, ``--calib-rows`` rows of the corpus calib split, as
   ``results/full/scripts/recal.sh``), judged as eval_fhe judges it: ARC-Challenge and WikiText-103 at seed 0, and IFEval
   at seed 0 when the stock IFEval union scores at least ``--p1-ifeval-min``.
-A ``light:`` candidate skips both IFEval runs. One JSON and one responses file per candidate land in ``--out`` as each
-finishes. ``soup:t`` is ``(1 - t) * trained + t * base`` and ``combo:x:s:t`` the combination above, per tensor in fp32,
-rounded once to bf16 (``s`` > 1 extrapolates the update from ``trained`` to ``x``).
+With ``--heldout`` the same generate also scores every other gradable IFEval item (``ifeval_heldout``: items no
+check #4 seed draws and no earlier screen scored). A ``light:`` candidate skips both IFEval runs; a ``ref:`` candidate
+(a reference such as base, ``ref:soup:1``) runs only stock IFEval. One JSON and one responses file per candidate land
+in ``--out`` as each finishes. ``soup:t`` is ``(1 - t) * trained + t * base`` and ``combo:x:s:t`` the combination
+above, per tensor in fp32, rounded once to bf16 (``s`` > 1 extrapolates the update from ``trained`` to ``x``).
 
 ``soup`` writes such a combination as a checkpoint directory with ``save_pretrained`` (as training saved its checkpoints), plus
 the trained checkpoint's tokenizer and chat template (its circuit file is not copied; calibrate the soup on itself), and
@@ -34,6 +36,7 @@ import time
 from pathlib import Path
 
 import torch
+from datasets import load_dataset
 from transformers import AutoModelForCausalLM
 
 from competition.fhe_nemotron import eval_fhe as E
@@ -62,6 +65,8 @@ def combine(trained: torch.Tensor, base: torch.Tensor, t: float, x: torch.Tensor
     """``trained + s * (x - trained) + t * (base - trained)`` in fp32, rounded once to the trained dtype."""
     if x is not None and s == 1 and not t:
         return x.to(device)
+    if (x is None or not s) and t == 1:
+        return base.to(device)
     if (x is None or not s) and not t or not trained.is_floating_point():
         return trained.to(device)
     w = trained.to(device, torch.float32)
@@ -97,6 +102,28 @@ def ifeval_union() -> E.Task:
                 seen.add(it.id)
                 items.append(it)
     return E.Task("ifeval", items, {"seeds": list(IFEVAL_SEEDS), "n": len(items)})
+
+
+def ifeval_with_heldout(union: E.Task) -> E.Task:
+    """The union followed by every other IFEval item eval_fhe can grade (the held-out items no seed 0-2 slice draws),
+    named and parsed as ``eval_fhe.load_hub_task`` names and parses them."""
+    spec = E.IFEVAL
+    ds = load_dataset(spec.repo, spec.config, split=spec.split, revision=spec.revision)
+    eligible = [i for i in range(len(ds)) if not E.IFEVAL_UNGRADABLE & set(ds[i]["instruction_id_list"])]
+    seen = {it.id for it in union.items}
+    heldout = [E.parse_row(ds[i], f"ifeval:{i}", "ifeval") for i in eligible if f"ifeval:{i}" not in seen]
+    return E.Task("ifeval", union.items + heldout, {"union": len(union.items), "heldout": len(heldout),
+                                                     "eligible": len(eligible), "rows": len(ds)})
+
+
+def ifeval_split(summary: dict, records: list[dict], union_ids: set[str]) -> None:
+    """Replace ``summary["ifeval"]`` (over union + held-out) with the union's numbers and add ``ifeval_heldout``."""
+    for key, keep in (("ifeval", True), ("ifeval_heldout", False)):
+        recs = [r for r in records if r["task"] == "ifeval" and (r["id"] in union_ids) == keep]
+        followed = [f for r in recs for f in r["instructions_followed"]]
+        summary[key] = {"n": len(recs), "acc": E._pct(sum(r["passed"] for r in recs), len(recs)),
+                        "instruction_level_acc": E._pct(sum(followed), len(followed)),
+                        "nonfinite_items": sum(r["nonfinite_logits"] for r in recs)}
 
 
 def score(model, tok, tasks, settings, controller=None) -> tuple[dict, list[dict]]:
@@ -135,17 +162,20 @@ def screen(args: argparse.Namespace) -> None:
     trained = {k: v.detach().to("cpu", copy=True) for k, v in model.state_dict().items()}
     base = cpu_weights(DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION)
     union, arc = ifeval_union(), E.load_hub_task("arc_challenge", E.ARC_CHALLENGE, 0, None)
+    union_ids = {it.id for it in union.items}
+    ifeval = ifeval_with_heldout(union) if args.heldout else union
     ifeval0 = E.load_hub_task("ifeval", E.IFEVAL, 0, None)
     wiki = E.load_wikitext_task(tok, 0, settings.ppl_window, None)
     calib_ids, calib_mask = calibration_rows(tok, corpus=args.corpus, corpus_rows=args.calib_rows)
     spec = CalibrationSpec.parse(args.p1)
-    print(json.dumps({"ifeval_union": len(union.items), "calib_rows": int(calib_ids.shape[0]),
+    print(json.dumps({"ifeval": ifeval.provenance, "calib_rows": int(calib_ids.shape[0]),
                       "calib_tokens": int(calib_mask.sum())}), flush=True)
 
     others: dict[str, dict[str, torch.Tensor]] = {}
     for cand in args.candidates:
-        light = cand.startswith("light:")
-        kind, _, arg = cand.removeprefix("light:").partition(":")
+        prefix, _, rest = cand.partition(":")
+        light, ref = prefix == "light", prefix == "ref"
+        kind, _, arg = (rest if light or ref else cand).partition(":")
         start = time.perf_counter()
         if kind == "soup":
             name = f"soup{arg}"
@@ -158,9 +188,23 @@ def screen(args: argparse.Namespace) -> None:
             write_weights(model, trained, base, float(t), others[path], float(s))
         else:
             raise ValueError(f"unknown candidate {cand!r}")
+        name = f"ref-{name}" if ref else name
         model.eval()
-        print(json.dumps({"candidate": name, "light": light}), flush=True)
-        stock, stock_records = score(model, tok, [arc, wiki] if light else [union, arc, wiki], settings)
+        print(json.dumps({"candidate": name, "light": light, "ref": ref}), flush=True)
+        tasks = [arc, wiki] if light else [ifeval] if ref else [ifeval, arc, wiki]
+        stock, stock_records = score(model, tok, tasks, settings)
+        if args.heldout and not light:
+            ifeval_split(stock, stock_records, union_ids)
+        if ref:
+            report = {"candidate": cand, "name": name, "batch_size": settings.batch_size, "stock": stock,
+                      "ifeval_union_pass": passes([r for r in stock_records if r["id"] in union_ids], "ifeval"),
+                      "ifeval_heldout_pass": passes([r for r in stock_records if r["id"] not in union_ids], "ifeval"),
+                      "wall_s": round(time.perf_counter() - start, 1)}
+            (out / f"{name}.json").write_text(json.dumps(report, indent=1) + "\n")
+            with gzip.open(out / f"{name}.responses.jsonl.gz", "wt") as f:
+                f.writelines(json.dumps({"mode": "plaintext", **r}, default=str) + "\n" for r in stock_records)
+            print(json.dumps({"done": name, **{k: v["acc"] for k, v in stock.items()}}), flush=True)
+            continue
 
         calib_start = time.perf_counter()
         ctrl, _ = calibrate_circuit(model, spec, calib_ids, calib_mask)
@@ -176,7 +220,8 @@ def screen(args: argparse.Namespace) -> None:
             "candidate": cand, "name": name, "batch_size": settings.batch_size,
             "stock": stock, "p1": p1, "p1_spec": args.p1, "calib_rows": int(calib_ids.shape[0]), "calib_s": calib_s,
             "p1_total_ckks_levels": budget["total_ckks_levels"],
-            "ifeval_union_pass": passes(stock_records, "ifeval"),
+            "ifeval_union_pass": passes([r for r in stock_records if r["id"] in union_ids], "ifeval"),
+            "ifeval_heldout_pass": passes([r for r in stock_records if r["id"] not in union_ids], "ifeval"),
             "p1_ifeval_s0_pass": passes(p1_records, "ifeval"),
             "wall_s": round(time.perf_counter() - start, 1),
         }
@@ -185,6 +230,7 @@ def screen(args: argparse.Namespace) -> None:
             for mode, recs in (("plaintext", stock_records), ("fhe", p1_records)):
                 f.writelines(json.dumps({"mode": mode, **r}, default=str) + "\n" for r in recs)
         print(json.dumps({"done": name, "stock_ifeval_union": stock.get("ifeval", {}).get("acc"),
+                          "stock_ifeval_heldout": stock.get("ifeval_heldout", {}).get("acc"),
                           "stock_arc": stock["arc_challenge"]["acc"], "stock_ppl": stock["wikitext103"]["ppl"],
                           "p1_arc": p1["arc_challenge"]["acc"], "p1_ppl": p1["wikitext103"]["ppl"],
                           "p1_nonfinite_windows": p1["wikitext103"]["ppl_nonfinite_windows"],
@@ -223,6 +269,8 @@ def main() -> None:
     s.add_argument("--calib-rows", type=int, default=128)
     s.add_argument("--batch-size", type=int, default=128)
     s.add_argument("--p1-ifeval-min", type=float, default=82.0)
+    s.add_argument("--heldout", action="store_true",
+                   help="also score stock IFEval on every gradable item outside the seed 0-2 union (one generate)")
     s.add_argument("candidates", nargs="+")
     p = sub.add_parser("soup")
     p.add_argument("--trained", required=True)

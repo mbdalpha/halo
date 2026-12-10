@@ -1,0 +1,62 @@
+{
+ "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+ "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f",
+ "corpus": "mbdalpha/nemotron-4b-fhe-distill@b55c8ee8b92937ddf5533fd90e77efc7f3699095",
+ "seed": 1,
+ "decoding": "greedy, reasoning off, stock ops, eval_fhe chat rendering, left-padded batches",
+ "batch_size": 256,
+ "max_new_tokens": 768,
+ "max_prompt_tokens": 640,
+ "if_domains": [
+  "instruction_following"
+ ],
+ "replay_domains": [
+  "math_reasoning",
+  "stem_reasoning",
+  "knowledge_chat"
+ ],
+ "ifeval_overlap_check": "13-word shingles against all 541 IFEval prompts (google/IFEval@966cd89545d6b6acfd7638bc708b98261ca58e84)",
+ "dropped": {
+  "if": {
+   "duplicate": 0,
+   "ifeval_overlap": 0,
+   "too_long": 0,
+   "no_user_turn": 0
+  },
+  "replay": {
+   "duplicate": 0,
+   "ifeval_overlap": 0,
+   "too_long": 10,
+   "no_user_turn": 0
+  }
+ },
+ "instruction_following": {
+  "rows": 2400,
+  "completion_tokens_mean": 165.1,
+  "completion_tokens_p50": 103,
+  "completion_tokens_p90": 384,
+  "row_tokens_mean": 260.1,
+  "truncated": 91,
+  "empty_response": 0,
+  "think_tag_in_response": 0
+ },
+ "replay": {
+  "rows": 800,
+  "completion_tokens_mean": 443.7,
+  "completion_tokens_p50": 447,
+  "completion_tokens_p90": 768,
+  "row_tokens_mean": 559.9,
+  "truncated": 212,
+  "empty_response": 0,
+  "think_tag_in_response": 0
+ },
+ "replay_by_domain": {
+  "math_reasoning": 598,
+  "stem_reasoning": 64,
+  "knowledge_chat": 138
+ },
+ "file": "/mnt/fhe/runs/onpolicy-ifeval/base_rollouts.jsonl",
+ "file_sha256": "626c983d161ef2afc5f16b0962471cf0b2adde56c392ffa03548cb308664effa",
+ "generate_s": 1437.9,
+ "wall_s": 1452.5
+}

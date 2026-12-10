@@ -210,7 +210,11 @@ def pilot(args: argparse.Namespace) -> None:
         student.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
     tokens_per_step = args.grad_accum * args.max_length
-    if args.corpus:
+    if args.rows_jsonl:
+        with open(args.rows_jsonl, encoding="utf-8") as f:
+            rows = [json.loads(line)["ids"][: args.max_length] for line in f]
+        random.Random(args.seed).shuffle(rows)
+    elif args.corpus:
         rows = corpus_rows(tokenizer, args.corpus, n=args.steps * args.grad_accum, max_length=args.max_length,
                            seed=args.seed, skip=args.skip_rows, domains=tuple(args.domains))
     else:
@@ -324,6 +328,8 @@ def main() -> None:
     p.add_argument("--out", required=True)
     p.add_argument("--corpus", help="train on this Hub dataset (repo@revision): its train split, and with --calibrate "
                                     "its calib split; default: the pilot's mix of public train splits")
+    p.add_argument("--rows-jsonl", help="train on these token-id rows (JSONL, an ``ids`` list per line) in a seeded "
+                                        "order instead of the corpus train split (--corpus still sets calibration)")
     p.add_argument("--calib-rows", type=int, default=128, help="with --corpus: calib-split rows drawn across domains")
     p.add_argument("--save-every", type=int, default=0, help="also save a checkpoint every this many steps")
     p.add_argument("--exact-ops", nargs="*", default=[], help="with --fhe-config: op families held exact")
