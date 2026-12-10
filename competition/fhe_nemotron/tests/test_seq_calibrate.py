@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import torch
 
@@ -21,6 +22,7 @@ from competition.fhe_nemotron.seq_calibrate import (  # noqa: E402
     domain_round_robin,
     norm_poly,
 )
+from competition.fhe_nemotron import poly_ops  # noqa: E402
 from competition.fhe_nemotron.poly_ops import PlaintextPrefix  # noqa: E402
 from competition.fhe_nemotron.schema import eval_chebyshev_torch  # noqa: E402
 from competition.fhe_nemotron.tests.test_poly_ops import _stock_nemotron_h, _StockNemotronHRMSNorm  # noqa: E402
@@ -183,6 +185,24 @@ class TestSquaredPolynomialAttention(unittest.TestCase):
             want = stock(ids[:1]).logits[0, 2:]
         self.assertLess(((got - want).abs().max() / want.abs().max()).item(), 1e-3)
 
+    def test_heads_in_chunks_give_the_same_logits_and_telemetry(self) -> None:
+        """A calibration batch evaluates attention a few heads at a time; one head at a time must change nothing."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        ctrl, _ = calibrate_circuit(model, CalibrationSpec.parse(
+            f"attn_kernel:exp,attn_deg:15,{SQ_NORM},exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay"), ids, mask)
+        runs = []
+        for chunk in (poly_ops._ATTN_CHUNK_ELEMS, 1):
+            with mock.patch.object(poly_ops, "_ATTN_CHUNK_ELEMS", chunk), torch.no_grad():
+                ctrl.set_collect_aux(True)
+                logits = model(ids, attention_mask=mask).logits
+                runs.append((logits, ctrl.out_of_range_by_family()))
+                ctrl.reset_aux()
+        self.assertLess((runs[0][0] - runs[1][0]).abs().max().item(), 1e-5)
+        self.assertEqual(runs[0][1].keys(), runs[1][1].keys())
+        for key, value in runs[0][1].items():
+            self.assertAlmostEqual(value, runs[1][1][key], places=6)
+
     def test_kernel_is_never_negative_far_outside_its_domain(self) -> None:
         """A single squaring already makes every weight >= 0: ten domain widths past either end the kernel is
         non-negative (or +inf in fp32), never negative or NaN."""
@@ -196,7 +216,7 @@ class TestSquaredPolynomialAttention(unittest.TestCase):
                 lo, hi = mod.g_lo.view(1, -1, 1, 1), mod.g_hi.view(1, -1, 1, 1)
                 t = torch.linspace(-10.0, 11.0, 4001).view(1, 1, 1, -1)
                 with torch.no_grad():
-                    w = mod._kernel(lo + t * (hi - lo))
+                    w = mod._kernel(lo + t * (hi - lo), slice(None))
                 self.assertFalse(torch.isnan(w).any())
                 self.assertTrue((w >= 0).all())
 

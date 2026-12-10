@@ -48,6 +48,8 @@ from competition.fhe_nemotron.schema import (
 )
 
 _MAX_PADDED_AREA = 1.25
+# FHEAttention evaluates its heads in chunks of at most this many scores (1 GiB of fp32 per tensor).
+_ATTN_CHUNK_ELEMS = 1 << 28
 
 
 def _ste_clamp(
@@ -1685,7 +1687,6 @@ class FHEAttention(FHEPolyModule):
         q_f = query_states.to(torch.float32)
         k_f = key_states.to(torch.float32)
         v_f = value_states.to(torch.float32)
-        scores = torch.matmul(q_f, k_f.transpose(-2, -1)) * self.scaling  # [B, H, q_len, k_len]
 
         # Query rows of the plaintext prefix take the exact softmax: [B, 1, q_len, 1].
         prefix_mask = None if self.prefix is None else self.prefix.mask
@@ -1694,15 +1695,60 @@ class FHEAttention(FHEPolyModule):
             if prefix_mask is not None and tuple(prefix_mask.shape) == (bsz, q_len)
             else None
         )
+        masks = (allowed_mask, mask_f, has_any, has_any_f, plain_q)
+        # Heads are independent: a calibration batch's [B, H, T, T] fp32 scores alone take 20 GiB, so heads go in
+        # chunks of at most _ATTN_CHUNK_ELEMS scores each.
+        chunk = max(1, _ATTN_CHUNK_ELEMS // max(bsz * q_len * k_len, 1))
+        outputs, all_weights, aux_sums = [], [], []
+        for h0 in range(0, self.num_heads, chunk):
+            heads = slice(h0, min(h0 + chunk, self.num_heads))
+            scores = torch.matmul(q_f[:, heads], k_f[:, heads].transpose(-2, -1)) * self.scaling  # [B, h, q, k]
+            attn_weights, sums = self._attn_weights(scores, heads, *masks)
+            del scores
+            if self.training and self.attention_dropout > 0.0:
+                attn_weights = F.dropout(attn_weights, p=self.attention_dropout, training=True)
+            outputs.append(torch.matmul(attn_weights, v_f[:, heads]))
+            if output_attentions:
+                all_weights.append(attn_weights)
+            if sums is not None:
+                aux_sums.append(sums)
+        if aux_sums:
+            logit_hinge, logit_w, z_hinge, z_w, oor_logit, oor_z = (sum(col) for col in zip(*aux_sums))
+            oor_logit = float(oor_logit / logit_w.clamp_min(1.0))
+            oor_z = float(oor_z / z_w.clamp_min(1.0))
+            self._record_aux(
+                range_loss=logit_hinge / logit_w.clamp_min(1.0) + z_hinge / z_w.clamp_min(1.0),
+                telemetry={
+                    "out_of_range_frac": max(oor_logit, oor_z),
+                    "out_of_range_act_frac": max(oor_logit, oor_z),
+                    "out_of_range_logit_frac": oor_logit,
+                    "out_of_range_denom_frac": oor_z,
+                },
+            )
+
+        attn_output = torch.cat(outputs, dim=1).to(orig_dtype)
+        attn_output = attn_output.transpose(1, 2).contiguous().reshape(bsz, q_len, self.num_heads * self.head_dim)
+        attn_output = self.o_proj(attn_output)
+
+        ret_weights = torch.cat(all_weights, dim=1) if output_attentions else None
+        if self._return_3tuple:
+            return attn_output, ret_weights, kv_cache
+        return attn_output, ret_weights
+
+    def _attn_weights(self, scores, heads: slice, allowed_mask, mask_f, has_any, has_any_f, plain_q):
+        """The attention weights of the heads ``heads`` from their scores, and (``collect_aux``) the sums of their
+        range hinges, weights and out-of-range counts over the encrypted query rows: logits, then row sums."""
         attn_exact: torch.Tensor | None = None
         if self.alpha < 1.0 or plain_q is not None:
             masked_scores = scores.masked_fill(~allowed_mask, float("-inf"))
             safe_scores = torch.where(has_any, masked_scores, torch.zeros_like(masked_scores))
             attn_exact = torch.softmax(safe_scores, dim=-1) * mask_f
+            del masked_scores, safe_scores
 
         attn_poly: torch.Tensor | None = None
+        sums = None
         if self.alpha > 0.0 or self.collect_aux:
-            u, u_lo, u_hi = self._kernel_input(scores, allowed_mask)
+            u, u_lo, u_hi = self._kernel_input(scores, allowed_mask, heads)
             u_eval = (
                 _ste_cheb_domain_clamp(u, u_lo, u_hi, self.exp_deg)
                 if (self.training and self.train_safety_clamp)
@@ -1712,10 +1758,12 @@ class FHEAttention(FHEPolyModule):
             # masked key far outside the domain would overflow to inf, and inf * 0 is NaN.
             keep = allowed_mask if plain_q is None else allowed_mask & ~plain_q
             u_eval = torch.where(keep, u_eval, 0.5 * (u_lo + u_hi))
-            w = self._kernel(u_eval) * mask_f  # Plaintext binary causal mask in CKKS
-            z_sum = w.sum(dim=-1, keepdim=True)  # [B, H, q_len, 1]
-            inv_z, z_seen, z_lo, z_hi = self._inv_row_sum(z_sum, mask_f)
+            w = self._kernel(u_eval, heads) * mask_f  # Plaintext binary causal mask in CKKS
+            del u_eval
+            z_sum = w.sum(dim=-1, keepdim=True)  # [B, h, q_len, 1]
+            inv_z, z_seen, z_lo, z_hi = self._inv_row_sum(z_sum, mask_f, heads)
             attn_poly = w * inv_z * has_any_f
+            del w
 
             if self.collect_aux:
                 # Weights over the encrypted query rows: allowed keys for the logits, rows with any key for Z.
@@ -1723,58 +1771,37 @@ class FHEAttention(FHEPolyModule):
                 logit_w = (mask_f * enc_q).expand_as(u)
                 z_w = (has_any_f * enc_q).expand_as(z_seen)
                 width = u_hi - u_lo
-                logit_hinge = (
-                    ((F.relu(u - u_hi).square() + F.relu(u_lo - u).square()) / width**2) * logit_w
-                ).sum() / logit_w.sum().clamp_min(1.0)
                 mid_z = 0.5 * (z_lo + z_hi)
                 z_lo_target = torch.minimum(1.05 * z_lo, mid_z)
                 z_hi_target = torch.maximum(0.95 * z_hi, mid_z)
-                z_hinge = (
-                    (F.relu(z_seen / z_hi_target - 1.0).square() + F.relu(1.0 - z_seen / z_lo_target).square()) * z_w
-                ).sum() / z_w.sum().clamp_min(1.0)
-                oor_logit = float((((u > u_hi) | (u < u_lo)).float() * logit_w).sum() / logit_w.sum().clamp_min(1.0))
-                oor_z = float((((z_seen > z_hi) | (z_seen < z_lo)).float() * z_w).sum() / z_w.sum().clamp_min(1.0))
-                self._record_aux(
-                    range_loss=logit_hinge + z_hinge,
-                    telemetry={
-                        "out_of_range_frac": max(oor_logit, oor_z),
-                        "out_of_range_act_frac": max(oor_logit, oor_z),
-                        "out_of_range_logit_frac": oor_logit,
-                        "out_of_range_denom_frac": oor_z,
-                    },
+                sums = (
+                    (((F.relu(u - u_hi).square() + F.relu(u_lo - u).square()) / width**2) * logit_w).sum(),
+                    logit_w.sum(),
+                    ((F.relu(z_seen / z_hi_target - 1.0).square() + F.relu(1.0 - z_seen / z_lo_target).square())
+                     * z_w).sum(),
+                    z_w.sum(),
+                    (((u > u_hi) | (u < u_lo)).float() * logit_w).sum().detach(),
+                    (((z_seen > z_hi) | (z_seen < z_lo)).float() * z_w).sum().detach(),
                 )
 
         if self.alpha <= 0.0:
             assert attn_exact is not None
-            attn_weights = attn_exact
-        else:
-            assert attn_poly is not None
-            attn_weights = self._mix(attn_exact, attn_poly, plain_q)
+            return attn_exact, sums
+        assert attn_poly is not None
+        return self._mix(attn_exact, attn_poly, plain_q), sums
 
-        if self.training and self.attention_dropout > 0.0:
-            attn_weights = F.dropout(attn_weights, p=self.attention_dropout, training=True)
-
-        attn_output = torch.matmul(attn_weights, v_f).to(orig_dtype)
-        attn_output = attn_output.transpose(1, 2).contiguous().reshape(bsz, q_len, self.num_heads * self.head_dim)
-        attn_output = self.o_proj(attn_output)
-
-        ret_weights = attn_weights if output_attentions else None
-        if self._return_3tuple:
-            return attn_output, ret_weights, kv_cache
-        return attn_output, ret_weights
-
-    def _kernel_input(self, scores: torch.Tensor, allowed_mask: torch.Tensor):
-        """``(u, lo, hi)``: the shifted scores the kernel polynomial takes and its domain (floats or ``[1, H, 1, 1]``)."""
-        shift_m = self.shift_m.view(1, self.num_heads, 1, 1)
+    def _kernel_input(self, scores: torch.Tensor, allowed_mask: torch.Tensor, heads: slice):
+        """``(u, lo, hi)``: the shifted scores the kernel polynomial takes and its domain (floats or ``[1, h, 1, 1]``)."""
+        shift_m = self.shift_m[heads].view(1, -1, 1, 1)
         if self.mode != "sq_poly":
             return scores - shift_m, -self.logit_range_B, 0.0
         u = scores - shift_m
         if self.shift_mode == "first_key":
             first = allowed_mask.float().argmax(dim=-1, keepdim=True)  # the first allowed key of each row
             u = u - scores.gather(-1, first.expand(*scores.shape[:-1], 1))
-        return u, self.g_lo.view(1, -1, 1, 1), self.g_hi.view(1, -1, 1, 1)
+        return u, self.g_lo[heads].view(1, -1, 1, 1), self.g_hi[heads].view(1, -1, 1, 1)
 
-    def _kernel(self, u: torch.Tensor) -> torch.Tensor:
+    def _kernel(self, u: torch.Tensor, heads: slice) -> torch.Tensor:
         """Each key's unnormalized weight."""
         if self.mode == "pow_exp":
             w = 1.0 + u / self.exp_deg
@@ -1784,31 +1811,31 @@ class FHEAttention(FHEPolyModule):
         if self.mode != "sq_poly":
             return eval_chebyshev_torch(u, -self.logit_range_B, 0.0, self.exp_cheb_coeffs, cast_back=False)
         w = eval_chebyshev_torch(
-            u, self.g_lo.view(1, -1, 1, 1), self.g_hi.view(1, -1, 1, 1),
-            self.g_coeffs.view(1, self.num_heads, 1, 1, -1), cast_back=False,
+            u, self.g_lo[heads].view(1, -1, 1, 1), self.g_hi[heads].view(1, -1, 1, 1),
+            self.g_coeffs[heads].view(1, u.shape[1], 1, 1, -1), cast_back=False,
         )
         for _ in range(self.squarings):
             w = w.square()
         return w
 
-    def _inv_row_sum(self, z_sum: torch.Tensor, mask_f: torch.Tensor):
+    def _inv_row_sum(self, z_sum: torch.Tensor, mask_f: torch.Tensor, heads: slice):
         """``(1/Z, z, z_lo, z_hi)``: the row scale, and the value its ``1/z`` series takes with that series' domain."""
         scale = None
         if self.norm_mode in ("static_count", "count_inv"):
             # 1 / E[Z | n]: a plaintext scale per head and row from the public count n of the row's keys.
             n_keys = mask_f.sum(dim=-1, keepdim=True)
-            scale = 1.0 / (self.z_intercept.view(1, -1, 1, 1) + self.z_slope.view(1, -1, 1, 1) * n_keys)
+            scale = 1.0 / (self.z_intercept[heads].view(1, -1, 1, 1) + self.z_slope[heads].view(1, -1, 1, 1) * n_keys)
             if self.norm_mode == "static_count":
                 return scale, z_sum, 0.5 / scale, 2.0 / scale
         z = z_sum if scale is None else z_sum * scale
-        z_lo = self.inv_sum_min.view(1, self.num_heads, 1, 1)
-        z_hi = self.inv_sum_max.view(1, self.num_heads, 1, 1)
+        z_lo = self.inv_sum_min[heads].view(1, -1, 1, 1)
+        z_hi = self.inv_sum_max[heads].view(1, -1, 1, 1)
         z_eval = (
             _ste_cheb_domain_clamp(z, z_lo, z_hi, self.inv_deg, positive_only=True)
             if (self.training and self.train_safety_clamp)
             else z
         )
-        y = eval_chebyshev_torch(z_eval, z_lo, z_hi, self.inv_cheb_coeffs.view(1, self.num_heads, 1, 1, -1),
+        y = eval_chebyshev_torch(z_eval, z_lo, z_hi, self.inv_cheb_coeffs[heads].view(1, z.shape[1], 1, 1, -1),
                                  cast_back=False)
         for _ in range(self.inv_newton):
             y = y * (2.0 - z_eval * y)
