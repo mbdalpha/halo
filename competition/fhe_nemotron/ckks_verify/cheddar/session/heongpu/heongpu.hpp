@@ -25,6 +25,9 @@
 // read only once the pool grants them access (share_pool); peer access between contexts does not cover it.
 #pragma once
 
+// The session's Operators add a plaintext (add_plain); HEonGPU's own session API does not.
+#define WS5_SESSION_ADD_PLAIN 1
+
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -787,6 +790,17 @@ template <Scheme S> class HESession
             if (b->level(*x) - 1 < b->in_level)
                 throw std::runtime_error("cheddar session: a product with no level left");
             return {b->mul_unscaled(*x, p.pt), true};
+        }
+        // add_plain adds a plaintext encoded at the ciphertext's level (the verifier's cached constants).
+        Raw add_plain(const Raw& c, const Plaintext<S>& p) const
+        {
+            auto x = b->resolve(c);
+            if (p.level != b->level(*x))
+                throw std::runtime_error("cheddar session: constant encoded at level " + std::to_string(p.level) +
+                                         ", ciphertext at " + std::to_string(b->level(*x)));
+            auto out = std::make_shared<Ct>();
+            b->ctx->Add(*out, *x, p.pt);
+            return {std::move(out)};
         }
     };
 
