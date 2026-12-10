@@ -1266,7 +1266,8 @@ class FHEMamba2Mixer(FHEPolyModule):
         conv_out = torch.sum(conv_states_f * self.conv1d.weight.squeeze(1), dim=-1)  # [B, conv_dim]
         if self.use_conv_bias and self.conv1d.bias is not None:
             conv_out = conv_out + self.conv1d.bias
-        conv_out = self.conv_silu(conv_out)
+        # [B, 1, conv_dim]: the plaintext-prefix mask is [B, seq], so a step at a prefix position takes the exact SiLU.
+        conv_out = self.conv_silu(conv_out[:, None, :])[:, 0, :]
 
         x_step, B_step, C_step = torch.split(
             conv_out,
@@ -1274,15 +1275,16 @@ class FHEMamba2Mixer(FHEPolyModule):
             dim=-1,
         )
 
-        # 2. Pure polynomial decay & discretization (need_log_dA=False -> ZERO log/exp at alpha=1.0!)
-        dt_step = dt_raw[:, 0, :]  # [B, num_heads]
+        # 2. Pure polynomial decay & discretization (need_log_dA=False -> ZERO log/exp at alpha=1.0!), on [B, 1, H] so
+        # a prefix position takes the exact decay, as in the scan.
         dt_eff, dA_eff, _ = self.decay(
-            dt_step,
+            dt_raw,
             self.dt_bias,
             self.A_log,
             self.time_step_limit,
             need_log_dA=False,
         )
+        dt_eff, dA_eff = dt_eff[:, 0], dA_eff[:, 0]  # [B, num_heads]
 
         # 3. Pure polynomial SSM state recurrence: h_t = P_h(u_t) * h_{t-1} + Q_h(u_t) * (x_t x B_t)
         x_h = x_step.to(torch.float32).reshape(batch_size, self.num_heads, self.head_dim)

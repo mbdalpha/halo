@@ -655,6 +655,8 @@ def _next_token(head_path: Path, decrypted: np.ndarray, model: str, revision: st
         "top1_logit_margin_pytorch": float(np.sort(ref)[-1] - np.sort(ref)[-2]),
         "kl_pytorch_to_decrypted": float(np.sum(p * (np.log(p + 1e-300) - np.log(q + 1e-300)))),
         "decrypted_top1_agrees_with": {k: top_dec[0] == v["ids"][0] for k, v in refs.items()},
+        "decrypted_top5_vs": {k: {"same_order": top_dec == v["ids"][:5], "overlap": len(set(top_dec) & set(v["ids"][:5]))}
+                              for k, v in refs.items()},
         "references_top10": refs,
     }
 

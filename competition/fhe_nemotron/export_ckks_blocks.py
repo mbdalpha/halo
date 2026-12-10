@@ -745,8 +745,10 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int, decode: b
         "k": (mixer.k_proj, lambda o: {"": o}),
         "v": (mixer.v_proj, lambda o: {"": o}),
     })
+    # Staged sq_poly attention (P3) is evaluated with the circuit's own coefficients; bounded_poly_exp refits on the row.
+    refit_row = decode and mixer.mode != "sq_poly"
     decode_fit = None
-    if decode:
+    if refit_row:
         with torch.no_grad():
             decode_fit = _fit_decode_row(mixer, _norm_at(layer, tokens[None], 0), margin)
     _set_collect([norm, mixer], True)
@@ -769,17 +771,7 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int, decode: b
         "decode": decode,
         "attention_scaling": mixer.scaling,
         "norm": _norm_cfg(norm),
-        "attn": {
-            "mode": mixer.mode,
-            "shift_m": _values(mixer.shift_m),
-            "logit_range_B": mixer.logit_range_B,
-            "exp_deg": mixer.exp_deg,
-            "exp_cheb_coeffs": _values(mixer.exp_cheb_coeffs),
-            "inv_deg": mixer.inv_deg,
-            "inv_sum_min": _values(mixer.inv_sum_min),
-            "inv_sum_max": _values(mixer.inv_sum_max),
-            "inv_cheb_coeffs": _values(mixer.inv_cheb_coeffs),
-        },
+        "attn": _attn_cfg(mixer),
         "refresh_bounds": bounds,
     }
     tensors = {
@@ -799,7 +791,47 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int, decode: b
         prov["decode_row_fit"] = decode_fit | {
             "note": "attention shift, exp domain and 1/Z refit on the decode row; the telemetry above covers every "
                     "prompt row, of which only the last is exported"}
+    elif decode:
+        prov["decode_row_fit"] = None
     return meta, tensors, prov, out[None]
+
+
+def _attn_cfg(mixer: FHEAttention) -> dict[str, Any]:
+    """The attention circuit's coefficients: bounded_poly_exp's exp and 1/Z series, or staged sq_poly's kernel g, count
+    scale and per-stage 1/z series (poly_ops.FHEAttention._staged)."""
+    if mixer.mode != "sq_poly":
+        return {
+            "mode": mixer.mode,
+            "shift_m": _values(mixer.shift_m),
+            "logit_range_B": mixer.logit_range_B,
+            "exp_deg": mixer.exp_deg,
+            "exp_cheb_coeffs": _values(mixer.exp_cheb_coeffs),
+            "inv_deg": mixer.inv_deg,
+            "inv_sum_min": _values(mixer.inv_sum_min),
+            "inv_sum_max": _values(mixer.inv_sum_max),
+            "inv_cheb_coeffs": _values(mixer.inv_cheb_coeffs),
+        }
+    if mixer.norm_mode != "staged" or mixer.shift_mode != "first_key" or mixer.kernel != "exp":
+        raise ValueError("ws5_gpu_verify evaluates sq_poly attention with staged norm, first-key shift and exp kernel")
+    return {
+        "mode": mixer.mode,
+        "kernel": mixer.kernel,
+        "norm_mode": mixer.norm_mode,
+        "shift_mode": mixer.shift_mode,
+        "squarings": mixer.squarings,
+        "inv_newton": mixer.inv_newton,
+        "exp_deg": mixer.exp_deg,
+        "inv_deg": mixer.inv_deg,
+        "shift_m": _values(mixer.shift_m),
+        "z_intercept": _values(mixer.z_intercept),
+        "z_slope": _values(mixer.z_slope),
+        "g_lo": _values(mixer.g_lo),
+        "g_hi": _values(mixer.g_hi),
+        "g_coeffs": _values(mixer.g_coeffs),
+        "stage_lo": _values(mixer.stage_lo),
+        "stage_hi": _values(mixer.stage_hi),
+        "stage_coeffs": _values(mixer.stage_coeffs),
+    }
 
 
 def _narrowest(data: np.ndarray) -> tuple[np.ndarray, str]:
@@ -913,6 +945,7 @@ def export_blocks(
     if fhe_config is not None:
         cfg = FHECircuitConfig.load(fhe_config)
         exact_families = sorted(cfg.exact_ops)
+        attn_modes = sorted({cfg.layers[str(i)].attn.mode for i in layers if cfg.layers[str(i)].block_type == "attention"})
         if not attn_decode and any(cfg.layers[str(i)].block_type == "attention" for i in layers):
             raise ValueError("with a calibrated circuit, attention is exported as a decode row (--attn-decode): its "
                              "polynomial is fit there, and prefill rows would encrypt the plaintext prefix")
@@ -928,8 +961,12 @@ def export_blocks(
             "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds "
                     f"exact (plaintext) are made polynomial here on each layer's fixture input max |input| x "
                     f"{1 + calibration_margin}, at the lowest degree in {EXACT_OP_DEGREES} (at most {exact_op_deg}) "
-                    "within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its "
-                    "shift, exp domain and 1/Z on the decode row",
+                    "within 1e-3 of the exact op's range (exact_op_refit per block; null: none). "
+                    + ("Decode attention (bounded_poly_exp) refits its shift, exp domain and 1/Z on the decode row"
+                       if "bounded_poly_exp" in attn_modes else
+                       "Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit "
+                       "null)" if attn_modes else "No attention layer"),
+            "attention_modes": attn_modes,
         }
     else:
         # Schema-default (and stock-trajectory) domains overflow the untrained student on real hidden states.
@@ -985,7 +1022,7 @@ def export_blocks(
             "input_max_abs": float(x[0, -1].abs().max()),
             "reference_output_max_abs": float(np.abs(tensors["expected_output"]).max()),
             "coefficients": coeff_source,
-            **({"exact_op_refit": refit} if refit else {}),
+            "exact_op_refit": refit or None,
             **prov,
         })
     if with_head:

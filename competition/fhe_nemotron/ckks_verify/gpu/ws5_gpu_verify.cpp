@@ -1451,16 +1451,42 @@ struct Mamba : Block
 // Attention is one NoPE block. Prefill: seq_len tokens with causal rows. Decode: one new token whose key and value
 // join an encrypted cache of the previous context's keys and values (state), one row over the whole context. One
 // matvec writes q | k | v into three pa-slot tiles of every 4 * pa period, pre-scaled for one shared refresh.
+//
+// Two softmax circuits. bounded_poly_exp (P2's encrypted decode row): one ciphertext per key, exp(score - shift) as a
+// Chebyshev series, one 1/Z series. sq_poly with staged normalization (P3, poly_ops.FHEAttention._staged), decode only:
+// u = score - first key's score - shift_m, t = g(u) / (a + b n) with g ~ exp(u / 32), then per stage t = t^2,
+// z = sum(t), t = t / z with 1/z a Chebyshev series and Newton steps. Every coefficient is the circuit config's.
+//
+// Staged layout: the ciphertext's nb = slots / pa tiles ("bases") each hold every head's dpad-slot block, and key j of
+// the row sits in base j % nb at slot h * dpad + j / nb of head h's block. So one ciphertext holds the whole row of
+// every head, each stage is one ciphertext (one bootstrap), and a row sum is a fold across the bases plus a fold each
+// way over the kw key slots of a block (exact on every key slot; kw <= dpad / 2 leaves the neighbouring blocks' slots
+// that it reaches empty). The cache is kept in the same grouping: group g holds key (value) g * nb + b in base b, and
+// k_first the first key tiled, so one product and one fold give nb keys' scores. Off the key slots every stage series
+// sees z = 1 (its argument and Newton constant are masked there), so nothing leaves a bounded range.
 struct Attention : Block
 {
+    // T0_MAX bounds the first weights g(u) / (a + b n), rescaled per head into the bootstrap range: a stage's sum is
+    // scale-free up to its 1/z series, whose argument and coefficients take the scale back (kappa).
+    static constexpr double T0_MAX = 0.4;
+
     const Fixture& f;
     int dm, nh, nkv, hd, seq, dpad, ph, pa, k_q, k_k, k_v;
     // The levels the key and value cache are consumed at (-1 until the first eval).
     int k_level = -1, v_level = -1;
-    bool decode;
+    bool decode, staged = false;
     Diagonals d_qkv, d_o;
-    // The keys and values of every token so far: the encrypted cache the pass starts from, then each new token's.
+    // bounded_poly_exp: the keys and values of every token so far, one ciphertext each.
     std::vector<CT> k_cache, v_cache;
+    // sq_poly: keys and values in groups of nb, and the first key tiled.
+    std::vector<CT> k_groups, v_groups;
+    CT k_first;
+    int nb = 0, n_keys = 0, groups = 0, kw = 0, stages = 0, newton = 0, inv_deg = 0;
+    // Plaintext vectors of the staged circuit (see staged_constants).
+    std::vector<Vec> score_scale, g_sets, z_scale, z_off, zh_off;
+    std::vector<std::vector<Vec>> y_sets;
+    Vec score_off, half_valid, head_two;
+    json staged_info;
 
     explicit Attention(const Fixture& fx, int slots) : f(fx)
     {
@@ -1507,57 +1533,326 @@ struct Attention : Block
             }
         d_qkv = Diagonals::tiled(f.name + ":qkv_proj", std::move(qkv), 4 * pa, dm, ph, 4 * pa, slots);
         d_o = Diagonals::tiled(f.name + ":o_proj", std::move(o_proj), dm, pa, pa, ph, slots);
+        const std::string mode = m.at("attn").at("mode");
+        staged = mode == "sq_poly";
+        if (staged)
+            staged_constants(slots);
+        else if (mode != "bounded_poly_exp")
+            throw std::runtime_error(f.name + ": attention mode " + mode + " is not implemented");
     }
 
     std::string mode() const override { return f.meta.at("attn").at("mode"); }
     std::vector<Diagonals*> matrices() override { return {&d_qkv, &d_o}; }
 
-    // pack spreads one token's key or value heads [nkv * hd] over the query heads that share them.
-    Vec pack(const Vec& kv, size_t row, int slots) const
+    // head_tile spreads one token's key or value heads [nkv * hd] over the query heads that share them (pa slots).
+    Vec head_tile(const Vec& kv, size_t row) const
     {
         Vec out(pa, 0.0);
         int rep = nh / nkv;
         for (int h = 0; h < nh; h++)
             for (int d = 0; d < hd; d++)
                 out[h * dpad + d] = kv[row * nkv * hd + (h / rep) * hd + d];
-        return tile(out, pa, slots);
+        return out;
+    }
+
+    Vec pack(const Vec& kv, size_t row, int slots) const { return tile(head_tile(kv, row), pa, slots); }
+
+    // staged_constants reads the staged circuit's coefficients for the decode row (n_keys = seq_len keys) and lays
+    // them out per slot. With c_h = 1 / (a_h + b_h n) and gmax_h = max |g_h| on its domain, the first weights are
+    // T0 = sigma_h t (sigma_h = T0_MAX / (gmax_h c_h)), so stage 0 sums kappa_h = sigma_h^2 times the circuit's z; every
+    // later stage carries t / 2 (the last Newton step halves y), so kappa = 1/4. The series argument maps kappa z back
+    // to the circuit's domain and the coefficients take 1 / kappa, so y approximates 1 / (kappa z) with the circuit's
+    // relative error, and t^2 y is the circuit's t^2 / z (over 2).
+    void staged_constants(int slots)
+    {
+        const json& a = f.meta.at("attn");
+        if (!decode)
+            throw std::runtime_error(f.name + ": staged attention is implemented for a decode row");
+        if (a.at("norm_mode") != "staged" || a.at("shift_mode") != "first_key" || a.at("kernel") != "exp")
+            throw std::runtime_error(f.name + ": sq_poly attention needs norm_mode staged, shift_mode first_key and "
+                                              "kernel exp");
+        nb = slots / pa;
+        n_keys = seq;
+        groups = (n_keys + nb - 1) / nb;
+        kw = next_pow2(groups);
+        if (2 * kw > dpad)
+            throw std::runtime_error(f.name + ": " + std::to_string(n_keys) + " keys need more than half a head block");
+        stages = a.at("squarings");
+        newton = a.at("inv_newton");
+        inv_deg = static_cast<int>(a.at("stage_coeffs")[0][0].size()) - 1;
+        const int g_deg = static_cast<int>(a.at("g_coeffs")[0].size()) - 1;
+        Vec gmax(nh), kappa0(nh);
+        for (int h = 0; h < nh; h++)
+        {
+            const Vec c = a.at("g_coeffs")[h].get<Vec>();
+            for (int i = 0; i <= 4000; i++)
+            {
+                const double t = -1.0 + i / 2000.0;
+                double tk0 = 1, tk1 = t, s = c[0] + (g_deg >= 1 ? c[1] * t : 0.0);
+                for (int k = 2; k <= g_deg; k++)
+                {
+                    const double tk = 2 * t * tk1 - tk0;
+                    s += c[k] * tk;
+                    tk0 = tk1;
+                    tk1 = tk;
+                }
+                gmax[h] = std::max(gmax[h], std::abs(s));
+            }
+            const double c_h = 1.0 / (a.at("z_intercept")[h].get<double>() + a.at("z_slope")[h].get<double>() * n_keys);
+            const double sigma = T0_MAX / (gmax[h] * c_h);
+            kappa0[h] = sigma * sigma;
+        }
+        auto kappa = [&](int s, int h) { return s == 0 ? kappa0[h] : 0.25; };
+        // Per slot: head block h (owner: h, or head 0 for the padding heads), key group j, base b.
+        struct Slot
+        {
+            int h, owner, j, b;
+            bool valid, first;
+        };
+        std::vector<Slot> sl(slots);
+        for (int s = 0; s < slots; s++)
+        {
+            const int b = s / pa, r = s % pa, h = r / dpad, j = r % dpad;
+            sl[s] = {h, h < nh ? h : 0, j, b, h < nh && j < groups && j * nb + b < n_keys, h < nh && j == 0};
+        }
+        score_scale.assign(groups, Vec(slots, 0.0));
+        score_off.assign(slots, 0.0);
+        g_sets.assign(g_deg + 1, Vec(slots, 0.0));
+        half_valid.assign(slots, 0.0);
+        head_two.assign(slots, 0.0);
+        z_scale.assign(stages, Vec(slots, 0.0));
+        z_off.assign(stages, Vec(slots, 0.0));
+        zh_off.assign(stages, Vec(slots, 0.0));
+        y_sets.assign(stages, std::vector<Vec>(inv_deg + 1, Vec(slots, 0.0)));
+        for (int s = 0; s < slots; s++)
+        {
+            const Slot& x = sl[s];
+            const int h = x.owner;
+            const double lo = a.at("g_lo")[h], hi = a.at("g_hi")[h];
+            if (x.first)
+            {
+                head_two[s] = 2.0;
+                for (int g = 0; g < groups; g++)
+                    if (g * nb + x.b < n_keys)
+                        score_scale[g][s] = 2.0 / (hi - lo);
+            }
+            if (x.valid)
+            {
+                score_off[s] = (-2.0 * a.at("shift_m")[h].get<double>() - hi - lo) / (hi - lo);
+                for (int k = 0; k <= g_deg; k++)
+                    g_sets[k][s] = a.at("g_coeffs")[h][k].get<double>() * T0_MAX / gmax[h];
+                half_valid[s] = 0.5;
+            }
+            for (int st = 0; st < stages; st++)
+            {
+                const double zlo = a.at("stage_lo")[st][h], zhi = a.at("stage_hi")[st][h], kp = kappa(st, h);
+                z_scale[st][s] = x.valid ? 2.0 / (kp * (zhi - zlo)) : 0.0;
+                z_off[st][s] = ((x.valid ? 0.0 : 2.0) - zhi - zlo) / (zhi - zlo);
+                zh_off[st][s] = x.valid ? 0.0 : 0.5 * kp;
+                for (int k = 0; k <= inv_deg; k++)
+                    y_sets[st][k][s] = a.at("stage_coeffs")[st][h][k].get<double>() / kp * (newton ? 1.0 : 0.5);
+            }
+        }
+        double gmax_lo = *std::min_element(gmax.begin(), gmax.end()), gmax_hi = *std::max_element(gmax.begin(), gmax.end());
+        staged_info = {{"keys", n_keys}, {"bases", nb}, {"key_groups", groups}, {"key_slots_per_head_block", kw},
+                       {"stages", stages}, {"newton_steps", newton}, {"stage_series_degree", inv_deg},
+                       {"g_degree", g_deg}, {"g_max_on_domain", {gmax_lo, gmax_hi}}, {"t0_max", T0_MAX}};
     }
 
     void encrypt_state(Ops& o) override
     {
         k_cache.clear();
         v_cache.clear();
+        k_groups.clear();
+        v_groups.clear();
         if (!decode)
             return;
         Vec kc = f.tensor("k_cache"), vc = f.tensor("v_cache");
-        for (int j = 0; j + 1 < seq; j++)
+        const int kl = k_level < 0 ? 1 << 30 : k_level, vl = v_level < 0 ? 1 << 30 : v_level;
+        if (!staged)
         {
-            k_cache.push_back(o.drop_to(o.enc(pack(kc, j, o.slots)), k_level < 0 ? 1 << 30 : k_level));
-            v_cache.push_back(o.drop_to(o.enc(pack(vc, j, o.slots)), v_level < 0 ? 1 << 30 : v_level));
+            for (int j = 0; j + 1 < seq; j++)
+            {
+                k_cache.push_back(o.drop_to(o.enc(pack(kc, j, o.slots)), kl));
+                v_cache.push_back(o.drop_to(o.enc(pack(vc, j, o.slots)), vl));
+            }
+            return;
         }
+        const int cached = seq - 1;
+        for (int g = 0; g * nb < cached; g++)
+        {
+            Vec kv(o.slots, 0.0), vv(o.slots, 0.0);
+            for (int b = 0; b < nb && g * nb + b < cached; b++)
+            {
+                const Vec kt = head_tile(kc, g * nb + b), vt = head_tile(vc, g * nb + b);
+                std::copy(kt.begin(), kt.end(), kv.begin() + b * pa);
+                std::copy(vt.begin(), vt.end(), vv.begin() + b * pa);
+            }
+            k_groups.push_back(o.drop_to(o.enc(kv), kl));
+            v_groups.push_back(o.drop_to(o.enc(vv), vl));
+        }
+        k_first = o.drop_to(o.enc(pack(kc, 0, o.slots)), kl);
+    }
+
+    // project normalizes one token and refreshes its q | k | v tiles in one bootstrap.
+    Ops::Refreshed project(Ops& o, const CT& x, bool refresh_input, const std::string& t)
+    {
+        CT normed = block_norm(o, x, refresh_input, f, dm, ph, t + "input");
+        CT qkv = o.matvec(d_qkv, o.babies(normed, d_qkv), nullptr);
+        return o.boot(qkv, t + "q|k|v", json::array({k_q, k_k, k_v}));
     }
 
     std::vector<CT> eval(Ops& o, const std::vector<CT>& xs, bool refresh_input) override
     {
+        return staged ? eval_staged(o, xs, refresh_input) : eval_poly_exp(o, xs, refresh_input);
+    }
+
+    // eval_staged is the sq_poly decode row (see the struct comment): one bootstrap before every stage, and one
+    // before the weighted sum of the values.
+    std::vector<CT> eval_staged(Ops& o, const std::vector<CT>& xs, bool refresh_input)
+    {
+        if (xs.size() != 1)
+            throw std::runtime_error(f.name + ": staged attention evaluates one decode row");
+        const std::string pfx = f.name + ":";
+        double t = now_ms();
+        Counts c0 = o.n;
+        auto mark = [&](const char* phase) {
+            o.s.synchronize();
+            phases[std::string(phase) + "_ms"] = now_ms() - t;
+            phases[std::string(phase) + "_ops"] = o.n.minus(c0).to_json();
+            t = now_ms();
+            c0 = o.n;
+        };
+        // The new key and value go to base last % nb of group last / nb: their tile masked, then rotated there.
+        Ops::Refreshed r = project(o, xs[0], refresh_input, pfx + "token0:");
+        CT q = o.extract(r, 0, pa, Vec(pa, std::ldexp(1.0, k_q)));
+        const int last = n_keys - 1, gl = last / nb, bl = last % nb;
+        auto to_base = [&](int tile_index, int k) {
+            Vec m(o.slots, 0.0);
+            for (int base = 0; base < o.slots; base += 4 * pa)
+                std::fill(m.begin() + base + tile_index * pa, m.begin() + base + (tile_index + 1) * pa, std::ldexp(1.0, k));
+            return o.rot(o.scale(r, m), (tile_index - bl) * pa);
+        };
+        CT k_new = to_base(1, k_k), v_new = to_base(2, k_v);
+        if (gl < static_cast<int>(k_groups.size()))
+        {
+            k_groups[gl] = k_groups[gl] + k_new;
+            v_groups[gl] = v_groups[gl] + v_new;
+        }
+        else
+        {
+            k_groups.push_back(k_new);
+            v_groups.push_back(v_new);
+        }
+        mark("project");
+
+        // Scores less the first key's: group g's nb keys in one product, folded over the head block, scaled into g's
+        // domain and moved to key slot g.
+        k_level = q.levels_left();
+        std::unique_ptr<CT> packed;
+        for (int g = 0; g < groups; g++)
+        {
+            CT hs = o.fold(o.mul(q, k_groups[g] - k_first), 1, dpad);
+            CT m = o.rot(o.mulv(hs, score_scale[g]), -g);
+            packed = packed ? std::make_unique<CT>(*packed + m) : std::make_unique<CT>(m);
+        }
+        CT w = o.cheb(o.addv(*packed, score_off), g_sets, pfx + "g");
+        mark("scores");
+
+        // Stages: t = t^2, z = its row sum, y ~ 1 / z (series, then Newton y (2 - z y) as 2 y (1 - (z / 2) y), the last
+        // one undoubled), t = t^2 y.
+        const int stage_levels = 3 + cheb_depth(inv_deg) + 2 * newton;
+        json stage_levels_left = json::array();
+        for (int s = 0; s < stages; s++)
+        {
+            const std::string site = pfx + "stage" + std::to_string(s);
+            w = refresh_weights(o, w, stage_levels, site + ":attn_w");
+            CT w2 = o.mul(w, w);
+            CT z = key_sum(o, w2);
+            CT tz = o.addv(o.mulv(z, z_scale[s]), z_off[s]);
+            CT zh = o.addv(o.mulv(z, half_valid), zh_off[s]);
+            CT y = o.cheb(tz, y_sets[s], site + ":inv_z");
+            for (int i = 0; i < newton; i++)
+            {
+                y = y - o.mul(y, o.mul(zh, y));
+                if (i + 1 < newton)
+                    y = y + y;
+            }
+            w = o.mul(w2, y);
+            stage_levels_left.push_back(w.levels_left());
+        }
+        mark("stages");
+
+        // Weighted values: group g's weights (key slot g of every base) to the block's first slot, doubled, spread
+        // over the block, times value group g; the bases' partial sums fold into every base. The refreshed weights
+        // drop to the levels the rest needs, so the spreads, the value products and o_proj work on fewer RNS limbs.
+        w = o.drop_to(refresh_weights(o, w, 3 + OUTPUT_LEVELS, pfx + "out:attn_w"), 3 + OUTPUT_LEVELS);
+        std::vector<int> shifts;
+        for (int g = 1; g < groups; g++)
+            shifts.push_back(g);
+        std::vector<CT> shifted{w};
+        if (!shifts.empty())
+        {
+            std::vector<CT> rs = w.rotate_hoisted(shifts);
+            o.n.rotations += static_cast<long>(shifts.size());
+            shifted.insert(shifted.end(), rs.begin(), rs.end());
+        }
+        std::unique_ptr<CT> acc;
+        for (int g = 0; g < groups; g++)
+        {
+            CT e = o.spread(o.mulv(shifted[g], head_two), 1, dpad);
+            v_level = e.levels_left();
+            CT term = o.mul(e, v_groups[g]);
+            acc = acc ? std::make_unique<CT>(*acc + term) : std::make_unique<CT>(term);
+        }
+        CT ctx = o.fold(*acc, pa, o.slots);
+        CT branch = o.matvec(d_o, o.babies(ctx, d_o), nullptr);
+        mark("finalize");
+        phases["staged"] = staged_info;
+        phases["stage_levels"] = stage_levels;
+        phases["levels_left_after_stage"] = stage_levels_left;
+        phases["context"] = n_keys;
+        phases["tokens"] = 1;
+        return {branch + xs[0]};
+    }
+
+    // refresh_weights bootstraps the weights (|w| <= 0.5: no pre-scale) when they hold fewer than `levels` levels.
+    CT refresh_weights(Ops& o, const CT& w, int levels, const std::string& site)
+    {
+        if (w.levels_left() >= levels)
+            return w;
+        return o.scale(o.boot(w, site, 0), 1.0);
+    }
+
+    // key_sum is each key slot's row sum: across the bases, then over the key slots each way (i..i+kw-1 and
+    // i-kw+1..i, less the slot counted twice).
+    CT key_sum(Ops& o, const CT& c)
+    {
+        CT z = o.fold(c, pa, o.slots);
+        return o.fold(z, 1, kw) + o.spread(z, 1, kw) - z;
+    }
+
+    std::vector<CT> eval_poly_exp(Ops& o, const std::vector<CT>& xs, bool refresh_input)
+    {
         const json& a = f.meta.at("attn");
         const int slots = o.slots;
         double B = a.at("logit_range_B");
-        Vec score_scale(slots, 0.0), score_off(slots, 0.0), inv_scale(slots, 0.0), inv_off(slots, 0.0);
-        int inv_deg = static_cast<int>(a.at("inv_cheb_coeffs")[0].size()) - 1;
-        std::vector<Vec> inv_c(inv_deg + 1, Vec(slots, 0.0));
+        Vec pair_scale(slots, 0.0), pair_off(slots, 0.0), inv_scale(slots, 0.0), inv_off(slots, 0.0);
+        int z_deg = static_cast<int>(a.at("inv_cheb_coeffs")[0].size()) - 1;
+        std::vector<Vec> inv_c(z_deg + 1, Vec(slots, 0.0));
         for (int base = 0; base < slots; base += pa)
             for (int h = 0; h < nh; h++)
             {
                 double lo = a.at("inv_sum_min")[h], hi = a.at("inv_sum_max")[h], zs = hi - lo;
-                score_scale[base + h * dpad] = 2.0 / B;
+                pair_scale[base + h * dpad] = 2.0 / B;
                 for (int d = 0; d < dpad; d++)
                 {
                     int i = base + h * dpad + d;
-                    score_off[i] = (B - 2.0 * a.at("shift_m")[h].get<double>()) / B;
+                    pair_off[i] = (B - 2.0 * a.at("shift_m")[h].get<double>()) / B;
                     inv_scale[i] = 2.0 / zs;
                     inv_off[i] = -(hi + lo) / zs;
                     if (d < hd)
-                        for (int k = 0; k <= inv_deg; k++)
+                        for (int k = 0; k <= z_deg; k++)
                             inv_c[k][i] = a.at("inv_cheb_coeffs")[h][k];
                 }
             }
@@ -1569,9 +1864,7 @@ struct Attention : Block
         for (size_t i = 0; i < xs.size(); i++)
         {
             std::string t = f.name + ":token" + std::to_string(i) + ":";
-            CT normed = block_norm(o, xs[i], refresh_input, f, dm, ph, t + "input");
-            CT qkv = o.matvec(d_qkv, o.babies(normed, d_qkv), nullptr);
-            Ops::Refreshed r = o.boot(qkv, t + "q|k|v", json::array({k_q, k_k, k_v}));
+            Ops::Refreshed r = project(o, xs[i], refresh_input, t);
             q.push_back(o.extract(r, 0, pa, Vec(pa, std::ldexp(1.0, k_q))));
             k.push_back(o.extract(r, 1, pa, Vec(pa, std::ldexp(1.0, k_k))));
             v.push_back(o.extract(r, 2, pa, Vec(pa, std::ldexp(1.0, k_v))));
@@ -1593,7 +1886,7 @@ struct Attention : Block
             {
                 k_level = q[r].levels_left();
                 CT hs = o.fold(o.mul(q[r], k[j]), 1, dpad);
-                CT t = o.addv(o.spread(o.mulv(hs, score_scale), 1, dpad), score_off);
+                CT t = o.addv(o.spread(o.mulv(hs, pair_scale), 1, dpad), pair_off);
                 CT wt = o.cheb_scalar(t, expc, f.name + ":exp");
                 v_level = wt.levels_left();
                 w[r].push_back(wt);

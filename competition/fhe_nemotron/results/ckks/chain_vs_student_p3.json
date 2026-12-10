@@ -1,0 +1,545 @@
+{
+ "script": "competition/fhe_nemotron/ckks_verify/gpu/chain_vs_student.py",
+ "circuit": "results/final/p3/p3-fhe-circuit-config.json",
+ "weights": "mbdalpha/nemotron-3-nano-4b-fhe@028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+ "metric": "rel L2 at the last prompt token. block: one block in fixture semantics (export_ckks_blocks._run_block, Mamba token by token) on the student's own input, against the student's next hidden state; chain: the chained token's hidden state against the student's",
+ "runs": {
+  "before_fix": {
+   "note": "the committed circuit, the exporter's single-token Mamba step before the poly_ops fix",
+   "mamba_block_rel_l2": {
+    "0": 0.012,
+    "2": 0.078,
+    "4": 0.104,
+    "6": 0.146,
+    "7": 0.136,
+    "9": 0.119,
+    "11": 0.33,
+    "14": 0.0915,
+    "16": 0.286,
+    "19": 0.0565,
+    "21": 0.0847,
+    "23": 0.21,
+    "26": 0.0427,
+    "28": 0.0593,
+    "30": 0.0196,
+    "31": 0.216,
+    "34": 0.0206,
+    "35": 0.0197,
+    "36": 0.0577,
+    "38": 0.00514,
+    "40": 0.0244
+   },
+   "max_block_rel_l2_by_mixer": {
+    "FHEMamba2Mixer": 0.33,
+    "FHEMLP": 0.0,
+    "FHEAttention": 0.0
+   },
+   "chain_rel_l2_layer41": 0.271,
+   "student_top5": [
+    [
+     2409,
+     " This",
+     14.6
+    ],
+    [
+     1531,
+     " The",
+     14.6
+    ],
+    [
+     11,
+     "<|im_end|>",
+     14.2
+    ],
+    [
+     5646,
+     " That",
+     13.7
+    ],
+    [
+     1032,
+     " ",
+     13.6
+    ]
+   ],
+   "chain_top5": [
+    [
+     11,
+     "<|im_end|>",
+     15.9
+    ],
+    [
+     2409,
+     " This",
+     15.0
+    ],
+    [
+     1531,
+     " The",
+     14.9
+    ],
+    [
+     5646,
+     " That",
+     14.7
+    ],
+    [
+     1032,
+     " ",
+     14.1
+    ]
+   ],
+   "chain_vs_student_logits_rel_l2": 0.284
+  },
+  "before_fix_consistent_dA": {
+   "note": "same, static_dA replaced by exp(-exp(A_log) static_dt): rules out the decay constants (null: both 0)",
+   "static_dA_vs_scan_max_rel": {
+    "0": 2.11e-07,
+    "2": 1.07e-07,
+    "4": 4e-07,
+    "6": null,
+    "7": null,
+    "9": 7.6e-08,
+    "11": 6.15e-06,
+    "14": 9.46e-08,
+    "16": null,
+    "19": 2.71e-06,
+    "21": 3.14e-06,
+    "23": null,
+    "26": 5.44e-06,
+    "28": 3.55e-06,
+    "30": null,
+    "31": null,
+    "34": null,
+    "35": null,
+    "36": null,
+    "38": null,
+    "40": null
+   },
+   "consistent_dA": true,
+   "mamba_block_rel_l2": {
+    "0": 0.012,
+    "2": 0.078,
+    "4": 0.104,
+    "6": 0.146,
+    "7": 0.136,
+    "9": 0.119,
+    "11": 0.33,
+    "14": 0.0915,
+    "16": 0.286,
+    "19": 0.0565,
+    "21": 0.0847,
+    "23": 0.21,
+    "26": 0.0427,
+    "28": 0.0593,
+    "30": 0.0196,
+    "31": 0.216,
+    "34": 0.0206,
+    "35": 0.0197,
+    "36": 0.0577,
+    "38": 0.00514,
+    "40": 0.0244
+   },
+   "max_block_rel_l2_by_mixer": {
+    "FHEMamba2Mixer": 0.33,
+    "FHEMLP": 0.0,
+    "FHEAttention": 0.0
+   },
+   "chain_rel_l2_layer41": 0.271,
+   "student_top5": [
+    [
+     2409,
+     " This",
+     14.6
+    ],
+    [
+     1531,
+     " The",
+     14.6
+    ],
+    [
+     11,
+     "<|im_end|>",
+     14.2
+    ],
+    [
+     5646,
+     " That",
+     13.7
+    ],
+    [
+     1032,
+     " ",
+     13.6
+    ]
+   ],
+   "chain_top5": [
+    [
+     11,
+     "<|im_end|>",
+     15.9
+    ],
+    [
+     2409,
+     " This",
+     15.0
+    ],
+    [
+     1531,
+     " The",
+     14.9
+    ],
+    [
+     5646,
+     " That",
+     14.7
+    ],
+    [
+     1032,
+     " ",
+     14.1
+    ]
+   ],
+   "chain_vs_student_logits_rel_l2": 0.284
+  },
+  "before_fix_alpha0": {
+   "note": "same, poly_alpha 0 (every op exact): the step and scan agree",
+   "poly_alpha": 0.0,
+   "plaintext_prefix_tokens": 5,
+   "static_dA_vs_scan_max_rel": {
+    "0": 2.11e-07,
+    "2": 1.07e-07,
+    "4": 4e-07,
+    "6": null,
+    "7": null,
+    "9": 7.6e-08,
+    "11": 6.15e-06,
+    "14": 9.46e-08,
+    "16": null,
+    "19": 2.71e-06,
+    "21": 3.14e-06,
+    "23": null,
+    "26": 5.44e-06,
+    "28": 3.55e-06,
+    "30": null,
+    "31": null,
+    "34": null,
+    "35": null,
+    "36": null,
+    "38": null,
+    "40": null
+   },
+   "consistent_dA": false,
+   "mamba_block_rel_l2": {
+    "0": 4.97e-07,
+    "2": 4.6e-07,
+    "4": 4.52e-07,
+    "6": 7.11e-07,
+    "7": 5.13e-07,
+    "9": 5.49e-07,
+    "11": 5.67e-07,
+    "14": 6.08e-07,
+    "16": 6.34e-07,
+    "19": 4.59e-07,
+    "21": 4.65e-07,
+    "23": 5.41e-07,
+    "26": 3.2e-07,
+    "28": 2.98e-07,
+    "30": 3.06e-07,
+    "31": 3.23e-07,
+    "34": 2e-07,
+    "35": 2.56e-07,
+    "36": 2.6e-07,
+    "38": 2.55e-07,
+    "40": 3.21e-07
+   },
+   "max_block_rel_l2_by_mixer": {
+    "FHEMamba2Mixer": 7.11e-07,
+    "FHEMLP": 0.0,
+    "FHEAttention": 0.0
+   },
+   "chain_rel_l2_layer41": 8.41e-07,
+   "student_top5": [
+    [
+     11,
+     "<|im_end|>",
+     15.0
+    ],
+    [
+     1531,
+     " The",
+     14.8
+    ],
+    [
+     2409,
+     " This",
+     14.6
+    ],
+    [
+     1032,
+     " ",
+     13.9
+    ],
+    [
+     1256,
+     "  ",
+     13.3
+    ]
+   ],
+   "chain_top5": [
+    [
+     11,
+     "<|im_end|>",
+     15.0
+    ],
+    [
+     1531,
+     " The",
+     14.8
+    ],
+    [
+     2409,
+     " This",
+     14.6
+    ],
+    [
+     1032,
+     " ",
+     13.9
+    ],
+    [
+     1256,
+     "  ",
+     13.3
+    ]
+   ],
+   "chain_vs_student_logits_rel_l2": 8.9e-07
+  },
+  "before_fix_prefix0": {
+   "note": "same, no plaintext prefix: the step and scan agree until the circuit goes non-finite at layer 7 (null)",
+   "poly_alpha": 1.0,
+   "plaintext_prefix_tokens": 0,
+   "static_dA_vs_scan_max_rel": {
+    "0": 2.11e-07,
+    "2": 1.07e-07,
+    "4": 4e-07,
+    "6": null,
+    "7": null,
+    "9": 7.6e-08,
+    "11": 6.15e-06,
+    "14": 9.46e-08,
+    "16": null,
+    "19": 2.71e-06,
+    "21": 3.14e-06,
+    "23": null,
+    "26": 5.44e-06,
+    "28": 3.55e-06,
+    "30": null,
+    "31": null,
+    "34": null,
+    "35": null,
+    "36": null,
+    "38": null,
+    "40": null
+   },
+   "consistent_dA": false,
+   "mamba_block_rel_l2": {
+    "0": 5.03e-06,
+    "2": 1.77e-06,
+    "4": 1.55e-06,
+    "6": 2.45e-06,
+    "7": null,
+    "9": null,
+    "11": null,
+    "14": null,
+    "16": null,
+    "19": null,
+    "21": null,
+    "23": null,
+    "26": null,
+    "28": null,
+    "30": null,
+    "31": null,
+    "34": null,
+    "35": null,
+    "36": null,
+    "38": null,
+    "40": null
+   },
+   "max_block_rel_l2_by_mixer": {
+    "FHEMamba2Mixer": 5.03e-06,
+    "FHEMLP": 0.0,
+    "FHEAttention": 0.0
+   },
+   "chain_rel_l2_layer41": null,
+   "student_top5": [
+    [
+     3,
+     "[INST]",
+     null
+    ],
+    [
+     4,
+     "[/INST]",
+     null
+    ],
+    [
+     1,
+     "<s>",
+     null
+    ],
+    [
+     0,
+     "<unk>",
+     null
+    ],
+    [
+     2,
+     "</s>",
+     null
+    ]
+   ],
+   "chain_top5": [
+    [
+     3,
+     "[INST]",
+     null
+    ],
+    [
+     4,
+     "[/INST]",
+     null
+    ],
+    [
+     1,
+     "<s>",
+     null
+    ],
+    [
+     0,
+     "<unk>",
+     null
+    ],
+    [
+     2,
+     "</s>",
+     null
+    ]
+   ],
+   "chain_vs_student_logits_rel_l2": null
+  },
+  "after_fix": {
+   "note": "after the poly_ops fix (the step keeps [B, 1, .] through the prefix-aware conv SiLU and decay)",
+   "poly_alpha": 1.0,
+   "plaintext_prefix_tokens": 5,
+   "static_dA_vs_scan_max_rel": {
+    "0": 2.11e-07,
+    "2": 1.07e-07,
+    "4": 4e-07,
+    "6": null,
+    "7": null,
+    "9": 7.6e-08,
+    "11": 6.15e-06,
+    "14": 9.46e-08,
+    "16": null,
+    "19": 2.71e-06,
+    "21": 3.14e-06,
+    "23": null,
+    "26": 5.44e-06,
+    "28": 3.55e-06,
+    "30": null,
+    "31": null,
+    "34": null,
+    "35": null,
+    "36": null,
+    "38": null,
+    "40": null
+   },
+   "consistent_dA": false,
+   "mamba_block_rel_l2": {
+    "0": 5.14e-06,
+    "2": 1.78e-06,
+    "4": 2.55e-06,
+    "6": 1.94e-06,
+    "7": 1.61e-06,
+    "9": 1.45e-06,
+    "11": 1.93e-06,
+    "14": 1.34e-06,
+    "16": 2.27e-06,
+    "19": 1.08e-06,
+    "21": 1.3e-06,
+    "23": 1.44e-06,
+    "26": 1.2e-06,
+    "28": 1.12e-06,
+    "30": 7.01e-07,
+    "31": 5.04e-07,
+    "34": 5.77e-07,
+    "35": 7.28e-07,
+    "36": 6.36e-07,
+    "38": 8.17e-07,
+    "40": 9.49e-07
+   },
+   "max_block_rel_l2_by_mixer": {
+    "FHEMamba2Mixer": 5.14e-06,
+    "FHEMLP": 0.0,
+    "FHEAttention": 0.0
+   },
+   "chain_rel_l2_layer41": 0.000254,
+   "student_top5": [
+    [
+     2409,
+     " This",
+     14.6
+    ],
+    [
+     1531,
+     " The",
+     14.6
+    ],
+    [
+     11,
+     "<|im_end|>",
+     14.2
+    ],
+    [
+     5646,
+     " That",
+     13.7
+    ],
+    [
+     1032,
+     " ",
+     13.6
+    ]
+   ],
+   "chain_top5": [
+    [
+     2409,
+     " This",
+     14.6
+    ],
+    [
+     1531,
+     " The",
+     14.6
+    ],
+    [
+     11,
+     "<|im_end|>",
+     14.2
+    ],
+    [
+     5646,
+     " That",
+     13.7
+    ],
+    [
+     1032,
+     " ",
+     13.6
+    ]
+   ],
+   "chain_vs_student_logits_rel_l2": 0.000156
+  }
+ }
+}

@@ -1,0 +1,34 @@
+[
+  {
+    "block_name": "layer12_attention",
+    "block_type": "attention",
+    "input_max_abs": 10.632490158081055,
+    "reference_output_max_abs": 11.749748229980469,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.6402376195072583
+      },
+      "FHEAttention": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "out_of_range_logit_frac": 0.0,
+        "out_of_range_denom_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/cfg/final-p3-fhe-circuit-config.json",
+      "sha256": "3d3fbc63c5d45ebefce5494f2cf6d8b50fdffc9892483444ddada6822c415f2c",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    },
+    "decode_row_fit": null
+  }
+]

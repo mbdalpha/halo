@@ -16,8 +16,9 @@ more than one GPU container: the workspace's GPU limit is shared, so nothing her
 
 WS2's runs volume is mounted read-only at /mnt/fhe (the P1c checkpoint is
 /mnt/fhe/runs/pilot2-p1c-norms/checkpoint) and WS2's P1c and P2 circuit configs are shipped at P1C_CONFIG and P2_CONFIG,
-the full-training circuits at /cfg/final-<p2|p2n0>-fhe-circuit-config.json.
-Only HF_TOKEN is forwarded.
+the full-training circuits at /cfg/final-<p2|p2n0>-fhe-circuit-config.json, and the all-polynomial P3 circuit at
+/cfg/final-p3-fhe-circuit-config.json.
+Only HF_TOKEN is forwarded; without it the checkpoint loads offline from the hf-cache volume.
 """
 
 from __future__ import annotations
@@ -40,6 +41,7 @@ _EXAMPLES = "/heongpu/example/bootstrapping"
 P1C_CONFIG = "/cfg/p1c-recal-fhe-circuit-config.json"
 P2_CONFIG = "/cfg/p2-fhe-circuit-config.json"
 FINAL_CONFIGS = ("p2", "p2n0")  # /cfg/final-<name>-fhe-circuit-config.json: WS2's full-training circuits (results/full)
+P3_CONFIG = "/cfg/final-p3-fhe-circuit-config.json"  # every op polynomial, staged attention (results/final/p3)
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.8.1-devel-ubuntu24.04", add_python="3.12")
@@ -71,10 +73,13 @@ image = (
 for _name in FINAL_CONFIGS:
     image = image.add_local_file(str(_PKG / f"results/full/{_name}-fhe-circuit-config.json"),
                                  f"/cfg/final-{_name}-fhe-circuit-config.json")
+image = image.add_local_file(str(_PKG / "results/final/p3/p3-fhe-circuit-config.json"), P3_CONFIG)
 hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache", create_if_missing=True)
 fixtures = modal.Volume.from_name("ws5-ckks-fixtures", create_if_missing=True)
 ws2_runs = modal.Volume.from_name("fhe-ws2-gate").read_only()
-hf_secret = modal.Secret.from_dict({"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN") else {})
+# Without a token the private checkpoint loads from the hf-cache volume only.
+hf_secret = modal.Secret.from_dict({"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN")
+                                   else {"HF_HUB_OFFLINE": "1"})
 app = modal.App("ws5-gpu", image=image)
 
 
@@ -150,6 +155,23 @@ def plaintext(spec: str, noise: str = "", dest: str = "/tmp/ws5/plaintext") -> N
     files = run_plaintext.remote(spec, noise)
     print(f"[ledger] plaintext {_tag(spec)}: cpu container {time.time() - t0:.0f} s")
     _save(files, Path(dest), "cpu (plaintext stand-in)")
+
+
+@app.function(cpu=8, memory=65536, timeout=3600, volumes={"/hf": hf_cache}, secrets=[hf_secret])
+def run_script(path: str, args: str) -> str:
+    proc = subprocess.run(["python", f"{_REMOTE_PKG}/{path}", *shlex.split(args)], cwd="/repo", capture_output=True,
+                          text=True, env={**os.environ, "HF_HOME": "/hf", "PYTHONPATH": "/repo"})
+    return f"exit={proc.returncode}\n--- stdout ---\n{proc.stdout[-30000:]}\n--- stderr ---\n{proc.stderr[-6000:]}"
+
+
+@app.local_entrypoint()
+def script(path: str, args: str = "") -> None:
+    """Run a script of this package (``path`` relative to competition/fhe_nemotron) on a CPU container with the HF
+    cache, e.g. ckks_verify/gpu/chain_vs_student.py."""
+    t0 = time.time()
+    out = run_script.remote(path, args)
+    print(f"[ledger] script {path}: cpu container {time.time() - t0:.0f} s")
+    print(out)
 
 
 @app.function(cpu=4, memory=16384, timeout=1800)

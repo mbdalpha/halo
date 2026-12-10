@@ -156,6 +156,14 @@ polynomials on the 4 decode rows, the same in the PyTorch reference, and that re
 difference comes from the polynomial attention, not from encryption. On the stock-context reference (the semantics of
 earlier stacks, run in the exact stand-in) the decrypted top-5 also equals PyTorch's in order.
 
+**Correction (same day, `P3_42LAYER_H100.md`).** The attribution above is wrong. The P3 student, whose attention is
+polynomial too, predicts the same ` This` (14.58). The gap came from the fixtures' Mamba carried state: the
+single-token step in `poly_ops` dropped the plaintext prefix on its 2-D tensors, so the export stepped through
+prompt tokens 0-4 with the polynomial conv SiLU and decay instead of the exact ones, 1-33% rel L2 per Mamba block at
+the last token. The encrypted run matched that reference, so its parity numbers hold, but the reference was not the
+student. Fixed in `poly_ops` (`_single_step_poly_forward`); judged evaluation was unaffected (its prefill runs the
+scan, and its decode steps start past the prefix).
+
 ## What changed
 
 - **`ws5_jit.hpp`, `ws5_jit.cu`, `plaintext/ws5_jit.cpp` (new).** The device weight store, gather, batched limb-only
