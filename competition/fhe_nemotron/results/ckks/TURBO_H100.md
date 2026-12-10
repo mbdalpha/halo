@@ -120,6 +120,7 @@ It then kept only their prompt's tensors, so the batch reads 6.6 GB of weights i
 | 1 | online, cold | 27.55 | 3.44 | 0.290 | the step's 720 s limit, while encrypting state for the next pass |
 | 2 (`f55036cd`) | prime | 48.51 | | | |
 | 2 | **online, warm** | **16.17** | **2.02** | **0.495** | the container's 300 s limit, in the SSM state refresh |
+| 3 (`f9e90e76`) | none | | | | the step's 480 s limit, still in key setup (no layer logged) |
 
 A pass's time is its 42 layers' times summed from the verifier's log. In the finished B = 1 runs that sum is within
 1.5% of the measured interval. In the warm pass, per batch, a Mamba layer took 0.47 s on average (33 bootstraps), an
@@ -129,8 +130,13 @@ Neither attempt decrypted a lane. Attempt 1 encrypted every user's carried state
 is fixed in `f55036cd`. Attempt 2 then spent its time in the state refresh. A batch that fans out keeps each user's
 whole state on one GPU, and `refresh_state` refreshed user by user, so the GPUs took turns. That is fixed after the
 run: one call refreshes every user's state, each GPU its own at once. The stand-in shows all 8 ranks refreshing their
-30 ciphertexts together. The budget left no room for a third 8-GPU run. A rerun (about 6 minutes, about $3.5) would
-give this batch its parity, refresh time and next tokens.
+30 ciphertexts together. A third run on `f9e90e76` (`--online-repeats 2 --cold-first 1`, step limit 480 s, container limit 540 s) logged no
+layer at all. Its verifier log (`logs_turbo_8xh100_b8/attempt3_verifier.txt`) ends in the 8 ranks' rotation key
+generation, 75 "Overwriting the evk" lines against 196 in the complete B = 1 8-GPU run. Attempt 2 finished setup, the
+prime pass and an online pass inside 300 s on `f55036cd`, and `f9e90e76` changes only `refresh_state`, which runs after
+the passes. So either that container's host was much slower or setup hangs intermittently. The log has no timestamps,
+so it cannot say which. The batch's parity, refresh time and next tokens remain unmeasured. A next try should log
+setup times and give setup its own limit, so that a stall costs minutes rather than the whole run.
 
 What does show the lanes are right:
 
@@ -165,7 +171,8 @@ The 8-GPU run also checks each peer at startup. peer_check: a peer's rotate, sca
 
 ## Runs and spend
 
-Modal billed **$14.85** for app `ws5-turbo` (`modal billing report --for today`), one container at a time. `modal app
+Modal billed **$14.85** for app `ws5-turbo` and **$4.75** for attempt 3's app `ws5-turbo-b8` (`modal billing report
+--for today`), **$19.60** in all, one container at a time. `modal app
 list` showed none running at the end.
 
 | Container | Wall | Cost | Result |
@@ -177,6 +184,7 @@ list` showed none running at the end.
 | 2x H100 smoke, again | 191 s | $0.51 | lanes pass, no leakage (receipts in /tmp, not kept) |
 | 8x H100: 42 layers B = 1, then B = 8, then B = 2 | 948 s | $9.57 | `receipt_cheddar_turbo_8xh100_42l.json`; B = 8 stopped at 720 s; B = 2 skipped |
 | 8x H100: B = 8 again | ~300 s + queue | $3.19 | stopped at 300 s after its online pass |
+| 8x H100: B = 8, attempt 3 (app `ws5-turbo-b8`) | ~480 s + ~20 min queue | $4.75 | stopped at 480 s in key setup |
 
 The B = 8 record, `receipt_cheddar_turbo_8xh100_b8.json`, is `ckks_verify/cheddar/b8_partial.py`'s reading of the two
 attempts' logs (`logs_turbo_8xh100_b8/`). It says `"status": "incomplete"`.
@@ -194,8 +202,9 @@ A plan is a JSON list of steps (see `run_suite`). The 8-GPU B = 1 step was `veri
 - **Bootstraps are now the token.** On 8 GPUs at B = 1, the 170 bootstraps (3.24 s) are 70% of GPU 0's own time and
   46% of the token. They are serial: each one's input depends on the last. Fewer refresh sites, or faster bootstraps,
   are what move B = 1 now.
-- **Rerun the 8 x 8 batch.** The code that stopped both attempts is fixed and checked on the stand-in. One 8-GPU
-  container of about 6 minutes would give it parity, refresh time and next tokens. `--lanes 2` would add about 4
+- **Rerun the 8 x 8 batch, with setup timed.** The code that stopped attempts 1 and 2 is fixed and checked on the
+  stand-in. Attempt 3 stalled in key setup (see above), so log setup's phases with timestamps before spending on another
+  8-GPU container. `--lanes 2` would add about 4
   minutes.
 - **One GPU cannot hold every constant.** On one H100, 45% of a token's constants are still encoded at use.
   Constants at a high level cost the most memory. Encoding a constant only where its ciphertext's level is low would
