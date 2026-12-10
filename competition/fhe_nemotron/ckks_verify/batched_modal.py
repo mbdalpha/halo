@@ -59,7 +59,7 @@ image = (
 )
 hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache")
 fixtures = modal.Volume.from_name("ws5-ckks-fixtures")
-app = modal.App("ws5-batch", image=image)
+app = modal.App(os.environ.get("WS5_MODAL_APP", "ws5-batch"), image=image)
 
 
 def user_dir(k: int) -> str:
@@ -88,6 +88,103 @@ def export(users: str = "0,1,2,3,4,5,6,7") -> None:
         print(out[-1500:])
         if "exit=0" not in out.splitlines()[0]:
             raise SystemExit(f"export of user {k} failed")
+
+
+# The 42-layer stack for the combined batch x multi-GPU run (modal_cheddar.py::batched42): user 0's full fixtures under
+# STACK_DIR(0), every other user's per-user tensors only (lane fixtures, see strip_lane) under STACK_DIR(k).
+STACK_LAYERS = ",".join(str(i) for i in range(42))
+LANE_TENSORS = {"input", "expected_output", "expected_ssm_state", "conv_state", "ssm_state", "k_cache", "v_cache",
+                "hidden", "logits"}
+DTYPE_BYTES = {"f64": 8, "f32": 4, "bf16": 2}
+
+
+def stack_dir(k: int) -> str:
+    return f"/fix/b42-u{k}/fixtures_b42-u{k}"
+
+
+def strip_lane(user0: Path, src: Path, dst: Path) -> dict[str, int]:
+    """Writes user k's fixtures (src) to dst with only the tensors that depend on the prompt (LANE_TENSORS), after
+    checking that every other tensor (the weights) is byte-identical to user 0's: a batch's lanes share user 0's
+    weights, so the verifier reads only these from a lane fixture (harmonize_batch)."""
+    import hashlib  # noqa: PLC0415
+    import json  # noqa: PLC0415
+
+    dst.mkdir(parents=True, exist_ok=True)
+    checked = kept = 0
+    records = json.loads((src / "records.json").read_text())
+    for r in records:
+        r["fixture"] = str(dst / Path(r["fixture"]).name)
+    (dst / "records.json").write_text(json.dumps(records, indent=1))
+    for meta_path in sorted(src.glob("*.json")):
+        if meta_path.name == "records.json":
+            continue
+        meta = json.loads(meta_path.read_text())
+        ref = json.loads((user0 / meta_path.name).read_text())
+        out = bytearray()
+        tensors = {}
+        with (src / meta["weights_file"]).open("rb") as fs, (user0 / ref["weights_file"]).open("rb") as fr:
+            for name, t in meta["tensors"].items():
+                size = t["length"] * DTYPE_BYTES[t.get("dtype", "f64")]
+                fs.seek(t["offset_bytes"])
+                data = fs.read(size)
+                if name in LANE_TENSORS:
+                    tensors[name] = {**t, "offset_bytes": len(out)}
+                    out += data
+                    kept += 1
+                    continue
+                r = ref["tensors"][name]
+                if r["length"] != t["length"] or r.get("dtype", "f64") != t.get("dtype", "f64"):
+                    raise ValueError(f"{meta_path.name}: {name} differs in shape or dtype from user 0's")
+                fr.seek(r["offset_bytes"])
+                if fr.read(size) != data:
+                    raise ValueError(f"{meta_path.name}: {name} differs from user 0's")
+                checked += 1
+        meta["tensors"] = tensors
+        meta["weights_sha256"] = hashlib.sha256(out).hexdigest()
+        (dst / meta["weights_file"]).write_bytes(bytes(out))
+        (dst / meta_path.name).write_text(json.dumps(meta))
+    return {"weight_tensors_equal_to_user0": checked, "lane_tensors_kept": kept}
+
+
+@app.function(cpu=8, memory=65536, timeout=7200, volumes={"/hf": hf_cache, "/fix": fixtures})
+def run_export_stack(users: list[int]) -> str:
+    """The 42-layer P3 stack (attention as decode rows, the circuit's student as context, compact weights) for each
+    user, one after another: user 0 in full to the volume, the others exported to local disk and stripped."""
+    import json  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+
+    logs = []
+    for k in users:
+        tag = f"b42-u{k}"
+        work = Path(f"/fix/{tag}") if k == 0 else Path(f"/tmp/{tag}")
+        cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--export-only", "--work-dir", str(work),
+               "--out-dir", "/tmp/out", "--tag", tag, "--layers", STACK_LAYERS, "--stack", "--attn-decode",
+               "--compact-weights", "--student-context", "--model", MODEL, "--revision", REVISION, "--fhe-config",
+               P3_CONFIG, "--prompt", PROMPTS[k], "--prompt-tokens", str(PROMPT_TOKENS)]
+        t0 = time.time()
+        proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True,
+                              env={**os.environ, "HF_HOME": "/hf", "HF_HUB_OFFLINE": "1", "PYTHONPATH": "/repo"})
+        line = f"user {k} exit={proc.returncode} ({time.time() - t0:.0f} s)"
+        if proc.returncode != 0:
+            logs.append(f"{line}\n{proc.stdout[-3000:]}\n{proc.stderr[-5000:]}")
+            break
+        if k > 0:
+            stats = strip_lane(Path(stack_dir(0)), work / f"fixtures_{tag}", Path(stack_dir(k)))
+            (Path(f"/fix/{tag}") / "lane.json").write_text(json.dumps({"user": k, "prompt": PROMPTS[k], **stats}))
+            shutil.rmtree(work)
+            line += f" {stats}"
+        fixtures.commit()
+        logs.append(line)
+        print(line, flush=True)
+    return "\n".join(logs)
+
+
+@app.local_entrypoint()
+def export_stack(users: str = "0,1,2,3,4,5,6,7") -> None:
+    t0 = time.time()
+    out = run_export_stack.remote([int(u) for u in users.split(",") if u])
+    print(f"[ledger] export 42-layer stack users {users}: cpu container {time.time() - t0:.0f} s")
+    print(out[-6000:])
 
 
 @app.function(cpu=8, memory=65536, timeout=3600, volumes={"/fix": fixtures})

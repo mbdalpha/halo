@@ -22,6 +22,9 @@
 // (Cheddar binds a device to a thread and frees memory into its own device's pool).
 #pragma once
 
+// The session's Operators add a plaintext (add_plain), as Cheddar's session does; HEonGPU's own session API does not.
+#define WS5_SESSION_ADD_PLAIN 1
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -353,6 +356,19 @@ template <Scheme S> class HESession
             std::vector<double> pv = Noise::get().encoded(p.v);
             for (std::size_t i = 0; i < out.v.size(); i++)
                 out.v[i] = c.v[i] * pv[i];
+            return out;
+        }
+        // add_plain adds a plaintext encoded at the ciphertext's depth (the verifier's cached constants).
+        Raw add_plain(const Raw& c, const Plaintext<S>& p) const
+        {
+            c.here();
+            if (p.depth != c.depth)
+                throw std::runtime_error("plaintext stand-in: constant encoded at depth " + std::to_string(p.depth) +
+                                         ", ciphertext at " + std::to_string(c.depth));
+            Raw out{std::vector<double>(c.v.size()), c.depth};
+            std::vector<double> pv = Noise::get().encoded(p.v);
+            for (std::size_t i = 0; i < out.v.size(); i++)
+                out.v[i] = c.v[i] + pv[i];
             return out;
         }
     };
