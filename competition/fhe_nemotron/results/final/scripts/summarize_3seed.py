@@ -23,7 +23,8 @@ TRAINED_REVISION = "028bf61efe95ac2543b7d01eaa7e7c9d4381da48"
 METRICS = (("gsm8k_acc", "GSM8K", "gsm8k"), ("arc_challenge_acc", "ARC-C", "arc_challenge"),
            ("ifeval_strict_acc", "IFEval", "ifeval"), ("fresh_prereg_acc", "fresh_eval_v1", "fresh_eval_v1"),
            ("composite_fhe_accuracy", "Composite", None), ("wikitext103_ppl", "WikiText ppl", None))
-CIRCUIT_FILES = {"p1": "p1", "p15": "p15r127", "p2": "p2s127", "p2n0": "p2n0", "p1self": "p1self", "p2self": "p2self"}
+CIRCUIT_FILES = {"p1": "p1", "p15": "p15r127", "p2": "p2s127", "p2n0": "p2n0", "p1self": "p1self", "p2self": "p2self",
+                 "p3": "p3-fhe-circuit-config"}
 
 # arm -> (label, model, {seed: (report path, "plaintext" | "fhe")}, circuit key or None)
 def _arms() -> dict:
@@ -40,6 +41,9 @@ def _arms() -> dict:
         "trained_p2": ("Trained, P2 circuit", TRAINED_MODEL, {s: (trained(s, "p2"), "fhe") for s in (0, 1, 2)}, "p2"),
         "trained_p2n0": ("Trained, P2 without Newton steps", TRAINED_MODEL,
                          {s: (trained(s, "p2n0"), "fhe") for s in (0, 1, 2)}, "p2n0"),
+        "trained_p3": ("Trained, P3 circuit (all 42 layers polynomial)", TRAINED_MODEL,
+                       {s: (EVAL / f"trained_s{s}_p3.json", "fhe") for s in (0, 1, 2)}, "p3"),
+        "base_p3": ("Base, P3 circuit", BASE_MODEL, {0: (EVAL / "base_s0_p3.json", "fhe")}, "p3"),
         "base_p1_selfcal": ("Base, P1 recipe calibrated on base", BASE_MODEL,
                             {0: (EVAL / "base_s0_p1self.json", "fhe")}, "p1self"),
         "base_p2_selfcal": ("Base, P2 recipe calibrated on base", BASE_MODEL,
@@ -52,7 +56,9 @@ PAIRS = (("trained_stock", "base_stock"), ("trained_p1", "base_stock"), ("traine
          ("trained_p2n0", "base_stock"), ("trained_p1", "base_p1"), ("trained_p2", "base_p2"),
          ("base_p1", "base_stock"), ("base_p2", "base_stock"), ("trained_p1", "trained_stock"),
          ("trained_p2", "trained_stock"), ("trained_p15", "base_stock"), ("trained_p1", "base_p1_selfcal"),
-         ("trained_p2", "base_p2_selfcal"), ("base_p1_selfcal", "base_stock"), ("base_p2_selfcal", "base_stock"))
+         ("trained_p2", "base_p2_selfcal"), ("base_p1_selfcal", "base_stock"), ("base_p2_selfcal", "base_stock"),
+         ("trained_p3", "base_stock"), ("trained_p3", "trained_stock"), ("trained_p3", "trained_p2"),
+         ("trained_p3", "base_p3"), ("base_p3", "base_stock"))
 
 
 def sign_test_p(gained: int, lost: int) -> float | None:
@@ -98,6 +104,7 @@ def budgets() -> dict:
     out = {}
     lines = (FULL / "recal" / "ckks_budget.jsonl").read_text().splitlines()
     lines += (FINAL / "selfcal" / "ckks_budget.jsonl").read_text().splitlines()
+    lines += (FINAL / "p3" / "ckks_budget.jsonl").read_text().splitlines()
     for line in lines:
         b = json.loads(line)
         out[Path(b["path"]).stem.removeprefix("fhe_circuit_config_")] = b
@@ -210,9 +217,11 @@ def main() -> None:
                           "slice and WikiText windows; fresh_eval_v1 is a fixed pre-registered set, so its std is 0",
         "paired_test": "items pooled over seeds, each unique (task, id) once; two-sided exact sign test on "
                        "gained vs lost items",
-        "decoding": "greedy, reasoning off, alpha 1, no clamps, attention exact, FHE_FUSED_CHEBYSHEV=1",
+        "decoding": "greedy, reasoning off, alpha 1, no clamps, FHE_FUSED_CHEBYSHEV=1; attention exact in every "
+                    "circuit but P3, whose four attention softmaxes are polynomial",
         "ckks_levels_definition": "levels_of_polynomial_ops_kept / refreshes_per_token_kept from "
-                                  "results/full/recal/ckks_budget.jsonl and results/final/selfcal/ckks_budget.jsonl "
+                                  "results/full/recal/ckks_budget.jsonl, results/final/selfcal/ckks_budget.jsonl and "
+                                  "results/final/p3/ckks_budget.jsonl "
                                   "(exact ops not counted)",
         "arms": arms,
         "paired": paired,

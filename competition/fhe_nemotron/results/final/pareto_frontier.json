@@ -192,6 +192,60 @@
       }
     },
     {
+      "series": "ours_fhe",
+      "preset": "p3",
+      "label": "Trained, P3 circuit (all 42 layers polynomial)",
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "total_ckks_levels": 1191,
+      "refreshes_per_token": 109,
+      "metrics": {
+        "gsm8k_acc": 84.83333333333333,
+        "arc_challenge_acc": 79.86666666666667,
+        "ifeval_strict_acc": 78.33333333333333,
+        "fresh_prereg_acc": 25.600000000000005,
+        "composite_fhe_accuracy": 67.15833333333333,
+        "wikitext103_ppl": 14.335011648485294
+      },
+      "stds": {
+        "gsm8k_acc": 2.3629078131263044,
+        "arc_challenge_acc": 2.8378395538390397,
+        "ifeval_strict_acc": 5.8594652770823155,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 1.4620903984820304,
+        "wikitext103_ppl": 0.1897632789585969
+      }
+    },
+    {
+      "series": "base_fhe",
+      "preset": "p3",
+      "label": "Base, P3 circuit",
+      "seeds": [
+        0
+      ],
+      "total_ckks_levels": 1191,
+      "refreshes_per_token": 109,
+      "metrics": {
+        "gsm8k_acc": 57.0,
+        "arc_challenge_acc": 50.8,
+        "ifeval_strict_acc": 33.0,
+        "fresh_prereg_acc": 17.6,
+        "composite_fhe_accuracy": 39.6,
+        "wikitext103_ppl": null
+      },
+      "stds": {
+        "gsm8k_acc": null,
+        "arc_challenge_acc": null,
+        "ifeval_strict_acc": null,
+        "fresh_prereg_acc": null,
+        "composite_fhe_accuracy": null,
+        "wikitext103_ppl": null
+      }
+    },
+    {
       "series": "base_fhe",
       "preset": "p1self",
       "label": "Base, P1 recipe calibrated on base",
