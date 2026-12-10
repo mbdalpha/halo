@@ -211,14 +211,19 @@ class FHECircuitController:
         return torch.device("cpu")
 
     def out_of_range_by_family(self) -> dict[str, float]:
-        """Mean out-of-range fraction per op family over the modules the last forward recorded; read it before
-        ``collect_and_reset_aux`` clears the records."""
+        """Mean out-of-range fraction per op family over the modules the last forward recorded, and the largest
+        activation input |x| per family (``absmax_<family>``); read it before ``collect_and_reset_aux`` clears the
+        records."""
         per_family: dict[str, list[float]] = {}
+        absmax: dict[str, float] = {}
         for mod in self._all_poly_modules:
             family = op_family(mod)
             if family is not None and "out_of_range_frac" in mod._telemetry:
                 per_family.setdefault(family, []).append(float(mod._telemetry["out_of_range_frac"]))
-        return {f"oor_{family}": float(np.mean(vals)) for family, vals in per_family.items()}
+            if family is not None and "abs_max" in mod._telemetry:
+                absmax[family] = max(absmax.get(family, 0.0), float(mod._telemetry["abs_max"]))
+        return {**{f"oor_{family}": float(np.mean(vals)) for family, vals in per_family.items()},
+                **{f"absmax_{family}": v for family, v in absmax.items()}}
 
     def collect_and_reset_aux(
         self,

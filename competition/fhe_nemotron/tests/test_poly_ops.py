@@ -1072,5 +1072,24 @@ class TestFHEPolyOps(unittest.TestCase):
         self.assertIsNotNone(student_ablation.backbone.layers[2].mixer.q_proj.weight.grad)
 
 
+class TestChebyshevSeriesGradient(unittest.TestCase):
+    def test_gradient_matches_autograd_through_clenshaw(self) -> None:
+        """The series' backward (the derivative series at the saved argument) gives the gradient autograd through the
+        Clenshaw recurrence gives, for a degree-31 series on [-3, 3]."""
+        from competition.fhe_nemotron.schema import _clenshaw
+
+        torch.manual_seed(0)
+        coeffs = torch.randn(32) / torch.arange(1, 33, dtype=torch.float32)
+        x = (6.0 * torch.rand(1000) - 3.0).requires_grad_()
+        weight = torch.cos(x.detach())
+        y = eval_chebyshev_torch(x, -3.0, 3.0, coeffs, cast_back=False)
+        (y * weight).sum().backward()
+        ref_x = x.detach().clone().requires_grad_()
+        ref = _clenshaw(ref_x / 3.0, coeffs)
+        (ref * weight).sum().backward()
+        self.assertTrue(torch.allclose(y, ref, atol=1e-5))
+        self.assertTrue(torch.allclose(x.grad, ref_x.grad, rtol=1e-4, atol=1e-4))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

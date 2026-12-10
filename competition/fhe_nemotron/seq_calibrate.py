@@ -109,6 +109,12 @@ class CalibrationSpec:
     # per-activation domain margins (default: act_margin); ReLU^2's wide inputs need more room than SiLU's
     relu2_margin: float = -1.0
     silu_margin: float = -1.0
+    # training only: the |x| each activation's L_range pulls its inputs below (0: 0.95 x its domain bound)
+    relu2_target: float = 0.0
+    silu_target: float = 0.0
+    # a SiLU whose largest input exceeds silu_wide_above takes degree silu_wide_deg instead (0: off)
+    silu_wide_deg: int = 0
+    silu_wide_above: float = 20.0
     attn: str = "pow_exp"
     attn_deg: int = 32
     attn_norm: str = "static_count"
@@ -392,18 +398,24 @@ class Calibration:
         bound = amax * (1.0 + (margin if margin >= 0 else self.spec.act_margin))
         fn = _np_relu2 if relu2 else _np_silu
         deg = self.spec.relu2_deg if relu2 else self.spec.silu_deg
+        if not relu2 and self.spec.silu_wide_deg and amax > self.spec.silu_wide_above:
+            deg = self.spec.silu_wide_deg
         if self.spec.act == "lsq":
             coeffs = lsq_chebyshev(fn, _subsample(x, LSQ_SAMPLES, self.generator), bound, deg)
         else:
             coeffs = fit_chebyshev_1d(fn, -bound, bound, deg)
         mod.deg, mod.bound = deg, bound
+        mod.act_target = self.spec.relu2_target if relu2 else self.spec.silu_target
         _set(mod, "cheb_coeffs", coeffs)
         sample = _subsample(x, LSQ_SAMPLES, self.generator)
-        err = (eval_cheb(sample, bound, coeffs) - torch.as_tensor(fn(sample.double().cpu().numpy()),
-                                                                     device=sample.device)).float()
+        exact = torch.as_tensor(fn(sample.double().cpu().numpy()), device=sample.device)
+        err = (eval_cheb(sample, bound, coeffs) - exact).float()
+        abs_s = sample.abs().float()
         self._done(mod, {
             "family": op_family(mod), "abs_max": amax, "bound": bound, "deg": deg,
             "rms_x": float(sample.float().square().mean().sqrt()), "rms_err": float(err.square().mean().sqrt()),
+            "rms_y": float(exact.float().square().mean().sqrt()),
+            "abs_q999_q9999": [float(abs_s.quantile(q)) for q in (0.999, 0.9999)],
         })
 
     def _attn(self, mod: FHEAttention, args: tuple, kwargs: dict) -> None:
@@ -844,7 +856,8 @@ def score_circuit(model, ctrl: FHECircuitController | None, ppl_windows: torch.T
         "kl_nonfinite": int((~kl_finite).sum()),
     }
     if oor:
-        out["oor"] = {k: float(np.mean([o.get(k, 0.0) for o in oor])) for k in oor[0]}
+        out["oor"] = {k: float((np.max if k.startswith("absmax_") else np.mean)([o.get(k, 0.0) for o in oor]))
+                      for k in oor[0]}
     return out
 
 
@@ -911,6 +924,8 @@ def _site_summary(sites: dict[str, dict]) -> dict:
         if "rms_err" in rec:
             fam["max_rms_err_over_rms_x"] = max(fam.get("max_rms_err_over_rms_x", 0.0), rec["rms_err"] / max(rec["rms_x"], 1e-12))
             fam["max_bound"] = max(fam.get("max_bound", 0.0), rec["bound"])
+            fam.setdefault("by_layer", {})[f"{name.split('.')[2]}.{name.rsplit('.', 1)[-1]}"] = {
+                k: rec[k] for k in ("abs_max", "bound", "deg", "rms_x", "rms_y", "rms_err", "abs_q999_q9999")}
         if "min_s_minus_m" in rec:
             fam["min_s_minus_m"] = min(fam.get("min_s_minus_m", 0.0), min(rec["min_s_minus_m"]))
             if rec["zeta_q001_q50_q999"]:

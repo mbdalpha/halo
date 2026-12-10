@@ -89,6 +89,26 @@ class TestSequentialCalibration(unittest.TestCase):
         for rec in acts:
             self.assertAlmostEqual(rec["bound"], widen[rec["family"]] * rec["abs_max"], places=4)
 
+    def test_activation_target_sets_the_range_loss_reference(self) -> None:
+        """relu2_target makes each ReLU^2's L_range penalize |x| above it (SiLU keeps 0.95 x its bound), with a
+        gradient that shrinks |x| and none below the target."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        spec = CalibrationSpec.parse("norm:soft,relu2_deg:15,silu_deg:15,relu2_target:0.001,exact:attn")
+        ctrl, _ = calibrate_circuit(model, spec, ids, mask)
+        acts = [m for m in ctrl.poly_modules if isinstance(m, poly_ops._PolyElementwiseAct)]
+        self.assertEqual({m.act_target for m in acts if isinstance(m, poly_ops.PolyReLU2)}, {0.001})
+        self.assertEqual({m.act_target for m in acts if isinstance(m, poly_ops.PolySiLU)}, {0.0})
+        relu2 = next(m for m in acts if isinstance(m, poly_ops.PolyReLU2))
+        relu2.act_target, relu2.prefix, relu2.collect_aux = 1.0, None, True
+        x = torch.tensor([[[0.5, -2.0]]], requires_grad=True)
+        relu2(x)
+        loss = relu2.pop_aux_losses()["range_loss"]
+        self.assertAlmostEqual(float(loss), 0.5, places=6)  # mean of 0 and (2 / 1 - 1)^2
+        loss.backward()
+        self.assertEqual(float(x.grad[0, 0, 0]), 0.0)
+        self.assertLess(float(x.grad[0, 0, 1]), 0.0)  # descent moves -2 toward -1
+
     def test_padding_far_outside_every_domain_leaves_a_rows_real_positions_unchanged(self) -> None:
         """Padding is never encrypted, so the circuit never calibrates on it: a pad token whose variances overflow
         every polynomial must still not reach the real positions of its row (through 0 * inf in a masked product)."""
