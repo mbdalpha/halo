@@ -71,19 +71,22 @@ WS5_HD inline double load_value(const void* w, Dtype t, std::size_t i)
 
 // SlotMaps place one raw row-major tensor W [rows x ld] in a matvec's slot layouts: slot s of the output layout holds
 // raw row rsrc[s] (-1: none) times rscale[s], slot s of the input layout raw column csrc[s] (-1: none) times
-// cscale[s].
+// cscale[s]. Diagonal i of the matvec pairs slot s with input slot s + i * stride (stride > 1: a batch whose users
+// interleave at that stride, see Lanes in ws5_gpu_verify.cpp).
 struct SlotMaps
 {
     std::vector<int> rsrc, csrc;
     std::vector<double> rscale, cscale;
+    int stride = 1;
 };
 
-// diag_value is slot s of the diagonal with giant shift `shift` and baby step b: before its pre-rotation by -shift,
-// slot t of diagonal shift + b holds W[row(t), col(t + b)], so slot s holds the output row of t = s - shift.
+// diag_value is slot s of the diagonal with giant shift `shift` and baby step b (in diagonals, each `stride` slots):
+// before its pre-rotation by -shift * stride, slot t of diagonal shift + b holds W[row(t), col(t + b * stride)], so
+// slot s holds the output row of t = s - shift * stride.
 WS5_HD inline double diag_value(const void* W, Dtype t, long ld, const int* rsrc, const double* rscale, const int* csrc,
-                                const double* cscale, int mask, int s, int shift, int b)
+                                const double* cscale, int mask, int stride, int s, int shift, int b)
 {
-    const int r = (s - shift) & mask, c = (s + b) & mask;
+    const int r = (s - shift * stride) & mask, c = (s + b * stride) & mask;
     const int row = rsrc[r], col = csrc[c];
     return row >= 0 && col >= 0 ? load_value(W, t, static_cast<std::size_t>(row) * ld + col) * rscale[r] * cscale[c]
                                 : 0.0;
@@ -136,6 +139,11 @@ class Jit
     // now.
     CT giant_step(const Matrix& m, int baby, const std::vector<CT>& bab, int first, const std::vector<const Plain*>& cached,
                   StepCounts& counts);
+
+    // giant_steps is giant_step for several ciphertexts' baby steps (one per user of a batch, all at one depth) against
+    // the same diagonals, which are encoded once for all of them; counts.encoded counts them once.
+    std::vector<CT> giant_steps(const Matrix& m, int baby, const std::vector<const std::vector<CT>*>& babs, int first,
+                                const std::vector<const Plain*>& cached, StepCounts& counts);
 
     // encode returns diagonal i of M encoded at depth (setup's pre-encoding).
     Plain encode(const Matrix& m, int baby, int i, int depth);

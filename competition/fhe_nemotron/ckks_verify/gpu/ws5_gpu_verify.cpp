@@ -312,12 +312,13 @@ struct Packing
 // input tiled with period in_pad, the output with out_pad, min(in_pad, out_pad) diagonals, so a matrix wider than its
 // output tile multiplies each weight several times; replicated input layouts need in_pad * out_pad / slots. The raw
 // weights and the layouts' slot maps live on the device (dev); the prime pass records the depth the diagonals multiply
-// at, and setup may keep some encoded there (gpu).
+// at, and setup may keep some encoded there (gpu). Diagonal i pairs slot s with input slot s + i * stride, so the baby
+// steps, giant steps and fold rotate by multiples of stride (see interleave).
 struct Diagonals
 {
     std::string name;
     Packing pack;
-    int d_out = 0, d_in = 0, num = 0, baby = 0, giants = 0, fold_stride = 0, fold_span = 0;
+    int d_out = 0, d_in = 0, num = 0, baby = 0, giants = 0, fold_stride = 0, fold_span = 0, stride = 1;
     Layout rows, cols;
     int depth = -1;
     std::shared_ptr<ws5::Matrix> dev;
@@ -349,6 +350,7 @@ struct Diagonals
     {
         const size_t slots = rows.size();
         ws5::SlotMaps m;
+        m.stride = stride;
         m.rsrc.assign(slots, -1);
         m.csrc.assign(slots, -1);
         m.rscale.assign(slots, 0.0);
@@ -371,8 +373,27 @@ struct Diagonals
 
     void upload(ws5::Jit& jit) { dev = jit.upload(pack.raw, pack.dtype, pack.raw_rows, pack.raw_cols, maps()); }
 
-    // covers checks that after the fold every slot (sampled every `step`) holds the whole dot product of one row: the
-    // folded partials share their row and see every column once.
+    // interleave turns this matvec on a batch's virtual slots (the layouts' slots) into the same matvec on every user
+    // of a batch of B whose slots interleave: user u's virtual slot v is physical slot v * B + u. Each layout entry
+    // repeats over the B users' slots, and every rotation (diagonal, giant step, fold) steps B physical slots per
+    // virtual one, so no product pairs two users' slots.
+    void interleave(int B)
+    {
+        auto spread = [B](const Layout& l) {
+            Layout o(l.size() * B);
+            for (size_t p = 0; p < o.size(); p++)
+                o[p] = l[p / B];
+            return o;
+        };
+        rows = spread(rows);
+        cols = spread(cols);
+        stride *= B;
+        fold_stride *= B;
+        fold_span *= B;
+    }
+
+    // covers checks that after the fold every slot (sampled every `step`, from slot 0) holds the whole dot product of
+    // one row: the folded partials share their row and see every column once.
     bool covers(int step = 7) const
     {
         const int slots = static_cast<int>(rows.size());
@@ -388,7 +409,7 @@ struct Diagonals
                 if (rows[s] != row)
                     return false;
                 for (int i = 0; i < num; i++)
-                    if (int c = cols[(s + i) % slots]; c >= 0)
+                    if (int c = cols[(s + static_cast<long>(i) * stride) % slots]; c >= 0)
                         seen[c]++;
             }
             if (row >= 0 && std::any_of(seen.begin(), seen.end(), [](int v) { return v != 1; }))
@@ -485,6 +506,47 @@ struct Ops
     int min_levels_left = 1 << 30;
     // pool_peak is the most memory HEonGPU's device pool held in use at any sample (after every product and giant step).
     size_t pool_peak = 0;
+    // Lanes: with lanes = B > 1 the phys slots hold a batch of B users interleaved, user u's virtual slot v at physical
+    // slot v * B + u, and slots is the virtual count phys / B. rot, fold and spread then rotate every user's virtual
+    // slots alike, and a vector of `slots` entries applies to every user alike (expand); prot rotates physical slots.
+    // Physical scopes the B = 1 view of the whole ciphertext, which a batch's per-user circuits run in.
+    int lanes = 1, phys = 0;
+
+    void set_lanes(int B)
+    {
+        lanes = B;
+        slots = phys / B;
+    }
+
+    struct Physical
+    {
+        Ops& o;
+        int saved;
+        explicit Physical(Ops& ops) : o(ops), saved(ops.lanes) { o.set_lanes(1); }
+        ~Physical() { o.set_lanes(saved); }
+    };
+
+    Vec expand(const Vec& v) const
+    {
+        if (lanes == 1 || static_cast<int>(v.size()) == phys)
+            return v;
+        if (static_cast<int>(v.size()) != slots)
+            throw std::runtime_error("a vector of " + std::to_string(v.size()) + " entries in a batch of " +
+                                     std::to_string(lanes) + " x " + std::to_string(slots) + " slots");
+        Vec out(phys);
+        for (int p = 0; p < phys; p++)
+            out[p] = v[p / lanes];
+        return out;
+    }
+
+    // lane_mask is 1 on user u's slots.
+    Vec lane_mask(int u) const
+    {
+        Vec m(phys, 0.0);
+        for (int p = u; p < phys; p += lanes)
+            m[p] = 1.0;
+        return m;
+    }
 
     void sample_memory()
     {
@@ -497,16 +559,18 @@ struct Ops
         sample_memory();
     }
 
-    CT enc(const Vec& v) { return s.encrypt(v); }
+    CT enc(const Vec& v) { return s.encrypt(expand(v)); }
 
-    CT rot(const CT& c, int k)
+    CT prot(const CT& c, int k)
     {
-        k = ((k % slots) + slots) % slots;
+        k = ((k % phys) + phys) % phys;
         if (k == 0)
             return c;
         n.rotations++;
         return c.rotate(k);
     }
+
+    CT rot(const CT& c, int k) { return prot(c, (((k % slots) + slots) % slots) * lanes); }
 
     CT mul(const CT& a, const CT& b)
     {
@@ -520,7 +584,7 @@ struct Ops
     {
         n.pt_muls++;
         n.encodes++;
-        CT r = a * v;
+        CT r = a * expand(v);
         track(r);
         return r;
     }
@@ -528,7 +592,7 @@ struct Ops
     CT addv(const CT& a, const Vec& v)
     {
         n.encodes++;
-        return a + v;
+        return a + expand(v);
     }
 
     CT mulc(const CT& a, double v)
@@ -689,12 +753,31 @@ struct Ops
         return c;
     }
 
+    // pfold is fold over physical slots (a matvec's own fold, in its layouts' slots).
+    CT pfold(CT c, int stride, int span)
+    {
+        for (int s2 = stride; s2 < span; s2 <<= 1)
+            c = c + prot(c, s2);
+        return c;
+    }
+
+    // unpack takes user u's slots of a batch (B users) ciphertext that holds nothing else (lane-masked) to the
+    // physical slots of a B = 1 layout: user u's virtual slot v fills physical slots v * B .. v * B + B - 1 (rotated to
+    // user 0, then spread right). A strided matvec (strided_input) reads it as the B = 1 input layout.
+    CT unpack(const CT& c, int u, int B)
+    {
+        CT out = prot(c, u);
+        for (int s2 = 1; s2 < B; s2 <<= 1)
+            out = out + prot(out, -s2);
+        return out;
+    }
+
     // babies returns rotations 0..baby-1 of c, hoisted, at the depth their products take (c's pending rescale applied).
     std::vector<CT> babies(const CT& c, const Diagonals& D)
     {
         std::vector<int> shifts;
         for (int b = 1; b < D.baby; b++)
-            shifts.push_back(b);
+            shifts.push_back(b * D.stride);
         std::vector<CT> out{jit.settled(c)};
         if (!shifts.empty())
         {
@@ -705,46 +788,93 @@ struct Ops
         return out;
     }
 
-    // matvec computes W x (+ bias, a vector in the output layout) from the baby steps of x, one fused giant step at a
-    // time: pre-encoded diagonals where setup kept a whole giant step's at this depth, otherwise encoded now on the
-    // device from the resident weights.
-    CT matvec(Diagonals& D, const std::vector<CT>& bab, const Vec* bias)
+    // giant_group is giant step g of D for each user's baby steps (one fused pass each), with the diagonals
+    // pre-encoded where setup kept the whole step's at this depth, otherwise encoded now on the device from the
+    // resident weights, once for every user.
+    std::vector<CT> giant_group(Diagonals& D, const std::vector<const std::vector<CT>*>& babs, int g)
     {
-        if (static_cast<int>(bab.size()) != D.baby)
-            throw std::runtime_error(D.name + ": baby-step count mismatch");
-        const int depth = bab[0].depth();
+        for (const std::vector<CT>* bab : babs)
+            if (static_cast<int>(bab->size()) != D.baby)
+                throw std::runtime_error(D.name + ": baby-step count mismatch");
+        const int depth = (*babs[0])[0].depth();
         if (D.depth < 0)
             D.depth = depth;
-        std::vector<std::unique_ptr<CT>> groups(D.giants);
         std::vector<const Plain*> cached(D.baby);
-        for (int g = 0; g < D.giants; g++)
+        for (int b = 0; b < D.baby; b++)
         {
-            for (int b = 0; b < D.baby; b++)
-            {
-                const int i = g * D.baby + b;
-                cached[b] = D.gpu[i] && D.depth == depth ? D.gpu[i].get() : nullptr;
-            }
-            ws5::StepCounts sc;
-            groups[g] = std::make_unique<CT>(jit.giant_step(*D.dev, D.baby, bab, g * D.baby, cached, sc));
-            n.diagonal_encodes += sc.encoded;
-            n.cached_pt_muls += sc.cached;
-            sample_memory();
+            const int i = g * D.baby + b;
+            cached[b] = D.gpu[i] && D.depth == depth ? D.gpu[i].get() : nullptr;
         }
+        ws5::StepCounts sc;
+        std::vector<CT> out = babs.size() == 1
+                                  ? std::vector<CT>{jit.giant_step(*D.dev, D.baby, *babs[0], g * D.baby, cached, sc)}
+                                  : jit.giant_steps(*D.dev, D.baby, babs, g * D.baby, cached, sc);
+        n.diagonal_encodes += sc.encoded;
+        n.cached_pt_muls += sc.cached;
+        sample_memory();
+        return out;
+    }
+
+    // finish sums the giant steps' groups (Horner: the partial sum rotated by one giant step at a time), folds the
+    // partials of each row and adds the bias (a vector in the output layout).
+    CT finish(const Diagonals& D, std::vector<std::unique_ptr<CT>>& groups, const Vec* bias)
+    {
         std::unique_ptr<CT> total;
         for (int g = D.giants - 1; g >= 0; g--)
         {
             if (total)
-                total = std::make_unique<CT>(rot(*total, D.baby));
+                total = std::make_unique<CT>(prot(*total, D.baby * D.stride));
             if (!groups[g])
                 continue;
             total = total ? std::make_unique<CT>(*total + *groups[g]) : std::move(groups[g]);
         }
         if (!total)
             throw std::runtime_error(D.name + ": matvec with an all-zero matrix");
-        CT out = D.fold_stride ? fold(*total, D.fold_stride, D.fold_span) : *total;
+        CT out = D.fold_stride ? pfold(*total, D.fold_stride, D.fold_span) : *total;
         if (bias && !bias->empty())
             out = addv(out, *bias);
         track(out);
+        return out;
+    }
+
+    // matvec computes W x (+ bias) from the baby steps of x, one fused giant step at a time.
+    CT matvec(Diagonals& D, const std::vector<CT>& bab, const Vec* bias) { return matvec_sum({&D}, {bab}, bias); }
+
+    // matvec_sum computes sum_k W_k x_k (+ bias) for matrices of one shape (diagonal count, stride, fold), summing
+    // their giant steps' products before the giant-step rotations, so the sum costs one matvec's rotations.
+    CT matvec_sum(const std::vector<Diagonals*>& Ds, const std::vector<std::vector<CT>>& babs, const Vec* bias)
+    {
+        const Diagonals& D0 = *Ds.at(0);
+        for (const Diagonals* D : Ds)
+            if (D->num != D0.num || D->baby != D0.baby || D->stride != D0.stride || D->fold_stride != D0.fold_stride ||
+                D->fold_span != D0.fold_span)
+                throw std::runtime_error(D->name + ": matvec_sum over matrices of different shapes");
+        std::vector<std::unique_ptr<CT>> groups(D0.giants);
+        for (int g = 0; g < D0.giants; g++)
+            for (size_t k = 0; k < Ds.size(); k++)
+            {
+                CT part = giant_group(*Ds[k], {&babs.at(k)}, g)[0];
+                groups[g] = groups[g] ? std::make_unique<CT>(*groups[g] + part) : std::make_unique<CT>(part);
+            }
+        return finish(D0, groups, bias);
+    }
+
+    // matvec_users computes W x_u for every user's x_u (baby steps babs[u]), the diagonals encoded once for them all.
+    std::vector<CT> matvec_users(Diagonals& D, const std::vector<std::vector<CT>>& babs, const Vec* bias)
+    {
+        std::vector<const std::vector<CT>*> ptrs;
+        for (const std::vector<CT>& b : babs)
+            ptrs.push_back(&b);
+        std::vector<std::vector<std::unique_ptr<CT>>> groups(babs.size());
+        for (int g = 0; g < D.giants; g++)
+        {
+            std::vector<CT> parts = giant_group(D, ptrs, g);
+            for (size_t u = 0; u < babs.size(); u++)
+                groups[u].push_back(std::make_unique<CT>(parts[u]));
+        }
+        std::vector<CT> out;
+        for (size_t u = 0; u < babs.size(); u++)
+            out.push_back(finish(D, groups[u], bias));
         return out;
     }
 
@@ -841,8 +971,15 @@ int norm_input_levels(const json& cfg, int deg)
 // variance, the series times 1 / unit gives the inverse RMS of x * unit, and x * unit times it is x * inv_rms. unit *
 // max_abs must keep (x unit)^2 inside the CKKS range (|m| < 2^19 at scale 2^40 over a 60-bit last prime): a late
 // layer's residual stream reaches |x| ~ 1000, so a stack layer normalizes its input in refresh units (input_unit).
-CT rms_norm(Ops& o, const CT& x_in, double max_abs, int d, int tile_size, const json& cfg, const std::string& site,
-            double unit = 1.0)
+// NormParts are a norm's input x (with the levels the norm needs), its series y and its Newton constant h.
+struct NormParts
+{
+    CT x, y, h;
+    int steps;
+};
+
+NormParts rms_norm_parts(Ops& o, const CT& x_in, double max_abs, int d, int tile_size, const json& cfg,
+                         const std::string& site, double unit)
 {
     if (max_abs * unit > 300.0)
         throw std::runtime_error("rms_norm input bound " + std::to_string(max_abs * unit) +
@@ -855,7 +992,14 @@ CT rms_norm(Ops& o, const CT& x_in, double max_abs, int d, int tile_size, const 
     CT sum = o.fold(o.mul(x, x), 1, tile_size);
     CT t = o.mulc(sum, 2.0 / (span * d * unit * unit)) + (2.0 * eps - vmin - vmax) / span;
     CT y = o.cheb_scalar(t, coeffs, site + ":norm");
-    return normalize(o, x, y, o.mulc(sum, -0.5 / d) + (-0.5 * eps * unit * unit), newton_steps(cfg));
+    return {x, y, o.mulc(sum, -0.5 / d) + (-0.5 * eps * unit * unit), newton_steps(cfg)};
+}
+
+CT rms_norm(Ops& o, const CT& x_in, double max_abs, int d, int tile_size, const json& cfg, const std::string& site,
+            double unit = 1.0)
+{
+    NormParts n = rms_norm_parts(o, x_in, max_abs, d, tile_size, cfg, site, unit);
+    return normalize(o, n.x, n.y, n.h, n.steps);
 }
 
 // input_unit is the refresh units of a block input bounded by bound: 2^-k with 2^k >= 1.25 bound.
@@ -868,6 +1012,21 @@ CT block_norm(Ops& o, const CT& x, bool refresh, const Fixture& f, int d, int ti
     const double bound = f.bound("input"), unit = refresh ? input_unit(bound) : 1.0;
     const CT in = refresh ? o.refresh(x, bound, site, unit) : x;
     return rms_norm(o, in, bound, d, tile, f.meta.at("norm"), f.name, unit);
+}
+
+// block_norm_users is block_norm of a batch (o.lanes users), returned per user: user u's normalized vector on its own
+// slots, zero on the others. The batch shares the sum of squares, the series and the Newton steps; each user's mask
+// meets x, which holds more levels than y, so the masks cost no level.
+std::vector<CT> block_norm_users(Ops& o, const CT& x, bool refresh, const Fixture& f, int d, int tile,
+                                 const std::string& site)
+{
+    const double bound = f.bound("input"), unit = refresh ? input_unit(bound) : 1.0;
+    const CT in = refresh ? o.refresh(x, bound, site, unit) : x;
+    NormParts n = rms_norm_parts(o, in, bound, d, tile, f.meta.at("norm"), f.name, unit);
+    std::vector<CT> out;
+    for (int u = 0; u < o.lanes; u++)
+        out.push_back(normalize(o, o.mulv(n.x, o.lane_mask(u)), n.y, n.h, n.steps));
+    return out;
 }
 
 // group_norm normalizes `groups` groups of group_size channels interleaved at stride `stride` (group g on the slots
@@ -919,22 +1078,111 @@ struct Block
     virtual std::vector<CT> eval(Ops&, const std::vector<CT>&, bool refresh_input) = 0;
     // refresh_state refreshes the state the last eval left for the next token and reports it (null: no state).
     virtual json refresh_state(Ops&) { return nullptr; }
-    // decrypt_states returns each carried state the last eval (and refresh) left, by name.
+    // decrypt_states returns each carried state the last eval (and refresh) left, by name (a batch's per user:
+    // lane<u>.<name>).
     virtual std::vector<std::pair<std::string, Vec>> decrypt_states(Ops&) { return {}; }
     virtual std::string mode() const = 0;
     virtual std::vector<Diagonals*> matrices() = 0;
     json phases = json::object();
 };
 
+// PhaseClock records a block's phases: wall time (after a synchronize) and op counts, summed over repeated marks of a
+// phase (a batch's per-user circuits).
+struct PhaseClock
+{
+    Ops& o;
+    json& phases;
+    double t = now_ms();
+    Counts c = o.n;
+
+    void mark(const std::string& name)
+    {
+        o.s.synchronize();
+        const double ms = now_ms() - t;
+        const json ops = o.n.minus(c).to_json();
+        phases[name + "_ms"] = phases.value(name + "_ms", 0.0) + ms;
+        json& acc = phases[name + "_ops"];
+        if (acc.is_null())
+            acc = ops;
+        else
+            for (auto& [k, v] : ops.items())
+                acc[k] = acc[k].get<double>() + v.get<double>();
+        t = now_ms();
+        c = o.n;
+    }
+};
+
+// A batch of B users whose blocks keep a B = 1 circuit per user (Mamba, attention: their state and in_proj output
+// fill a ciphertext per user) shares the block's norm and its weights. The norm runs on the batch (block_norm_users);
+// each user's normalized input is unpacked (Ops::unpack) and multiplied by the B = 1 input matrix read with stride B
+// (strided_input); the per-user circuit's output goes through a matrix whose rows repeat the batch's virtual layout
+// (repeated_output), and pack_users moves every user's result into its own slots. Both matrices' diagonals are
+// encoded once per batch (Ops::matvec_users).
+
+// strided_input lets a B = 1 matvec whose input is tiled with period num read an unpacked user input: its entry e on
+// physical slots e B .. e B + B - 1. Diagonal i then steps i B slots, so slot s meets entries s / B .. s / B + num - 1.
+void strided_input(Diagonals& D, int B)
+{
+    Layout cols(D.cols.size());
+    for (size_t p = 0; p < cols.size(); p++)
+        cols[p] = D.cols[p / B];
+    D.cols = cols;
+    D.stride = B;
+    if (!D.covers())
+        throw std::runtime_error(D.name + ": the strided input layout does not cover the matrix");
+}
+
+// repeated_output is a matvec from a plain tiled input (period in_period) to one user's part of the batch layout:
+// virtual slot v (entry v mod ph) on physical slots v B .. v B + B - 1. Diagonal i steps i B slots and a fold over B
+// neighbours sums a row's partials, so slot v B holds the dot product over in_period consecutive input slots with
+// in_period / B diagonals (pack_users keeps those slots).
+Diagonals repeated_output(std::string name, Packing pack, int d_out, int d_in, int ph, int in_period, int slots, int B)
+{
+    Layout rows(slots), cols = tiled_layout(slots, in_period, d_in);
+    for (int p = 0; p < slots; p++)
+    {
+        const int e = (p / B) % ph;
+        rows[p] = e < d_out ? e : -1;
+    }
+    Diagonals D(std::move(name), std::move(pack), d_out, d_in, rows, cols, in_period / B, 1, B);
+    D.stride = B;
+    if (!D.covers(7 * B))
+        throw std::runtime_error(D.name + ": the repeated output layout does not cover the matrix");
+    return D;
+}
+
+// pack_users moves each user's repeated_output result D (B users) to its slots of one batch ciphertext: slot v B to
+// v B + u.
+CT pack_users(Ops& o, const std::vector<CT>& outs, const Diagonals& D)
+{
+    const int B = static_cast<int>(outs.size());
+    if (D.stride != B)
+        throw std::runtime_error(D.name + ": packs a batch of " + std::to_string(D.stride));
+    Vec m(o.phys, 0.0);
+    for (int p = 0; p < o.phys; p += B)
+        m[p] = D.rows[p] >= 0 ? 1.0 : 0.0;
+    std::unique_ptr<CT> acc;
+    for (size_t u = 0; u < outs.size(); u++)
+    {
+        CT part = o.prot(o.mulv(outs[u], m), -static_cast<int>(u));
+        acc = acc ? std::make_unique<CT>(*acc + part) : std::make_unique<CT>(part);
+    }
+    return *acc;
+}
+
 // MLP: up_proj writes the replicated layout down_proj reads (each 4096-slot block holds one 2048-entry chunk of the
 // intermediate vector twice), so down_proj needs pi * ph / slots diagonals (2048) instead of min(pi, ph) (4096). A
-// shape for which that layout does not cover the matrix keeps the tiled layouts.
+// shape for which that layout does not cover the matrix keeps the tiled layouts. When the intermediate vector does not
+// fit the slots (a batch of 4 or 8 users: 8192 or 4096 virtual slots each), it is split into pi / slots chunks of
+// `slots` entries, one ciphertext each: up_proj chunk k writes entries k * slots onward, ReLU^2 runs per chunk, and
+// down_proj sums the chunks' products before its giant-step rotations (Ops::matvec_sum).
 struct MLP : Block
 {
     const Fixture& f;
     int dm, di, ph, pi;
-    Vec upb, downb;
-    Diagonals d_up, d_down;
+    std::vector<Vec> upb;
+    Vec downb;
+    std::vector<Diagonals> d_up, d_down;
     bool replicated = false;
 
     MLP(const Fixture& fx, int slots) : f(fx)
@@ -946,28 +1194,72 @@ struct MLP : Block
         double inv = 1.0 / f.meta.at("relu2").at("bound").get<double>();
         const Packing up = Packing::of(f.raw("up_proj"), di, dm).scale_rows(inv).scale_cols(f.tensor("norm_weight"));
         const Packing down = Packing::of(f.raw("down_proj"), dm, di);
-        const long m = static_cast<long>(pi) * ph / slots;
-        if (pi > ph && m >= 1 && ph % m == 0 && static_cast<long>(pi) * ph % slots == 0)
+        const int chunks = pi > slots ? pi / slots : 1;
+        d_up.reserve(chunks);
+        d_down.reserve(chunks);
+        const Vec up_bias = f.has("up_bias") ? scaled(f.tensor("up_bias"), inv) : Vec();
+        if (chunks > 1)
         {
-            Layout inter = replicated_layout(slots, ph, static_cast<int>(m), di);
-            d_up = Diagonals(f.name + ":up_proj", up, di, dm, inter, tiled_layout(slots, ph, dm), ph, 0, 0);
-            d_down = Diagonals(f.name + ":down_proj", down, dm, di, tiled_layout(slots, ph, dm), inter,
-                               static_cast<int>(m), ph, slots);
-            replicated = d_up.covers() && d_down.covers();
+            if (ph > slots)
+                throw std::runtime_error(f.name + ": the hidden vector does not fit the slots");
+            for (int k = 0; k < chunks; k++)
+            {
+                Packing uk = up, dk = down;
+                uk.packed_rows(slots);
+                dk.packed_cols(slots);
+                for (int r = 0; r < slots && k * slots + r < di; r++)
+                {
+                    uk.row_src[r] = k * slots + r;
+                    uk.row_scale[r] = inv;
+                    dk.col_src[r] = k * slots + r;
+                    dk.col_scale[r] = 1.0;
+                }
+                const std::string sfx = ":chunk" + std::to_string(k);
+                d_up.push_back(Diagonals::tiled(f.name + ":up_proj" + sfx, std::move(uk), slots, dm, ph, slots, slots));
+                d_down.push_back(Diagonals::tiled(f.name + ":down_proj" + sfx, std::move(dk), dm, slots, slots, ph, slots));
+                Vec chunk_bias(slots, 0.0);
+                for (int r = 0; r < slots && k * slots + r < di && !up_bias.empty(); r++)
+                    chunk_bias[r] = up_bias[k * slots + r];
+                upb.push_back(up_bias.empty() ? Vec() : d_up.back().pack_out(chunk_bias));
+            }
         }
-        if (!replicated)
+        else
         {
-            d_up = Diagonals::tiled(f.name + ":up_proj", up, di, dm, ph, pi, slots);
-            d_down = Diagonals::tiled(f.name + ":down_proj", down, dm, di, pi, ph, slots);
+            const long m = static_cast<long>(pi) * ph / slots;
+            if (pi > ph && m >= 1 && ph % m == 0 && static_cast<long>(pi) * ph % slots == 0)
+            {
+                Layout inter = replicated_layout(slots, ph, static_cast<int>(m), di);
+                d_up.push_back(Diagonals(f.name + ":up_proj", up, di, dm, inter, tiled_layout(slots, ph, dm), ph, 0, 0));
+                d_down.push_back(Diagonals(f.name + ":down_proj", down, dm, di, tiled_layout(slots, ph, dm), inter,
+                                           static_cast<int>(m), ph, slots));
+                replicated = d_up[0].covers() && d_down[0].covers();
+                if (!replicated)
+                    d_up.clear(), d_down.clear();
+            }
+            if (!replicated)
+            {
+                d_up.push_back(Diagonals::tiled(f.name + ":up_proj", up, di, dm, ph, pi, slots));
+                d_down.push_back(Diagonals::tiled(f.name + ":down_proj", down, dm, di, pi, ph, slots));
+            }
+            upb.push_back(up_bias.empty() ? Vec() : d_up[0].pack_out(up_bias));
         }
-        if (f.has("up_bias"))
-            upb = d_up.pack_out(scaled(f.tensor("up_bias"), inv));
+        for (size_t k = 0; k < d_up.size(); k++)
+            if (!d_up[k].covers() || !d_down[k].covers())
+                throw std::runtime_error(f.name + ": MLP layouts do not cover the matrices");
         if (f.has("down_bias"))
-            downb = d_down.pack_out(f.tensor("down_bias"));
+            downb = d_down[0].pack_out(f.tensor("down_bias"));
     }
 
     std::string mode() const override { return "poly_relu2"; }
-    std::vector<Diagonals*> matrices() override { return {&d_up, &d_down}; }
+    std::vector<Diagonals*> matrices() override
+    {
+        std::vector<Diagonals*> out;
+        for (Diagonals& d : d_up)
+            out.push_back(&d);
+        for (Diagonals& d : d_down)
+            out.push_back(&d);
+        return out;
+    }
 
     // The ReLU^2 argument is refreshed unless it holds the series, down_proj and the next refresh's pre-scale. Its
     // series leaves more levels than the block needs after it, so down_proj runs at OUTPUT_LEVELS + 1: the next layer's
@@ -975,13 +1267,30 @@ struct MLP : Block
     // refreshed input feeds only the norm (see run_pass).
     std::vector<CT> eval(Ops& o, const std::vector<CT>& xs, bool refresh_input) override
     {
-        phases["down_proj_diagonals"] = d_down.num;
+        PhaseClock clock{o, phases};
+        phases["down_proj_diagonals"] = d_down[0].num * static_cast<int>(d_down.size());
+        phases["intermediate_ciphertexts"] = d_up.size();
         CT normed = block_norm(o, xs[0], refresh_input, f, dm, ph, f.name + ":input");
-        CT upc = o.matvec(d_up, o.babies(normed, d_up), &upb);
+        clock.mark("norm");
+        const std::vector<CT> bab = o.babies(normed, d_up[0]);
+        std::vector<CT> upc;
+        for (size_t k = 0; k < d_up.size(); k++)
+            upc.push_back(o.matvec(d_up[k], bab, &upb[k]));
+        clock.mark("up_proj");
         const Vec coeffs = coeffs_of(f.meta.at("relu2").at("cheb_coeffs"));
-        upc = o.ensure(upc, cheb_depth(static_cast<int>(coeffs.size()) - 1) + OUTPUT_LEVELS + 1, 1.0, f.name + ":relu2");
-        CT act = o.drop_to(o.cheb_scalar(upc, coeffs, f.name + ":relu2"), OUTPUT_LEVELS + 1);
-        CT downc = o.matvec(d_down, o.babies(act, d_down), &downb);
+        std::vector<std::vector<CT>> act;
+        for (size_t k = 0; k < d_up.size(); k++)
+        {
+            const std::string site = f.name + ":relu2" + (d_up.size() > 1 ? ":chunk" + std::to_string(k) : "");
+            CT a = o.ensure(upc[k], cheb_depth(static_cast<int>(coeffs.size()) - 1) + OUTPUT_LEVELS + 1, 1.0, site);
+            act.push_back(o.babies(o.drop_to(o.cheb_scalar(a, coeffs, site), OUTPUT_LEVELS + 1), d_down[k]));
+        }
+        clock.mark("relu2");
+        std::vector<Diagonals*> downs;
+        for (Diagonals& d : d_down)
+            downs.push_back(&d);
+        CT downc = o.matvec_sum(downs, act, &downb);
+        clock.mark("down_proj");
         return {downc + xs[0]};
     }
 };
@@ -1012,27 +1321,39 @@ struct MLP : Block
 // c * m, m = chan_period * ph / slots), built by masks that also carry the refresh scales and three rotations. In it
 // out_proj needs m diagonals (1024) instead of min(chan_period, ph) (4096), and the group norm folds the whole
 // ciphertext. The group-norm gain folds into out_proj's columns.
+//
+// A batch of B users (users) keeps this circuit per user, each with its own conv and SSM state, between the batch's
+// norm and out_proj (see strided_input and repeated_output): out_proj then reads the plain channel layout (period
+// chan_period) with chan_period / B diagonals.
 struct Mamba : Block
 {
     enum Tile { Z = 0, X = 1, BC = 2, DT = 3 };
 
+    // State is one user's carried state: the conv inputs and SSM state the next step starts from, the new SSM state
+    // and its refresh.
+    struct State
+    {
+        std::vector<CT> conv_prev, ssm_prev, ssm_new, ssm_refreshed;
+    };
+
     const Fixture& f;
-    int slots, dm, nh, hd, ng, ds, ck, dinner, hpg, gsize, ph;
+    std::vector<const Fixture*> users;
+    int lanes, slots, dm, nh, hd, ng, ds, ck, dinner, hpg, gsize, ph, conv_dim;
     int ngp, cw, blk, nst, chan_period, pieces;
     int k_z, k_x, k_bc, k_dt, k_da;
     int out_m = 0, out_span = 0;
     // The levels the conv state and the SSM state are consumed at (-1 until the first eval).
     int conv_level = -1, ssm_level = -1;
-    std::vector<int> kg;
+    std::vector<int> kg, cslot;
     bool static_decay = false;
     Vec proj_bias, conv_last, conv_bias, d_chan, gated_scale, gated_in_scale;
-    std::vector<Vec> conv_w, prev, cheb_a, cheb_b;
+    std::vector<Vec> conv_w, cheb_a, cheb_b;
     // Per state ciphertext k: sel selects block k of the channel layout (times dt under static decay), block_mask
     // selects it in out_proj's input layout, decay is static dA in the state layout. bc_mask[q] selects piece q of the
     // B,C tile (B for q < pieces, C after), times the tile's refresh scale. out_mask[c] picks the channel-layout slots
     // that copy c of the rotated-copies layout takes. d_chan and gated_scale are in out_proj's input layout too.
     std::vector<Vec> sel, block_mask, decay, bc_mask, out_mask;
-    std::vector<CT> conv_prev, ssm_prev, ssm_new, ssm_refreshed;
+    std::vector<State> st;
     Diagonals d_in, d_out;
 
     int chan(int g, int j) const { return j * ngp + g; }
@@ -1063,7 +1384,8 @@ struct Mamba : Block
         return per_chan(slots, [&](int g, int j) { return j / cw == k ? value(g, j) : 0.0; });
     }
 
-    explicit Mamba(const Fixture& fx, int slot_count) : f(fx), slots(slot_count)
+    Mamba(const Fixture& fx, int slot_count, std::vector<const Fixture*> batch)
+        : f(fx), users(std::move(batch)), lanes(static_cast<int>(users.size())), slots(slot_count)
     {
         const json& m = f.meta;
         dm = m.at("hidden_size");
@@ -1079,7 +1401,7 @@ struct Mamba : Block
         dinner = nh * hd;
         hpg = nh / ng;
         gsize = hpg * hd;
-        const int conv_dim = dinner + 2 * ng * ds;
+        conv_dim = dinner + 2 * ng * ds;
         ph = next_pow2(dm);
         ngp = next_pow2(ng);
         const int dsp = next_pow2(ds);
@@ -1096,7 +1418,7 @@ struct Mamba : Block
 
         const Vec gain = f.tensor("norm_weight");
         Vec convw_t = f.tensor("conv_weight"), convb_t = f.tensor("conv_bias");
-        Vec dt_bias = f.tensor("dt_bias"), conv_state = f.tensor("conv_state"), D = f.tensor("D");
+        Vec dt_bias = f.tensor("dt_bias"), D = f.tensor("D");
         Vec gw = f.tensor("group_norm_weight");
         const Fixture::Raw in_raw = f.raw("in_proj");
         Packing proj = Packing::of(in_raw, static_cast<long>(in_raw.length) / dm, dm).scale_cols(gain);
@@ -1107,7 +1429,7 @@ struct Mamba : Block
         };
         proj_bias.assign(period, 0.0);
         const double inv_gate = 1.0 / m.at("gate_silu").at("bound").get<double>();
-        std::vector<int> cslot(conv_dim); // conv channel -> slot: x in the x tile, B and C in the B,C tile
+        cslot.assign(conv_dim, 0); // conv channel -> slot: x in the x tile, B and C in the B,C tile
         for (int g = 0; g < ng; g++)
             for (int j = 0; j < gsize; j++)
             {
@@ -1133,7 +1455,6 @@ struct Mamba : Block
         conv_last.assign(period, 0.0);
         conv_bias.assign(period, 0.0);
         conv_w.assign(ck - 1, Vec(period, 0.0));
-        prev.assign(ck - 1, Vec(period, 0.0));
         for (int j = 0; j < chan_period; j++)
             conv_last[Z * chan_period + j] = conv_last[DT * chan_period + j] = 1.0;
         for (int ch = 0; ch < conv_dim; ch++)
@@ -1142,10 +1463,7 @@ struct Mamba : Block
             conv_bias[s] = convb_t[ch] * inv_conv;
             conv_last[s] = convw_t[static_cast<size_t>(ch) * ck + ck - 1] * inv_conv;
             for (int k = 0; k < ck - 1; k++)
-            {
                 conv_w[k][s] = convw_t[static_cast<size_t>(ch) * ck + k] * inv_conv;
-                prev[k][s] = conv_state[static_cast<size_t>(k) * conv_dim + ch];
-            }
         }
         // Refresh scales, folded into the coefficients: every tile reaches the bootstrap at |m| <= 0.8.
         k_z = log2_range(f.bound("z_gate"));
@@ -1228,8 +1546,14 @@ struct Mamba : Block
             }
         d_in = Diagonals::tiled(f.name + ":in_proj", std::move(proj), period, dm, ph, period, slots);
         proj_bias = d_in.pack_out(proj_bias);
+        if (lanes > 1)
+        {
+            strided_input(d_in, lanes);
+            d_out = repeated_output(f.name + ":out_proj", wout, dm, chan_period, ph, chan_period, slots, lanes);
+            out_span = chan_period;
+        }
         const long om = static_cast<long>(chan_period) * ph / slots;
-        if (chan_period > ph && om >= 1 && static_cast<long>(chan_period) * ph % slots == 0)
+        if (lanes == 1 && chan_period > ph && om >= 1 && static_cast<long>(chan_period) * ph % slots == 0)
         {
             d_out = Diagonals(f.name + ":out_proj", wout, dm, chan_period, tiled_layout(slots, ph, dm),
                               rotated_copies_layout(slots, chan_period, static_cast<int>(om), chan_period),
@@ -1240,7 +1564,7 @@ struct Mamba : Block
                 out_span = slots;
             }
         }
-        if (!out_m)
+        if (!out_m && lanes == 1)
         {
             d_out = Diagonals::tiled(f.name + ":out_proj", wout, dm, chan_period, chan_period, ph, slots);
             out_span = chan_period;
@@ -1298,20 +1622,31 @@ struct Mamba : Block
                         visit(k, n * blk + c * ngp + g, static_cast<size_t>(channel(g, k * cw + c)) * ds + n);
     }
 
+    // prev_inputs lays out one user's carried conv inputs (the K - 1 previous ones) in the conv layout.
+    std::vector<Vec> prev_inputs(const Fixture& fu) const
+    {
+        const Vec cs = fu.tensor("conv_state");
+        std::vector<Vec> prev(ck - 1, Vec(4 * chan_period, 0.0));
+        for (int ch = 0; ch < conv_dim; ch++)
+            for (int k = 0; k < ck - 1; k++)
+                prev[k][cslot[ch]] = cs[static_cast<size_t>(k) * conv_dim + ch];
+        return prev;
+    }
+
     void encrypt_state(Ops& o) override
     {
         // A pass starts from the state of the previous token, which replaces what an earlier pass left.
-        ssm_new.clear();
-        ssm_refreshed.clear();
-        conv_prev.clear();
-        for (const Vec& v : prev)
-            conv_prev.push_back(o.drop_to(o.enc(tile_vec(v)), conv_level < 0 ? 1 << 30 : conv_level));
-        Vec ssm = f.tensor("ssm_state");
-        std::vector<Vec> sv(nst, Vec(slots, 0.0));
-        each_state_slot([&](int k, int slot, size_t i) { sv[k][slot] = ssm[i]; });
-        ssm_prev.clear();
-        for (const Vec& v : sv)
-            ssm_prev.push_back(o.drop_to(o.enc(v), ssm_level < 0 ? 1 << 30 : ssm_level));
+        st.assign(users.size(), State{});
+        for (size_t u = 0; u < users.size(); u++)
+        {
+            for (const Vec& v : prev_inputs(*users[u]))
+                st[u].conv_prev.push_back(o.drop_to(o.enc(tile_vec(v)), conv_level < 0 ? 1 << 30 : conv_level));
+            Vec ssm = users[u]->tensor("ssm_state");
+            std::vector<Vec> sv(nst, Vec(slots, 0.0));
+            each_state_slot([&](int k, int slot, size_t i) { sv[k][slot] = ssm[i]; });
+            for (const Vec& v : sv)
+                st[u].ssm_prev.push_back(o.drop_to(o.enc(v), ssm_level < 0 ? 1 << 30 : ssm_level));
+        }
     }
 
     Vec state_values(Ops& o, const std::vector<CT>& cts) const
@@ -1326,27 +1661,36 @@ struct Mamba : Block
 
     std::vector<std::pair<std::string, Vec>> decrypt_states(Ops& o) override
     {
-        std::vector<std::pair<std::string, Vec>> out{{"ssm_state", state_values(o, ssm_new)}};
-        if (!ssm_refreshed.empty())
-            out.emplace_back("ssm_state_refreshed", state_values(o, ssm_refreshed));
+        std::vector<std::pair<std::string, Vec>> out;
+        for (size_t u = 0; u < st.size(); u++)
+        {
+            const std::string pre = lanes > 1 ? "lane" + std::to_string(u) + "." : "";
+            out.emplace_back(pre + "ssm_state", state_values(o, st[u].ssm_new));
+            if (!st[u].ssm_refreshed.empty())
+                out.emplace_back(pre + "ssm_state_refreshed", state_values(o, st[u].ssm_refreshed));
+        }
         return out;
     }
 
-    // refresh_state refreshes every new state ciphertext, as the next token would need: the state loses a level per
-    // step, so a deployment does this every few tokens (the receipt derives how many from the levels).
+    // refresh_state refreshes every user's new state ciphertexts, as the next token would need: the state loses a
+    // level per step, so a deployment does this every few tokens (the receipt derives how many from the levels).
     json refresh_state(Ops& o) override
     {
         o.s.synchronize();
         Counts c0 = o.n;
         double t0 = now_ms();
-        ssm_refreshed.clear();
-        for (const CT& c : ssm_new)
-            ssm_refreshed.push_back(o.refresh(c, f.bound("ssm_state"), f.name + ":ssm_state"));
+        for (State& u : st)
+        {
+            u.ssm_refreshed.clear();
+            for (const CT& c : u.ssm_new)
+                u.ssm_refreshed.push_back(o.refresh(c, f.bound("ssm_state"), f.name + ":ssm_state"));
+        }
         o.s.synchronize();
         double ms = now_ms() - t0;
-        return {{"ms", ms}, {"ciphertexts", ssm_new.size()}, {"log2_range", log2_range(f.bound("ssm_state"))},
-                {"levels_left_before", ssm_new[0].levels_left()}, {"levels_left_after", ssm_refreshed[0].levels_left()},
-                {"ops", o.n.minus(c0).to_json()}};
+        return {{"ms", ms}, {"ciphertexts", st[0].ssm_new.size() * st.size()}, {"users", st.size()},
+                {"log2_range", log2_range(f.bound("ssm_state"))},
+                {"levels_left_before", st[0].ssm_new[0].levels_left()},
+                {"levels_left_after", st[0].ssm_refreshed[0].levels_left()}, {"ops", o.n.minus(c0).to_json()}};
     }
 
     // blocks_of spreads block k of a channel-layout ciphertext (sel[k] masks it) to every block: ciphertext k's slice.
@@ -1368,22 +1712,41 @@ struct Mamba : Block
     std::vector<CT> eval(Ops& o, const std::vector<CT>& xs, bool refresh_input) override
     {
         const std::string pfx = f.name + ":";
-        auto mark = [&](const char* phase, double& t, Counts& c) {
-            o.s.synchronize();
-            phases[std::string(phase) + "_ms"] = now_ms() - t;
-            phases[std::string(phase) + "_ops"] = o.n.minus(c).to_json();
-            t = now_ms();
-            c = o.n;
-        };
-        double t = now_ms();
-        Counts c0 = o.n;
-        CT normed = block_norm(o, xs[0], refresh_input, f, dm, ph, pfx + "input");
-        CT proj = o.matvec(d_in, o.babies(normed, d_in), &proj_bias);
-        mark("norm_in_proj", t, c0);
+        PhaseClock clock{o, phases};
+        if (lanes == 1)
+        {
+            CT normed = block_norm(o, xs[0], refresh_input, f, dm, ph, pfx + "input");
+            CT proj = o.matvec(d_in, o.babies(normed, d_in), &proj_bias);
+            clock.mark("norm_in_proj");
+            CT g = core(o, proj, st[0], clock);
+            CT branch = o.matvec(d_out, o.babies(g, d_out), nullptr);
+            clock.mark("out");
+            return {branch + xs[0]};
+        }
+        std::vector<CT> normed = block_norm_users(o, xs[0], refresh_input, f, dm, ph, pfx + "input");
+        clock.mark("norm");
+        Ops::Physical scope(o);
+        std::vector<std::vector<CT>> bab;
+        for (int u = 0; u < lanes; u++)
+            bab.push_back(o.babies(o.unpack(normed[u], u, lanes), d_in));
+        std::vector<CT> proj = o.matvec_users(d_in, bab, &proj_bias);
+        clock.mark("in_proj");
+        bab.clear();
+        for (int u = 0; u < lanes; u++)
+            bab.push_back(o.babies(core(o, proj[u], st[u], clock), d_out));
+        CT branch = pack_users(o, o.matvec_users(d_out, bab, nullptr), d_out);
+        clock.mark("out");
+        return {branch + xs[0]};
+    }
+
+    // core is one user's step from its in_proj output to the group-normalized gated product, out_proj's input.
+    CT core(Ops& o, const CT& proj, State& s, PhaseClock& clock)
+    {
+        const std::string pfx = f.name + ":";
         conv_level = proj.levels_left();
         CT acc = o.mulv(proj, tile_vec(conv_last));
         for (int k = 0; k < ck - 1; k++)
-            acc = acc + o.mulv(conv_prev[k], tile_vec(conv_w[k]));
+            acc = acc + o.mulv(s.conv_prev[k], tile_vec(conv_w[k]));
         acc = o.addv(acc, tile_vec(conv_bias));
         std::vector<std::vector<Vec>> sets{cheb_a};
         if (!static_decay)
@@ -1406,7 +1769,7 @@ struct Mamba : Block
             dtx = std::make_unique<CT>(o.mul(o.extract(ra, DT, chan_period, chan_scale(k_dt)), xa));
             dA = std::make_unique<CT>(o.extract(rb, DT, chan_period, chan_scale(k_da)));
         }
-        mark("act", t, c0);
+        clock.mark("act");
 
         // Scan, per state ciphertext k: h_k = dA h_k + (dt x)_k B, y_k = sum_n h_k C in every block; y_k times z masked
         // to block k is y z's channel block k, here in out_proj's input layout (y_k fills every block, and that
@@ -1415,7 +1778,7 @@ struct Mamba : Block
         // (2^-kg): scaling z first left that noise, or a 2^-kg-sized z's own rescale noise, at full size in the range
         // (10x the block's output error on the H100 for P1c's kg <= 10, 5x for the relaxed preset's kg <= 18).
         CT zg_out = to_out(o, zg);
-        ssm_new.clear();
+        s.ssm_new.clear();
         std::unique_ptr<CT> yz;
         for (int k = 0; k < nst; k++)
         {
@@ -1423,28 +1786,27 @@ struct Mamba : Block
             // released once consumed: the new state replaces it.
             CT inflow = o.mul(blocks_of(o, *dtx, k), b_rows);
             ssm_level = inflow.levels_left() + 1;
-            CT decayed = dA ? o.mul(ssm_prev[k], blocks_of(o, *dA, k)) : o.mulv(ssm_prev[k], decay[k]);
-            ssm_prev[k] = CT();
+            CT decayed = dA ? o.mul(s.ssm_prev[k], blocks_of(o, *dA, k)) : o.mulv(s.ssm_prev[k], decay[k]);
+            s.ssm_prev[k] = CT();
             CT state = decayed + inflow;
-            ssm_new.push_back(state);
+            s.ssm_new.push_back(state);
             CT term = o.mul(o.fold(o.mul(state, c_rows), blk, slots), o.mulv(zg_out, block_mask[k]));
             yz = yz ? std::make_unique<CT>(*yz + term) : std::make_unique<CT>(term);
         }
-        ssm_prev.clear();
+        s.ssm_prev.clear();
         phases["ssm_state_ciphertexts"] = nst;
-        phases["ssm_state_levels_left"] = ssm_new[0].levels_left();
+        phases["ssm_state_levels_left"] = s.ssm_new[0].levels_left();
         phases["out_proj_diagonals"] = d_out.num;
         CT gated = o.mulv(*yz + o.mulv(o.mul(to_out(o, xa), zg_out), d_chan), gated_scale);
-        mark("scan", t, c0);
+        clock.mark("scan");
 
         // Refresh site: y z. The refresh gives the group norm and out_proj fresh levels, so the block's output keeps two
         // for the next layer's precise refresh and the new SSM state only feeds this token's y.
         Ops::Refreshed rg = o.boot(gated, pfx + "gated", kg);
         CT normed_g = group_norm(o, o.scale(rg, 1.0), gated_in_scale, ng, gsize, ngp, out_span, out_span / chan_period,
                                  f.meta.at("group_norm"), f.name);
-        CT branch = o.matvec(d_out, o.babies(normed_g, d_out), nullptr);
-        mark("out", t, c0);
-        return {branch + xs[0]};
+        clock.mark("out");
+        return normed_g;
     }
 };
 
@@ -1464,23 +1826,33 @@ struct Mamba : Block
 // that it reaches empty). The cache is kept in the same grouping: group g holds key (value) g * nb + b in base b, and
 // k_first the first key tiled, so one product and one fold give nb keys' scores. Off the key slots every stage series
 // sees z = 1 (its argument and Newton constant are masked there), so nothing leaves a bounded range.
+//
+// A batch of B users (users, staged decode only) keeps this circuit per user, each with its own key/value cache,
+// between the batch's norm and o_proj (see strided_input and repeated_output).
 struct Attention : Block
 {
+    // State is one user's key/value cache.
+    struct State
+    {
+        // bounded_poly_exp: the keys and values of every token so far, one ciphertext each.
+        std::vector<CT> k_cache, v_cache;
+        // sq_poly: keys and values in groups of nb, and the first key tiled.
+        std::vector<CT> k_groups, v_groups;
+        CT k_first;
+    };
+
     // T0_MAX bounds the first weights g(u) / (a + b n), rescaled per head into the bootstrap range: a stage's sum is
     // scale-free up to its 1/z series, whose argument and coefficients take the scale back (kappa).
     static constexpr double T0_MAX = 0.4;
 
     const Fixture& f;
-    int dm, nh, nkv, hd, seq, dpad, ph, pa, k_q, k_k, k_v;
+    std::vector<const Fixture*> users;
+    int lanes, dm, nh, nkv, hd, seq, dpad, ph, pa, k_q, k_k, k_v;
     // The levels the key and value cache are consumed at (-1 until the first eval).
     int k_level = -1, v_level = -1;
     bool decode, staged = false;
     Diagonals d_qkv, d_o;
-    // bounded_poly_exp: the keys and values of every token so far, one ciphertext each.
-    std::vector<CT> k_cache, v_cache;
-    // sq_poly: keys and values in groups of nb, and the first key tiled.
-    std::vector<CT> k_groups, v_groups;
-    CT k_first;
+    std::vector<State> st;
     int nb = 0, n_keys = 0, groups = 0, kw = 0, stages = 0, newton = 0, inv_deg = 0;
     // Plaintext vectors of the staged circuit (see staged_constants).
     std::vector<Vec> score_scale, g_sets, z_scale, z_off, zh_off;
@@ -1488,7 +1860,8 @@ struct Attention : Block
     Vec score_off, half_valid, head_two;
     json staged_info;
 
-    explicit Attention(const Fixture& fx, int slots) : f(fx)
+    Attention(const Fixture& fx, int slots, std::vector<const Fixture*> batch)
+        : f(fx), users(std::move(batch)), lanes(static_cast<int>(users.size()))
     {
         const json& m = f.meta;
         dm = m.at("hidden_size");
@@ -1532,9 +1905,17 @@ struct Attention : Block
                 o_proj.col_scale[s] = 1.0;
             }
         d_qkv = Diagonals::tiled(f.name + ":qkv_proj", std::move(qkv), 4 * pa, dm, ph, 4 * pa, slots);
-        d_o = Diagonals::tiled(f.name + ":o_proj", std::move(o_proj), dm, pa, pa, ph, slots);
         const std::string mode = m.at("attn").at("mode");
         staged = mode == "sq_poly";
+        if (lanes > 1)
+        {
+            if (!staged || !decode)
+                throw std::runtime_error(f.name + ": a batch runs staged decode attention");
+            strided_input(d_qkv, lanes);
+            d_o = repeated_output(f.name + ":o_proj", std::move(o_proj), dm, pa, ph, pa, slots, lanes);
+        }
+        else
+            d_o = Diagonals::tiled(f.name + ":o_proj", std::move(o_proj), dm, pa, pa, ph, slots);
         if (staged)
             staged_constants(slots);
         else if (mode != "bounded_poly_exp")
@@ -1661,37 +2042,38 @@ struct Attention : Block
 
     void encrypt_state(Ops& o) override
     {
-        k_cache.clear();
-        v_cache.clear();
-        k_groups.clear();
-        v_groups.clear();
+        st.assign(users.size(), State{});
         if (!decode)
             return;
-        Vec kc = f.tensor("k_cache"), vc = f.tensor("v_cache");
         const int kl = k_level < 0 ? 1 << 30 : k_level, vl = v_level < 0 ? 1 << 30 : v_level;
-        if (!staged)
+        for (size_t u = 0; u < users.size(); u++)
         {
-            for (int j = 0; j + 1 < seq; j++)
+            State& su = st[u];
+            Vec kc = users[u]->tensor("k_cache"), vc = users[u]->tensor("v_cache");
+            if (!staged)
             {
-                k_cache.push_back(o.drop_to(o.enc(pack(kc, j, o.slots)), kl));
-                v_cache.push_back(o.drop_to(o.enc(pack(vc, j, o.slots)), vl));
+                for (int j = 0; j + 1 < seq; j++)
+                {
+                    su.k_cache.push_back(o.drop_to(o.enc(pack(kc, j, o.slots)), kl));
+                    su.v_cache.push_back(o.drop_to(o.enc(pack(vc, j, o.slots)), vl));
+                }
+                continue;
             }
-            return;
-        }
-        const int cached = seq - 1;
-        for (int g = 0; g * nb < cached; g++)
-        {
-            Vec kv(o.slots, 0.0), vv(o.slots, 0.0);
-            for (int b = 0; b < nb && g * nb + b < cached; b++)
+            const int cached = seq - 1;
+            for (int g = 0; g * nb < cached; g++)
             {
-                const Vec kt = head_tile(kc, g * nb + b), vt = head_tile(vc, g * nb + b);
-                std::copy(kt.begin(), kt.end(), kv.begin() + b * pa);
-                std::copy(vt.begin(), vt.end(), vv.begin() + b * pa);
+                Vec kv(o.phys, 0.0), vv(o.phys, 0.0);
+                for (int b = 0; b < nb && g * nb + b < cached; b++)
+                {
+                    const Vec kt = head_tile(kc, g * nb + b), vt = head_tile(vc, g * nb + b);
+                    std::copy(kt.begin(), kt.end(), kv.begin() + b * pa);
+                    std::copy(vt.begin(), vt.end(), vv.begin() + b * pa);
+                }
+                su.k_groups.push_back(o.drop_to(o.enc(kv), kl));
+                su.v_groups.push_back(o.drop_to(o.enc(vv), vl));
             }
-            k_groups.push_back(o.drop_to(o.enc(kv), kl));
-            v_groups.push_back(o.drop_to(o.enc(vv), vl));
+            su.k_first = o.drop_to(o.enc(pack(kc, 0, o.phys)), kl);
         }
-        k_first = o.drop_to(o.enc(pack(kc, 0, o.slots)), kl);
     }
 
     // project normalizes one token and refreshes its q | k | v tiles in one bootstrap.
@@ -1708,23 +2090,50 @@ struct Attention : Block
     }
 
     // eval_staged is the sq_poly decode row (see the struct comment): one bootstrap before every stage, and one
-    // before the weighted sum of the values.
+    // before the weighted sum of the values. A batch normalizes its users' inputs together, then runs project's
+    // matvec and bootstrap and the row per user.
     std::vector<CT> eval_staged(Ops& o, const std::vector<CT>& xs, bool refresh_input)
     {
         if (xs.size() != 1)
             throw std::runtime_error(f.name + ": staged attention evaluates one decode row");
         const std::string pfx = f.name + ":";
-        double t = now_ms();
-        Counts c0 = o.n;
-        auto mark = [&](const char* phase) {
-            o.s.synchronize();
-            phases[std::string(phase) + "_ms"] = now_ms() - t;
-            phases[std::string(phase) + "_ops"] = o.n.minus(c0).to_json();
-            t = now_ms();
-            c0 = o.n;
-        };
+        PhaseClock clock{o, phases};
+        phases["staged"] = staged_info;
+        phases["context"] = n_keys;
+        phases["tokens"] = 1;
+        if (lanes == 1)
+        {
+            Ops::Refreshed r = project(o, xs[0], refresh_input, pfx + "token0:");
+            CT ctx = row(o, r, st[0], clock);
+            CT branch = o.matvec(d_o, o.babies(ctx, d_o), nullptr);
+            clock.mark("finalize");
+            return {branch + xs[0]};
+        }
+        std::vector<CT> normed = block_norm_users(o, xs[0], refresh_input, f, dm, ph, pfx + "token0:input");
+        clock.mark("norm");
+        Ops::Physical scope(o);
+        std::vector<std::vector<CT>> bab;
+        for (int u = 0; u < lanes; u++)
+            bab.push_back(o.babies(o.unpack(normed[u], u, lanes), d_qkv));
+        std::vector<CT> qkv = o.matvec_users(d_qkv, bab, nullptr);
+        bab.clear();
+        for (int u = 0; u < lanes; u++)
+        {
+            Ops::Refreshed r = o.boot(qkv[u], pfx + "token0:q|k|v", json::array({k_q, k_k, k_v}));
+            clock.mark("project");
+            bab.push_back(o.babies(row(o, r, st[u], clock), d_o));
+        }
+        CT branch = pack_users(o, o.matvec_users(d_o, bab, nullptr), d_o);
+        clock.mark("finalize");
+        return {branch + xs[0]};
+    }
+
+    // row is one user's decode row from its refreshed q | k | v to the attention context (o_proj's input): the new key
+    // and value join the user's cache, then scores, stages and the weighted values.
+    CT row(Ops& o, const Ops::Refreshed& r, State& s, PhaseClock& clock)
+    {
+        const std::string pfx = f.name + ":";
         // The new key and value go to base last % nb of group last / nb: their tile masked, then rotated there.
-        Ops::Refreshed r = project(o, xs[0], refresh_input, pfx + "token0:");
         CT q = o.extract(r, 0, pa, Vec(pa, std::ldexp(1.0, k_q)));
         const int last = n_keys - 1, gl = last / nb, bl = last % nb;
         auto to_base = [&](int tile_index, int k) {
@@ -1734,17 +2143,17 @@ struct Attention : Block
             return o.rot(o.scale(r, m), (tile_index - bl) * pa);
         };
         CT k_new = to_base(1, k_k), v_new = to_base(2, k_v);
-        if (gl < static_cast<int>(k_groups.size()))
+        if (gl < static_cast<int>(s.k_groups.size()))
         {
-            k_groups[gl] = k_groups[gl] + k_new;
-            v_groups[gl] = v_groups[gl] + v_new;
+            s.k_groups[gl] = s.k_groups[gl] + k_new;
+            s.v_groups[gl] = s.v_groups[gl] + v_new;
         }
         else
         {
-            k_groups.push_back(k_new);
-            v_groups.push_back(v_new);
+            s.k_groups.push_back(k_new);
+            s.v_groups.push_back(v_new);
         }
-        mark("project");
+        clock.mark("project");
 
         // Scores less the first key's: group g's nb keys in one product, folded over the head block, scaled into g's
         // domain and moved to key slot g.
@@ -1752,26 +2161,26 @@ struct Attention : Block
         std::unique_ptr<CT> packed;
         for (int g = 0; g < groups; g++)
         {
-            CT hs = o.fold(o.mul(q, k_groups[g] - k_first), 1, dpad);
+            CT hs = o.fold(o.mul(q, s.k_groups[g] - s.k_first), 1, dpad);
             CT m = o.rot(o.mulv(hs, score_scale[g]), -g);
             packed = packed ? std::make_unique<CT>(*packed + m) : std::make_unique<CT>(m);
         }
         CT w = o.cheb(o.addv(*packed, score_off), g_sets, pfx + "g");
-        mark("scores");
+        clock.mark("scores");
 
         // Stages: t = t^2, z = its row sum, y ~ 1 / z (series, then Newton y (2 - z y) as 2 y (1 - (z / 2) y), the last
         // one undoubled), t = t^2 y.
         const int stage_levels = 3 + cheb_depth(inv_deg) + 2 * newton;
         json stage_levels_left = json::array();
-        for (int s = 0; s < stages; s++)
+        for (int st_i = 0; st_i < stages; st_i++)
         {
-            const std::string site = pfx + "stage" + std::to_string(s);
+            const std::string site = pfx + "stage" + std::to_string(st_i);
             w = refresh_weights(o, w, stage_levels, site + ":attn_w");
             CT w2 = o.mul(w, w);
             CT z = key_sum(o, w2);
-            CT tz = o.addv(o.mulv(z, z_scale[s]), z_off[s]);
-            CT zh = o.addv(o.mulv(z, half_valid), zh_off[s]);
-            CT y = o.cheb(tz, y_sets[s], site + ":inv_z");
+            CT tz = o.addv(o.mulv(z, z_scale[st_i]), z_off[st_i]);
+            CT zh = o.addv(o.mulv(z, half_valid), zh_off[st_i]);
+            CT y = o.cheb(tz, y_sets[st_i], site + ":inv_z");
             for (int i = 0; i < newton; i++)
             {
                 y = y - o.mul(y, o.mul(zh, y));
@@ -1781,7 +2190,9 @@ struct Attention : Block
             w = o.mul(w2, y);
             stage_levels_left.push_back(w.levels_left());
         }
-        mark("stages");
+        clock.mark("stages");
+        phases["stage_levels"] = stage_levels;
+        phases["levels_left_after_stage"] = stage_levels_left;
 
         // Weighted values: group g's weights (key slot g of every base) to the block's first slot, doubled, spread
         // over the block, times value group g; the bases' partial sums fold into every base. The refreshed weights
@@ -1802,18 +2213,10 @@ struct Attention : Block
         {
             CT e = o.spread(o.mulv(shifted[g], head_two), 1, dpad);
             v_level = e.levels_left();
-            CT term = o.mul(e, v_groups[g]);
+            CT term = o.mul(e, s.v_groups[g]);
             acc = acc ? std::make_unique<CT>(*acc + term) : std::make_unique<CT>(term);
         }
-        CT ctx = o.fold(*acc, pa, o.slots);
-        CT branch = o.matvec(d_o, o.babies(ctx, d_o), nullptr);
-        mark("finalize");
-        phases["staged"] = staged_info;
-        phases["stage_levels"] = stage_levels;
-        phases["levels_left_after_stage"] = stage_levels_left;
-        phases["context"] = n_keys;
-        phases["tokens"] = 1;
-        return {branch + xs[0]};
+        return o.fold(*acc, pa, o.slots);
     }
 
     // refresh_weights bootstraps the weights (|w| <= 0.5: no pre-scale) when they hold fewer than `levels` levels.
@@ -1859,8 +2262,8 @@ struct Attention : Block
         Counts c0 = o.n;
         double t0 = now_ms();
         std::vector<CT> q;
-        std::vector<CT>& k = k_cache;
-        std::vector<CT>& v = v_cache;
+        std::vector<CT>& k = st[0].k_cache;
+        std::vector<CT>& v = st[0].v_cache;
         for (size_t i = 0; i < xs.size(); i++)
         {
             std::string t = f.name + ":token" + std::to_string(i) + ":";
@@ -1924,21 +2327,99 @@ struct Attention : Block
     }
 };
 
-// make_block builds a fixture's block and moves its weight matrices to the device.
-std::unique_ptr<Block> make_block(const Fixture& f, ws5::Jit& jit, int slots)
+// make_block builds a block for a batch of users (one fixture each; B = 1 is one user) on the session's slots and
+// moves its weight matrices to the device. The MLP runs on the batch's virtual slots (interleaved); Mamba and attention
+// keep a circuit per user on the physical slots.
+std::unique_ptr<Block> make_block(const std::vector<const Fixture*>& batch, ws5::Jit& jit, int slots)
 {
+    const Fixture& f = *batch.at(0);
+    const int B = static_cast<int>(batch.size());
     std::unique_ptr<Block> b;
     if (f.type == "mlp")
-        b = std::make_unique<MLP>(f, slots);
+    {
+        b = std::make_unique<MLP>(f, slots / B);
+        for (Diagonals* d : b->matrices())
+            if (B > 1)
+                d->interleave(B);
+    }
     else if (f.type == "mamba")
-        b = std::make_unique<Mamba>(f, slots);
+        b = std::make_unique<Mamba>(f, slots, batch);
     else if (f.type == "attention")
-        b = std::make_unique<Attention>(f, slots);
+        b = std::make_unique<Attention>(f, slots, batch);
     else
         throw std::runtime_error("unsupported block_type " + f.type);
     for (Diagonals* d : b->matrices())
         d->upload(jit);
     return b;
+}
+
+// harmonize_batch checks that a batch's fixtures of one block differ only in their prompt's tensors (input, carried
+// state, reference) and refresh bounds, and gives each the batch's bounds, every site's largest: the batch shares one
+// circuit, so one refresh scale per site.
+void harmonize_batch(const std::vector<Fixture*>& batch)
+{
+    static const std::set<std::string> per_user{"input",      "expected_output", "expected_ssm_state", "conv_state",
+                                                "ssm_state", "k_cache",         "v_cache"};
+    Fixture& f0 = *batch.at(0);
+    json bounds = f0.meta.at("refresh_bounds");
+    for (Fixture* fu : batch)
+    {
+        json a = f0.meta, b = fu->meta;
+        for (const char* k : {"refresh_bounds", "tensors", "weights_sha256", "weights_file"})
+            a.erase(k), b.erase(k);
+        if (a != b)
+            throw std::runtime_error(fu->name + ": a batch's fixtures differ in more than their prompt's tensors");
+        for (const auto& [name, ref] : f0.meta.at("tensors").items())
+        {
+            if (per_user.count(name))
+                continue;
+            const Fixture::Raw r0 = f0.raw(name), ru = fu->raw(name);
+            if (r0.length != ru.length || r0.dtype != ru.dtype ||
+                std::memcmp(r0.data, ru.data, r0.length * ws5::dtype_bytes(r0.dtype)) != 0)
+                throw std::runtime_error(fu->name + ": tensor " + name + " differs between a batch's fixtures");
+        }
+        for (const auto& [k, v] : fu->meta.at("refresh_bounds").items())
+        {
+            json& m = bounds[k];
+            if (v.is_array())
+                for (size_t i = 0; i < v.size(); i++)
+                    m[i] = std::max(m[i].get<double>(), v[i].get<double>());
+            else
+                m = std::max(m.get<double>(), v.get<double>());
+        }
+    }
+    for (Fixture* fu : batch)
+        fu->meta["refresh_bounds"] = bounds;
+}
+
+// batch_input lays out every user's token input (one token each) in the batch layout: user u's virtual slot v (entry
+// v mod the padded hidden size) at physical slot v B + u.
+Vec batch_input(const std::vector<const Fixture*>& batch, int slots)
+{
+    const int B = static_cast<int>(batch.size());
+    Vec out(slots, 0.0);
+    for (int u = 0; u < B; u++)
+    {
+        const Fixture& f = *batch[u];
+        const int d = f.meta.at("hidden_size");
+        const Vec in = f.tensor("input");
+        if (static_cast<int>(in.size()) != d)
+            throw std::runtime_error(f.name + ": a batch user's fixture holds one token");
+        const Vec v = tile(in, next_pow2(d), slots / B);
+        for (int i = 0; i < slots / B; i++)
+            out[i * B + u] = v[i];
+    }
+    return out;
+}
+
+// decrypt_lane returns user u's first d entries of a batch ciphertext.
+Vec decrypt_lane(Ops& o, const CT& c, int u, int d)
+{
+    const Vec dec = o.s.decrypt(c);
+    Vec out(d);
+    for (int i = 0; i < d; i++)
+        out[i] = dec[static_cast<size_t>(i) * o.lanes + u];
+    return out;
 }
 
 std::vector<Vec> token_inputs(const Fixture& f, int slots)
@@ -2258,11 +2739,45 @@ int main(int argc, char* argv[])
         std::vector<Fixture> fixtures;
         for (const auto& p : paths)
             fixtures.push_back(Fixture::load(p));
+        // A batch: --lanes B users, user 0's fixtures in --fixtures, users 1..B-1's (same blocks, same order) in
+        // --lane-fixtures, one ';'-separated list per user.
+        const int lanes = args.count("--lanes") ? std::stoi(args["--lanes"]) : 1;
+        std::vector<std::vector<Fixture>> lane_fixtures(1);
+        if (lanes > 1)
+        {
+            std::stringstream ls(args.at("--lane-fixtures"));
+            std::string group;
+            while (std::getline(ls, group, ';'))
+            {
+                std::stringstream gs(group);
+                std::string p;
+                lane_fixtures.emplace_back();
+                while (std::getline(gs, p, ','))
+                    if (!p.empty())
+                        lane_fixtures.back().push_back(Fixture::load(p));
+                if (lane_fixtures.back().size() != fixtures.size())
+                    throw std::runtime_error("--lane-fixtures: every user needs one fixture per block");
+            }
+            if (static_cast<int>(lane_fixtures.size()) != lanes || (lanes & (lanes - 1)) != 0)
+                throw std::runtime_error("--lanes is a power of two with lanes - 1 groups in --lane-fixtures");
+        }
+        // batches[i]: block i's fixture for every user.
+        std::vector<std::vector<const Fixture*>> batches(fixtures.size());
+        for (size_t i = 0; i < fixtures.size(); i++)
+        {
+            std::vector<Fixture*> batch{&fixtures[i]};
+            for (int u = 1; u < lanes; u++)
+                batch.push_back(&lane_fixtures[u][i]);
+            if (lanes > 1)
+                harmonize_batch(batch);
+            batches[i].assign(batch.begin(), batch.end());
+        }
         Session session(preset);
         session.synchronize();
         report["keygen_ms"] = now_ms() - t0;
         ws5::Jit jit(session);
         Ops o{session, jit, session.slot_count(), policies.at(0)};
+        o.phys = o.slots;
         if (preset_name == "slim")
             o.sine_c = std::pow(2.0 * M_PI / preset.config.eval_mod_config_.message_ratio_, 2) / 6.0;
         cudaDeviceProp prop;
@@ -2287,6 +2802,8 @@ int main(int argc, char* argv[])
 #endif
         report["self_check"] = self_check(o);
         report["memory_after_keygen"] = memory_status();
+        report["lanes"] = lanes;
+        o.set_lanes(lanes);
 
         const bool stack = mode == "stack";
         if (!stack && mode != "blocks")
@@ -2319,7 +2836,7 @@ int main(int argc, char* argv[])
             for (size_t i : run)
             {
                 fx.push_back(&fixtures[i]);
-                blocks.push_back(make_block(fixtures[i], jit, o.slots));
+                blocks.push_back(make_block(batches[i], jit, o.phys));
                 for (Diagonals* d : blocks.back()->matrices())
                 {
                     mats.push_back(d);
@@ -2331,11 +2848,15 @@ int main(int argc, char* argv[])
             rec["weights"] = {{"device_gib", gib(weight_bytes)}, {"matrices", mats.size()}, {"upload_ms", now_ms() - tw},
                               {"matrices_by_dtype", dtype_counts}};
             if (!report.contains("jit_check"))
+            {
+                Ops::Physical scope(o);
                 report["jit_check"] = jit_check(o, *mats.at(0));
+            }
             double te = now_ms();
             std::vector<std::vector<CT>> real;
-            for (const Fixture* f : fx)
-                real.push_back(encrypt_all(o, token_inputs(*f, o.slots)));
+            for (size_t i : run)
+                real.push_back(lanes > 1 ? std::vector<CT>{o.s.encrypt(batch_input(batches[i], o.phys))}
+                                         : encrypt_all(o, token_inputs(fixtures[i], o.slots)));
             session.synchronize();
             rec["input_encrypt_ms"] = now_ms() - te;
 
@@ -2393,7 +2914,11 @@ int main(int argc, char* argv[])
                 for (size_t i = 0; i < blocks.size(); i++)
                 {
                     std::string stem = dir + "/" + (stack ? "stack_" : "") + fx[i]->name;
-                    write_f64(stem + ".output.f64", decrypt_tokens(o, pass.outs[i], fx[i]->meta.at("hidden_size")));
+                    const int d = fx[i]->meta.at("hidden_size");
+                    if (lanes == 1)
+                        write_f64(stem + ".output.f64", decrypt_tokens(o, pass.outs[i], d));
+                    for (int u = 0; u < lanes && lanes > 1; u++)
+                        write_f64(stem + ".lane" + std::to_string(u) + ".output.f64", decrypt_lane(o, pass.outs[i][0], u, d));
                     for (const auto& [name, values] : blocks[i]->decrypt_states(o))
                         write_f64(stem + "." + name + ".f64", values);
                 }
@@ -2420,6 +2945,7 @@ int main(int argc, char* argv[])
             rec["blocks"] = json::array();
             for (const Fixture* f : fx)
                 rec["blocks"].push_back(f->name);
+            rec["lanes"] = lanes;
             report["runs"].push_back(rec);
             std::cerr << "[gpu] run " << fx[0]->name << (fx.size() > 1 ? "..." : "") << ": online " << online.total_ms
                       << " ms, pool peak " << gib(online.pool_peak) << " GiB" << std::endl;

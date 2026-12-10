@@ -27,7 +27,7 @@ struct Jit::Impl
 #pragma omp parallel for
         for (int sl = 0; sl < slots; sl++)
             v[sl] = diag_value(m.W.data(), m.t, m.ld, m.maps.rsrc.data(), m.maps.rscale.data(), m.maps.csrc.data(),
-                               m.maps.cscale.data(), slots - 1, sl, (i / baby) * baby, i % baby);
+                               m.maps.cscale.data(), slots - 1, m.maps.stride, sl, (i / baby) * baby, i % baby);
         return v;
     }
 };
@@ -64,6 +64,15 @@ CT Jit::giant_step(const Matrix& m, int baby, const std::vector<CT>& bab, int fi
     }
     (all_cached ? counts.cached : counts.encoded) += static_cast<long>(bab.size());
     return *acc;
+}
+
+std::vector<CT> Jit::giant_steps(const Matrix& m, int baby, const std::vector<const std::vector<CT>*>& babs, int first,
+                                 const std::vector<const Plain*>& cached, StepCounts& counts)
+{
+    std::vector<CT> out;
+    for (const std::vector<CT>* bab : babs)
+        out.push_back(giant_step(m, baby, *bab, first, cached, counts));
+    return out;
 }
 
 Plain Jit::encode(const Matrix& m, int baby, int i, int depth)

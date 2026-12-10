@@ -1,0 +1,1242 @@
+{
+  "label": "ARITHMETIC SUMS of measured per-layer batch latencies on one H100 (Cheddar, h=192, hoisted): 21 x Mamba-2 (layer 0) + 17 x MLP (layer 1) + 4 x staged P3 attention (layer 12, decode at context 26); s/token amortized = s per batch / B. Not a measured batched 42-layer run",
+  "layer_counts": {
+    "mamba": 21,
+    "mlp": 17,
+    "attention": 4
+  },
+  "reference_b1_cheddar_d2159e6c": {
+    "p2_per_layer_sum_s_per_token": 12.7,
+    "p2_per_layer_sum_with_refresh_s_per_token": 13.96,
+    "p3_per_layer_sum_s_per_token": 13.01,
+    "p3_per_layer_sum_with_refresh_s_per_token": 14.27,
+    "p3_measured_42_layer_s_per_token": 23.17,
+    "p3_measured_42_layer_with_refresh_s_per_token": 24.44
+  },
+  "modes": {
+    "pre_encoded": {
+      "1": {
+        "lanes": 1,
+        "per_layer_s_per_batch": {
+          "mamba": 0.40136642800000116,
+          "mlp": 0.2023856869999945,
+          "attention": 0.33470866299999763
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.40136642800000116,
+          "mlp": 0.2023856869999945,
+          "attention": 0.33470866299999763
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            0.4061162899999981,
+            0.41718221099999936,
+            0.40136642800000116
+          ],
+          "mlp": [
+            0.18460701499999413,
+            0.18000128899999981,
+            0.2023856869999945
+          ],
+          "attention": [
+            0.3392541810000039,
+            0.3329654339999979,
+            0.33470866299999763
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 4,
+          "mlp": 1,
+          "attention": 7
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 603,
+          "mlp": 235,
+          "attention": 420
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 0,
+          "mlp": 0,
+          "attention": 0
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 0.0,
+          "mlp": 0.0,
+          "attention": 0.0
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 148.8898960000006,
+            "norm_in_proj": 48.90953499999887,
+            "out": 80.972732000002,
+            "scan": 121.78225799999927
+          },
+          "mlp": {
+            "down_proj": 14.538932999996177,
+            "norm": 9.975633999994898,
+            "relu2": 137.9391670000041,
+            "up_proj": 39.009484000001976
+          },
+          "attention": {
+            "finalize": 64.84024499999941,
+            "project": 69.8354560000007,
+            "scores": 16.609850999993796,
+            "stages": 182.5872359999994
+          }
+        },
+        "sum_42_layers_s_per_batch": 13.208086318999923,
+        "s_per_token_amortized": 13.208086318999923,
+        "aggregate_tok_per_s": 0.0757111950852027,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 0.6000419899999979,
+          "ciphertexts": 30,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.06000419899999979
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 14.468174497999918,
+        "s_per_token_amortized_with_refresh": 14.468174497999918,
+        "aggregate_tok_per_s_with_refresh": 0.06911722001543734,
+        "worst_lane_output_error": {
+          "max_abs_error": 0.00011686247431441643,
+          "relative_l2_error": 8.488144069151735e-05
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.001540561312666,
+          "relative_l2_error": 2.830743725213078e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true
+          ],
+          "mlp": [
+            true
+          ],
+          "attention": [
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 18.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 17.25,
+            "pre_encoded_diagonals": 5120
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14801025390625,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 14.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 19.5,
+            "pre_encoded_diagonals": 6144
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 6.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 25.0,
+            "pre_encoded_diagonals": 8192
+          }
+        },
+        "speedup_vs_b1_same_run": 1.0,
+        "speedup_vs_b1_same_run_with_refresh": 1.0,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 1.0,
+          "mlp": 1.0,
+          "attention": 1.0
+        }
+      },
+      "2": {
+        "lanes": 2,
+        "per_layer_s_per_batch": {
+          "mamba": 0.873128721999994,
+          "mlp": 0.15112218900000152,
+          "attention": 0.6610664090000209
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.436564360999997,
+          "mlp": 0.07556109450000076,
+          "attention": 0.33053320450001045
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            0.8691311860000133,
+            0.8787752699999982,
+            0.873128721999994
+          ],
+          "mlp": [
+            0.15016817799999263,
+            0.15088274299999466,
+            0.15112218900000152
+          ],
+          "attention": [
+            0.6653086470000126,
+            0.6659413920000079,
+            0.6610664090000209
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 8,
+          "mlp": 1,
+          "attention": 14
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 1306,
+          "mlp": 266,
+          "attention": 832
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 320,
+          "mlp": 0,
+          "attention": 0
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 10.922175645828247,
+          "mlp": 0.0,
+          "attention": 0.0
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 321.88400200000615,
+            "in_proj": 91.01390200000606,
+            "norm": 11.267533999998705,
+            "out": 198.09739100000297,
+            "scan": 249.91962500000955
+          },
+          "mlp": {
+            "down_proj": 29.248815999992075,
+            "norm": 9.461370999997598,
+            "relu2": 71.59114200000477,
+            "up_proj": 39.95386399999552
+          },
+          "attention": {
+            "finalize": 95.05074200002127,
+            "norm": 11.372128999995766,
+            "project": 160.21469899997464,
+            "scores": 34.07375799998408,
+            "stages": 359.385770999972
+          }
+        },
+        "sum_42_layers_s_per_batch": 23.549046010999984,
+        "s_per_token_amortized": 11.774523005499992,
+        "aggregate_tok_per_s": 0.08492913042276876,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 1.2032556830000103,
+          "ciphertexts": 60,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.12032556830000103
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 26.075882945300005,
+        "s_per_token_amortized_with_refresh": 13.037941472650003,
+        "aggregate_tok_per_s_with_refresh": 0.07669922449780309,
+        "worst_lane_output_error": {
+          "max_abs_error": 4.3535052188570234e-05,
+          "relative_l2_error": 8.451127314663865e-05
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.0014966381925063388,
+          "relative_l2_error": 3.0862204142636114e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true,
+            true
+          ],
+          "mlp": [
+            true,
+            true
+          ],
+          "attention": [
+            true,
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 7.128173828125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 26.12158203125,
+            "pre_encoded_diagonals": 7935
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14801025390625,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 6.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 25.0,
+            "pre_encoded_diagonals": 8192
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 6.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 25.0,
+            "pre_encoded_diagonals": 8192
+          }
+        },
+        "speedup_vs_b1_same_run": 1.1217512856215321,
+        "speedup_vs_b1_same_run_with_refresh": 1.1096977638954852,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 0.9193751571489454,
+          "mlp": 2.678437737558083,
+          "attention": 1.0126324933263613
+        }
+      },
+      "4": {
+        "lanes": 4,
+        "per_layer_s_per_batch": {
+          "mamba": 1.6809094550000154,
+          "mlp": 0.4837374040000141,
+          "attention": 1.2806544749999884
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.42022736375000386,
+          "mlp": 0.12093435100000352,
+          "attention": 0.3201636187499971
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            1.655391254999995,
+            1.6852789539999795,
+            1.6809094550000154
+          ],
+          "mlp": [
+            0.4846709390000033,
+            0.48328525099999387,
+            0.4837374040000141
+          ],
+          "attention": [
+            1.2798163300000014,
+            1.2731159530000005,
+            1.2806544749999884
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 16,
+          "mlp": 2,
+          "attention": 28
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 2482,
+          "mlp": 391,
+          "attention": 1534
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 0,
+          "mlp": 7040,
+          "attention": 0
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 0.0,
+          "mlp": 224.25116848945618,
+          "attention": 0.0
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 676.6535090000252,
+            "in_proj": 163.2356509999954,
+            "norm": 14.946685999981128,
+            "out": 324.2313889999932,
+            "scan": 500.80237900000066
+          },
+          "mlp": {
+            "down_proj": 45.222240000002785,
+            "norm": 9.437841999984812,
+            "relu2": 131.57464000000618,
+            "up_proj": 296.6275889999815
+          },
+          "attention": {
+            "finalize": 96.45354600000428,
+            "norm": 14.971091999992495,
+            "project": 360.81190199998673,
+            "scores": 68.5761240000138,
+            "stages": 738.745504999999
+          }
+        },
+        "sum_42_layers_s_per_batch": 48.64525232300052,
+        "s_per_token_amortized": 12.16131308075013,
+        "aggregate_tok_per_s": 0.08222796283263832,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 2.4059085610000186,
+          "ciphertexts": 120,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.24059085610000186
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 53.697660301100555,
+        "s_per_token_amortized_with_refresh": 13.424415075275139,
+        "aggregate_tok_per_s_with_refresh": 0.07449114128196044,
+        "worst_lane_output_error": {
+          "max_abs_error": 0.00019772608821710946,
+          "relative_l2_error": 0.00010694695499674732
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.0015525739635826596,
+          "relative_l2_error": 3.544175256156139e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "mlp": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "attention": [
+            true,
+            true,
+            true,
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 14.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 20.5,
+            "pre_encoded_diagonals": 6144
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.2960205078125,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 1.434814453125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 25.9716796875,
+            "pre_encoded_diagonals": 9354
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 14.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 19.5,
+            "pre_encoded_diagonals": 6144
+          }
+        },
+        "speedup_vs_b1_same_run": 1.0860740309290045,
+        "speedup_vs_b1_same_run_with_refresh": 1.077750830622569,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 0.9551173070175811,
+          "mlp": 1.673516956319455,
+          "attention": 1.0454300345141907
+        }
+      },
+      "8": {
+        "lanes": 8,
+        "per_layer_s_per_batch": {
+          "mamba": 3.448589506999997,
+          "mlp": 1.1976134719999973,
+          "attention": 2.468802544999984
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.4310736883749996,
+          "mlp": 0.14970168399999967,
+          "attention": 0.308600318124998
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            3.2815460999999777,
+            3.263331413000007,
+            3.448589506999997
+          ],
+          "mlp": [
+            1.1959786360000144,
+            1.196264314000029,
+            1.1976134719999973
+          ],
+          "attention": [
+            2.5599915809999803,
+            2.5234630299999843,
+            2.468802544999984
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 32,
+          "mlp": 4,
+          "attention": 56
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 4714,
+          "mlp": 642,
+          "attention": 2818
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 0,
+          "mlp": 23232,
+          "attention": 0
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 0.0,
+          "mlp": 716.6033914089203,
+          "attention": 0.0
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 1463.958321000042,
+            "in_proj": 328.35173699998995,
+            "norm": 22.083637000003364,
+            "out": 626.9307320000371,
+            "scan": 1005.9123789999867
+          },
+          "mlp": {
+            "down_proj": 273.6865939999698,
+            "norm": 9.489965000015218,
+            "relu2": 256.28044599998975,
+            "up_proj": 657.2088569999905
+          },
+          "attention": {
+            "finalize": 124.02776900003664,
+            "norm": 22.07291799999075,
+            "project": 734.9110610000789,
+            "scores": 136.28874099999666,
+            "stages": 1450.303864000016
+          }
+        },
+        "sum_42_layers_s_per_batch": 102.65501885099982,
+        "s_per_token_amortized": 12.831877356374978,
+        "aggregate_tok_per_s": 0.07793091939919393,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 4.829906103999995,
+          "ciphertexts": 240,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.48299061039999946
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 112.79782166939981,
+        "s_per_token_amortized_with_refresh": 14.099727708674976,
+        "aggregate_tok_per_s_with_refresh": 0.07092335544783192,
+        "worst_lane_output_error": {
+          "max_abs_error": 0.00010585325494716358,
+          "relative_l2_error": 0.00010578041486836707
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.0013465598112105681,
+          "relative_l2_error": 3.297822700235522e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "mlp": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "attention": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 18.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 17.25,
+            "pre_encoded_diagonals": 5120
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.592041015625,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 0.331298828125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 25.673828125,
+            "pre_encoded_diagonals": 9560
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 18.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 16.75,
+            "pre_encoded_diagonals": 5120
+          }
+        },
+        "speedup_vs_b1_same_run": 1.029318310343579,
+        "speedup_vs_b1_same_run_with_refresh": 1.0261314826029053,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 0.9310854241951425,
+          "mlp": 1.3519265888818923,
+          "attention": 1.084602456127166
+        }
+      }
+    },
+    "just_in_time": {
+      "1": {
+        "lanes": 1,
+        "per_layer_s_per_batch": {
+          "mamba": 0.5560760540000047,
+          "mlp": 0.3681043639999698,
+          "attention": 0.5803802499999874
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.5560760540000047,
+          "mlp": 0.3681043639999698,
+          "attention": 0.5803802499999874
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            0.5557575659999857,
+            0.5550998370000161,
+            0.5560760540000047
+          ],
+          "mlp": [
+            0.3837243509999826,
+            0.36731418699998175,
+            0.3681043639999698
+          ],
+          "attention": [
+            0.58054039499996,
+            0.5828004870000295,
+            0.5803802499999874
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 4,
+          "mlp": 1,
+          "attention": 7
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 603,
+          "mlp": 235,
+          "attention": 420
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 5120,
+          "mlp": 6144,
+          "attention": 8192
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 161.50192004442215,
+          "mlp": 189.05878365039825,
+          "attention": 247.52191960811615
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 142.80055399995763,
+            "norm_in_proj": 177.04052000003867,
+            "out": 112.96283400000539,
+            "scan": 122.44843699998455
+          },
+          "mlp": {
+            "down_proj": 74.36617400002433,
+            "norm": 9.44941599998856,
+            "relu2": 115.56893999996828,
+            "up_proj": 167.84772600000724
+          },
+          "attention": {
+            "finalize": 183.4142620000057,
+            "project": 197.74098099995172,
+            "scores": 16.73325400002068,
+            "stages": 181.6239700000151
+          }
+        },
+        "sum_42_layers_s_per_batch": 20.256892321999533,
+        "s_per_token_amortized": 20.256892321999533,
+        "aggregate_tok_per_s": 0.049365913788956314,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 0.6031650430000154,
+          "ciphertexts": 30,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.06031650430000154
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 21.523538912299564,
+        "s_per_token_amortized_with_refresh": 21.523538912299564,
+        "aggregate_tok_per_s_with_refresh": 0.04646076112644064,
+        "worst_lane_output_error": {
+          "max_abs_error": 6.626673339127365e-05,
+          "relative_l2_error": 8.476398665439924e-05
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.0014223467306138105,
+          "relative_l2_error": 2.5536365898632613e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true
+          ],
+          "mlp": [
+            true
+          ],
+          "attention": [
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14801025390625,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          }
+        },
+        "speedup_vs_b1_same_run": 1.0,
+        "speedup_vs_b1_same_run_with_refresh": 1.0,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 1.0,
+          "mlp": 1.0,
+          "attention": 1.0
+        },
+        "projected_42_layer_run": {
+          "label": "PROJECTION: the measured B = 1 P3 42-layer run (23.17 s/token, 24.44 with refresh) times this B's just-in-time per-layer sum over B = 1's",
+          "s_per_token": 23.17,
+          "tok_per_s": 0.04315925766076823,
+          "s_per_token_with_refresh": 24.44,
+          "tok_per_s_with_refresh": 0.0409165302782324
+        }
+      },
+      "2": {
+        "lanes": 2,
+        "per_layer_s_per_batch": {
+          "mamba": 1.1248638790000114,
+          "mlp": 0.39918352399999274,
+          "attention": 0.9122073000000092
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.5624319395000057,
+          "mlp": 0.19959176199999637,
+          "attention": 0.4561036500000046
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            1.1264232959999936,
+            1.1115527599999915,
+            1.1248638790000114
+          ],
+          "mlp": [
+            0.39813335299998287,
+            0.3984669930000091,
+            0.39918352399999274
+          ],
+          "attention": [
+            0.917957687999995,
+            0.9158876049999962,
+            0.9122073000000092
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 8,
+          "mlp": 1,
+          "attention": 14
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 1306,
+          "mlp": 266,
+          "attention": 832
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 8192,
+          "mlp": 8192,
+          "attention": 8192
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 256.52412843704224,
+          "mlp": 249.24959933757782,
+          "attention": 248.75923252105713
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 330.38012499996694,
+            "in_proj": 208.97439200000372,
+            "norm": 11.204599000047892,
+            "out": 323.35223399999086,
+            "scan": 249.9932629999239
+          },
+          "mlp": {
+            "down_proj": 148.48220000002766,
+            "norm": 9.414435999991838,
+            "relu2": 71.79279300000053,
+            "up_proj": 168.61120000004303
+          },
+          "attention": {
+            "finalize": 213.5990500000189,
+            "norm": 11.340514999988955,
+            "project": 288.45095699996455,
+            "scores": 33.98235900007421,
+            "stages": 363.85596000001533
+          }
+        },
+        "sum_42_layers_s_per_batch": 34.05709056700015,
+        "s_per_token_amortized": 17.028545283500076,
+        "aggregate_tok_per_s": 0.05872492237895135,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 1.2036908360000234,
+          "ciphertexts": 60,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.12036908360000234
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 36.5848413226002,
+        "s_per_token_amortized_with_refresh": 18.2924206613001,
+        "aggregate_tok_per_s_with_refresh": 0.054667450443867435,
+        "worst_lane_output_error": {
+          "max_abs_error": 4.2689796655448475e-05,
+          "relative_l2_error": 8.457873395548604e-05
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.0011809580268362652,
+          "relative_l2_error": 2.96479548046572e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true,
+            true
+          ],
+          "mlp": [
+            true,
+            true
+          ],
+          "attention": [
+            true,
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14801025390625,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          }
+        },
+        "speedup_vs_b1_same_run": 1.189584429248198,
+        "speedup_vs_b1_same_run_with_refresh": 1.176636996864789,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 0.9886992806531377,
+          "mlp": 1.84428635887275,
+          "attention": 1.2724744693448113
+        },
+        "projected_42_layer_run": {
+          "label": "PROJECTION: the measured B = 1 P3 42-layer run (23.17 s/token, 24.44 with refresh) times this B's just-in-time per-layer sum over B = 1's",
+          "s_per_token": 19.4773901123127,
+          "tok_per_s": 0.0513415808911609,
+          "s_per_token_with_refresh": 20.771061988635125,
+          "tok_per_s_with_refresh": 0.048143903308706576
+        }
+      },
+      "4": {
+        "lanes": 4,
+        "per_layer_s_per_batch": {
+          "mamba": 1.8739345360000152,
+          "mlp": 0.756616378000006,
+          "attention": 1.4763313880000497
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.4684836340000038,
+          "mlp": 0.1891540945000015,
+          "attention": 0.3690828470000124
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            1.8877633139999817,
+            1.9246209950000048,
+            1.8739345360000152
+          ],
+          "mlp": [
+            0.7581997020000126,
+            0.7564242169999051,
+            0.756616378000006
+          ],
+          "attention": [
+            1.463236333000008,
+            1.4653437360000099,
+            1.4763313880000497
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 16,
+          "mlp": 2,
+          "attention": 28
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 2482,
+          "mlp": 391,
+          "attention": 1534
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 6144,
+          "mlp": 16384,
+          "attention": 6144
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 194.54476749897003,
+          "mlp": 498.64368069171906,
+          "attention": 190.50358378887177
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 676.3354700000491,
+            "in_proj": 292.35579800000414,
+            "norm": 14.82112400000915,
+            "out": 388.2829159999965,
+            "scan": 501.0722029998433
+          },
+          "mlp": {
+            "down_proj": 282.9234299999662,
+            "norm": 9.501580000040121,
+            "relu2": 131.2756919999374,
+            "up_proj": 332.0367840001127
+          },
+          "attention": {
+            "finalize": 156.26038899994455,
+            "norm": 14.975793000077829,
+            "project": 490.4856649999274,
+            "scores": 68.50621599995065,
+            "stages": 744.9777290000347
+          }
+        },
+        "sum_42_layers_s_per_batch": 58.120429234000625,
+        "s_per_token_amortized": 14.530107308500156,
+        "aggregate_tok_per_s": 0.06882261629375559,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 2.4215700430000435,
+          "ciphertexts": 120,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.24215700430000436
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 63.20572632430071,
+        "s_per_token_amortized_with_refresh": 15.801431581075178,
+        "aggregate_tok_per_s_with_refresh": 0.06328540517795014,
+        "worst_lane_output_error": {
+          "max_abs_error": 0.0001254254142724065,
+          "relative_l2_error": 0.00010191885928070222
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.0015476483288807685,
+          "relative_l2_error": 3.6688112337898484e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "mlp": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "attention": [
+            true,
+            true,
+            true,
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.2960205078125,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 37.973876953125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          }
+        },
+        "speedup_vs_b1_same_run": 1.3941323275808974,
+        "speedup_vs_b1_same_run_with_refresh": 1.3621258809282542,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 1.1869700746045702,
+          "mlp": 1.9460554896947626,
+          "attention": 1.5724931535492568
+        },
+        "projected_42_layer_run": {
+          "label": "PROJECTION: the measured B = 1 P3 42-layer run (23.17 s/token, 24.44 with refresh) times this B's just-in-time per-layer sum over B = 1's",
+          "s_per_token": 16.619656213126234,
+          "tok_per_s": 0.0601697163392705,
+          "s_per_token_with_refresh": 17.942541392242518,
+          "tok_per_s_with_refresh": 0.055733464849764894
+        }
+      },
+      "8": {
+        "lanes": 8,
+        "per_layer_s_per_batch": {
+          "mamba": 3.405926143000019,
+          "mlp": 1.4508568730000406,
+          "attention": 2.6305906630000098
+        },
+        "per_layer_s_per_user": {
+          "mamba": 0.42574076787500237,
+          "mlp": 0.18135710912500508,
+          "attention": 0.3288238328750012
+        },
+        "per_layer_repeats_s_per_batch": {
+          "mamba": [
+            3.4635141280000097,
+            3.460359689999954,
+            3.405926143000019
+          ],
+          "mlp": [
+            1.450449499999988,
+            1.4521108029999306,
+            1.4508568730000406
+          ],
+          "attention": [
+            2.6479725529999705,
+            2.6397597490000773,
+            2.6305906630000098
+          ]
+        },
+        "per_layer_bootstraps_per_batch": {
+          "mamba": 32,
+          "mlp": 4,
+          "attention": 56
+        },
+        "per_layer_rotations_per_batch": {
+          "mamba": 4714,
+          "mlp": 642,
+          "attention": 2818
+        },
+        "per_layer_diagonal_encodes_per_batch": {
+          "mamba": 5120,
+          "mlp": 32768,
+          "attention": 5120
+        },
+        "per_layer_jit_encode_ms_per_batch": {
+          "mamba": 160.60403192043304,
+          "mlp": 980.2313597202301,
+          "attention": 158.42889606952667
+        },
+        "phases_ms_per_batch": {
+          "mamba": {
+            "act": 1323.5309889998753,
+            "in_proj": 451.20649599994067,
+            "norm": 21.59040400001686,
+            "out": 625.4755919998279,
+            "scan": 982.7581950000022
+          },
+          "mlp": {
+            "down_proj": 542.9000220000744,
+            "norm": 9.296769000007771,
+            "relu2": 250.47834000003058,
+            "up_proj": 647.3075239999453
+          },
+          "attention": {
+            "finalize": 151.6661229999736,
+            "norm": 21.56137100001797,
+            "project": 856.639509000117,
+            "scores": 133.88723600003868,
+            "stages": 1465.5943929998903
+          }
+        },
+        "sum_42_layers_s_per_batch": 106.71137849600113,
+        "s_per_token_amortized": 13.338922312000141,
+        "aggregate_tok_per_s": 0.0749685751674531,
+        "mamba_state_refresh": {
+          "event_s_per_batch": 4.836760635999963,
+          "ciphertexts": 240,
+          "tokens_per_refresh": 10,
+          "per_layer_per_step_s_per_batch": 0.48367606359999626
+        },
+        "sum_42_layers_s_per_batch_with_refresh": 116.86857583160105,
+        "s_per_token_amortized_with_refresh": 14.608571978950131,
+        "aggregate_tok_per_s_with_refresh": 0.06845296045643105,
+        "worst_lane_output_error": {
+          "max_abs_error": 0.00021582221071358987,
+          "relative_l2_error": 0.00011040932411822761
+        },
+        "worst_lane_ssm_state_error": {
+          "max_abs_error": 0.0014150985261363047,
+          "relative_l2_error": 3.386322206007133e-06
+        },
+        "lanes_passed": {
+          "mamba": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "mlp": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "attention": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ]
+        },
+        "all_lanes_passed": true,
+        "memory_gib": {
+          "mamba": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.14857101440429688,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.124267578125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "mlp": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.592041015625,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 37.675048828125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          },
+          "attention": {
+            "pool_peak_in_use": 0.0,
+            "weights_device": 0.0732421875,
+            "jit_scratch": 0.421875,
+            "device_free_after_online": 38.198486328125,
+            "device_total": 79.19146728515625,
+            "pre_encoded_diagonals_gib": 0.0,
+            "pre_encoded_diagonals": 0
+          }
+        },
+        "speedup_vs_b1_same_run": 1.5186303547008257,
+        "speedup_vs_b1_same_run_with_refresh": 1.473349958046097,
+        "per_layer_speedup_per_user_vs_b1": {
+          "mamba": 1.3061376686464492,
+          "mlp": 2.029721171538108,
+          "attention": 1.7650188093896848
+        },
+        "projected_42_layer_run": {
+          "label": "PROJECTION: the measured B = 1 P3 42-layer run (23.17 s/token, 24.44 with refresh) times this B's just-in-time per-layer sum over B = 1's",
+          "s_per_token": 15.257169019622655,
+          "tok_per_s": 0.06554295876999679,
+          "s_per_token_with_refresh": 16.58804811886745,
+          "tok_per_s_with_refresh": 0.060284368168825576
+        }
+      }
+    }
+  },
+  "inputs": {
+    "receipt_cheddar_batched_b1.json": "b06ab4c7c41148585fde1b35a0add5485564a23a31d6969f100043216e4a9e72",
+    "receipt_cheddar_batched_b2.json": "e1cc5b7e1f0735b30954ff271b8e1632dd22656ec090cbcecf8baef35de58d08",
+    "receipt_cheddar_batched_b4.json": "6d2b55d7d8b7ebef059b878f70a238db6bec4e30c76a001fb49c00f0d8ce5048",
+    "receipt_cheddar_batched_b8.json": "54bea4824f665c0ec9bcb7ef15434041569cdb874bdcf9cc5f7f880721f0385f",
+    "receipt_cheddar_batched_b1_jit.json": "94733c1f66de4f08e7aea2927e5576b88980efb8116d651af455ad47e0783eb2",
+    "receipt_cheddar_batched_b2_jit.json": "0c8a688b7772e34fcb9f96acfc2f9a3433ec44bbcd41f4484c21430d779a7d05",
+    "receipt_cheddar_batched_b4_jit.json": "fe9f19ae6c8b5a9ff5edf0aad4e18036b906f9ececdb2eabf0d30823fc64177a",
+    "receipt_cheddar_batched_b8_jit.json": "bc3a2d2a787de7fd739d52686969227f63f21735c67dd179990e045846cdd444"
+  }
+}

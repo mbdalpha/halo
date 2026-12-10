@@ -46,6 +46,7 @@ struct MatrixView
     long ld;
     const int *rsrc, *csrc;
     const double *rscale, *cscale;
+    int stride;
 };
 
 // gather_kernel writes diagonal first + blockIdx.y of the matrix as slot values, diagonal k at out + k * slots.
@@ -53,7 +54,8 @@ __global__ void gather_kernel(double* out, MatrixView m, int slots, int first, i
 {
     const int s = blockIdx.x * blockDim.x + threadIdx.x, k = blockIdx.y, i = first + k;
     out[static_cast<std::size_t>(k) * slots + s] =
-        diag_value(m.W, m.t, m.ld, m.rsrc, m.rscale, m.csrc, m.cscale, slots - 1, s, (i / baby) * baby, i % baby);
+        diag_value(m.W, m.t, m.ld, m.rsrc, m.rscale, m.csrc, m.cscale, slots - 1, m.stride, s, (i / baby) * baby,
+                   i % baby);
 }
 
 template <class T> std::vector<T> download(const T* p, std::size_t count)
@@ -73,9 +75,10 @@ struct Matrix
     long rows = 0, ld = 0;
     int *rsrc = nullptr, *csrc = nullptr;
     double *rscale = nullptr, *cscale = nullptr;
+    int stride = 1;
     std::size_t bytes = 0;
 
-    MatrixView view() const { return {W, t, ld, rsrc, csrc, rscale, cscale}; }
+    MatrixView view() const { return {W, t, ld, rsrc, csrc, rscale, cscale, stride}; }
 
     ~Matrix()
     {
@@ -209,6 +212,7 @@ std::shared_ptr<Matrix> Jit::upload(const void* raw, Dtype t, long rows, long ld
     m->t = t;
     m->rows = rows;
     m->ld = ld;
+    m->stride = maps.stride;
     m->W = device_copy(static_cast<const char*>(raw), static_cast<std::size_t>(rows) * ld * dtype_bytes(t), m->bytes);
     m->rsrc = device_copy(maps.rsrc.data(), maps.rsrc.size(), m->bytes);
     m->csrc = device_copy(maps.csrc.data(), maps.csrc.size(), m->bytes);
@@ -242,6 +246,34 @@ CT Jit::giant_step(const Matrix& m, int baby, const std::vector<CT>& bab, int fi
     return I.mac(bab, pts);
 }
 
+std::vector<CT> Jit::giant_steps(const Matrix& m, int baby, const std::vector<const std::vector<CT>*>& babs, int first,
+                                 const std::vector<const Plain*>& cached, StepCounts& counts)
+{
+    Impl& I = *impl_;
+    const std::vector<CT>& b0 = *babs.at(0);
+    const int count = static_cast<int>(b0.size()), depth = b0[0].depth();
+    for (const std::vector<CT>* bab : babs)
+        for (const CT& c : *bab)
+            if (c.depth() != depth || c.ciphertext().rescale_required() || static_cast<int>(bab->size()) != count)
+                throw std::runtime_error("batched giant step baby steps at different depths or counts");
+    std::vector<cheddar::DvConstView<word>> pts;
+    if (std::all_of(cached.begin(), cached.end(), [](const Plain* p) { return p != nullptr; }))
+    {
+        for (const Plain* p : cached)
+            pts.push_back(p->pt.ConstView());
+        counts.cached += static_cast<long>(count) * static_cast<long>(babs.size());
+    }
+    else
+    {
+        pts = I.encode_batch(m, baby, first, count, I.level_of(depth));
+        counts.encoded += count;
+    }
+    std::vector<CT> out;
+    for (const std::vector<CT>* bab : babs)
+        out.push_back(I.mac(*bab, pts));
+    return out;
+}
+
 Plain Jit::encode(const Matrix& m, int baby, int i, int depth)
 {
     Impl& I = *impl_;
@@ -269,7 +301,7 @@ CheckResult Jit::check(const Matrix& m, const void* raw_host, Dtype t, long ld, 
         const int i = first + k;
         for (int sl = 0; sl < I.slots; sl++)
             host[k][sl] = diag_value(raw_host, t, ld, maps.rsrc.data(), maps.rscale.data(), maps.csrc.data(),
-                                     maps.cscale.data(), I.slots - 1, sl, (i / baby) * baby, i % baby);
+                                     maps.cscale.data(), I.slots - 1, maps.stride, sl, (i / baby) * baby, i % baby);
     }
     I.gather(m, baby, first, count);
     const std::vector<double> gathered = download(I.vbuf, static_cast<std::size_t>(count) * I.slots);

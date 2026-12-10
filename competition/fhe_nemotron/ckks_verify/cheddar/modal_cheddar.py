@@ -174,3 +174,54 @@ def verify(spec: str, params: str = "", variants: str = "", dest: str = str(_PKG
         print(f"wrote {dest_path / name}")
     for tag, _, _ in runs:
         print(files[f"modal_{tag}.log"][-5000:])
+
+
+BATCH_USERS = [f"/fix/batch-u{k}/fixtures_batch-u{k}" for k in range(8)]  # ckks_verify/batched_modal.py::export
+
+
+@app.function(gpu="H100", cpu=8, memory=98304, timeout=3600, volumes={"/fix": fixtures})
+def run_batched(lanes: str, modes: str, params: str, repeats: int) -> dict[str, str]:
+    """ckks_verify/batched_verify.py for every B in ``lanes`` and every mode, one after another in this container: pre
+    (setup pre-encodes the diagonals that fit past --reserve-gb, as the per-block receipts did) or jit (--cache-gb 0,
+    every diagonal encoded just in time, as in the 42-layer run)."""
+    out_dir = Path("/tmp/batched_out")
+    files: dict[str, str] = {}
+    for mode in [m for m in modes.split(",") if m]:
+        for b in [int(v) for v in lanes.split(",") if v]:
+            tag = f"cheddar_batched_b{b}" + ("" if mode == "pre" else f"_{mode}")
+            cmd = ["python", f"{_REMOTE_PKG}/ckks_verify/batched_verify.py", "--gpu-binary",
+                   "/cheddar/build/ws5/cheddar/cheddar_verify", "--lanes", str(b), "--work-dir", "/tmp/batched_work",
+                   "--out-dir", str(out_dir), "--tag", tag, "--online-repeats", str(repeats),
+                   *(["--cache-gb", "0"] if mode == "jit" else []),
+                   *[a for d in BATCH_USERS[:b] for a in ("--fixtures-from", d)]]
+            t0 = time.time()
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                                  env={**os.environ, **ENV, **({"CHEDDAR_PARAMS": params} if params else {})})
+            files[f"modal_{tag}.log"] = (f"$ {shlex.join(cmd)}\nexit={proc.returncode} ({time.time() - t0:.0f} s)\n"
+                                         f"--- stdout ---\n{proc.stdout[-8000:]}\n--- stderr ---\n{proc.stderr[-8000:]}")
+    files.update({p.name: p.read_text() for p in out_dir.glob("*") if p.is_file()} if out_dir.exists() else {})
+    files["nvidia_smi"] = _smi()
+    return files
+
+
+@app.local_entrypoint()
+def batched(lanes: str = "1,2,4,8", modes: str = "pre,jit", params: str = "bootparam_40_l18_stc_first_h192.json",
+            repeats: int = 3, dest: str = str(_PKG / "results" / "ckks"), logs: str = "/tmp/ws5_batch/gpu") -> None:
+    """Batched-slot receipts (receipt_cheddar_batched_b<B>[_jit].json) on one H100 container; verifier logs go to
+    ``logs``, outside the repo."""
+    t0 = time.time()
+    files = run_batched.remote(lanes, modes, params, repeats)
+    print(f"[ledger] cheddar batched lanes {lanes} modes {modes}: H100 container {time.time() - t0:.0f} s")
+    smi = files.pop("nvidia_smi")
+    Path(dest).mkdir(parents=True, exist_ok=True)
+    Path(logs).mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        if name.startswith("receipt_"):
+            receipt = json.loads(text)
+            receipt["host"]["runner"] = f"Modal container gpu=H100 ({smi}), cpu=8"
+            (Path(dest) / name).write_text(json.dumps(receipt, indent=2) + "\n")
+            print(f"wrote {Path(dest) / name}")
+        else:
+            (Path(logs) / name).write_text(text)
+        if name.startswith("modal_"):
+            print(f"--- {name}\n{text[-2500:]}")

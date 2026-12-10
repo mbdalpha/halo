@@ -821,6 +821,7 @@ def _export(args: argparse.Namespace, fixtures_dir: Path) -> list[dict[str, Any]
         exact_op_deg=args.exact_op_deg,
         compact_weights=args.compact_weights,
         student_context=args.student_context,
+        prompt_tokens=args.prompt_tokens,
     )
     (fixtures_dir / "records.json").write_text(json.dumps(records, indent=1) + "\n")
     return records
@@ -894,6 +895,7 @@ def main() -> int:
     parser.add_argument("--exact-op-deg", type=int, default=127,
                         help="with --fhe-config: highest Chebyshev degree for the activations the circuit holds exact")
     parser.add_argument("--prompt", default=DEFAULT_PROMPT)
+    parser.add_argument("--prompt-tokens", type=int, default=None, help="keep the prompt's first N tokens")
     parser.add_argument("--attn-seq-len", type=int, default=8)
     parser.add_argument("--attn-decode", action="store_true", help="attention: last prompt token against a key/value cache")
     parser.add_argument("--reserve-gb", type=float, default=12.0,
