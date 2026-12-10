@@ -314,6 +314,34 @@ def test_generation_ends_a_row_whose_logits_are_not_finite() -> None:
     assert texts[poisoned_row] == "" and [texts[0], texts[2]] == [clean[0], clean[2]]
 
 
+def test_a_row_is_not_flagged_for_logits_after_it_finished() -> None:
+    """generate keeps feeding a finished row padding, which no circuit polynomial was fitted to: non-finite logits
+    there come after the row's answer and do not flag it."""
+    model, tokenizer = _model(seed=3), _tokenizer()
+    prompts = [eval_fhe._prompt_ids(tokenizer, [{"role": "user", "content": t}]) for t in ("hi", "row two", "mid")]
+    clean, _ = eval_fhe.generate(model, tokenizer, prompts, 8, ScoreSettings(batch_size=3))
+    row = eval_fhe._batches([len(p) for p in prompts], ScoreSettings(batch_size=3))[0].index(1)
+    stop = eval_fhe._stop_ids(model, tokenizer)[0]
+    calls = []
+
+    def finish_then_poison(_module, _inputs, logits):
+        calls.append(None)
+        if len(calls) == 1:
+            logits[row, -1] = -1e4
+            logits[row, -1, stop] = 1e4
+        else:
+            logits[row] = math.nan
+        return logits
+
+    handle = model.lm_head.register_forward_hook(finish_then_poison)
+    try:
+        texts, flags = eval_fhe.generate(model, tokenizer, prompts, 8, ScoreSettings(batch_size=3))
+    finally:
+        handle.remove()
+    assert flags == [False, False, False]
+    assert texts[1] == "" and [texts[0], texts[2]] == [clean[0], clean[2]]
+
+
 def test_right_padded_logits_match_unpadded() -> None:
     model = _model(seed=5)
     prompts = [[5, 9, 11, 40, 2, 7, 8], [3, 4], [100, 101, 102]]

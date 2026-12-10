@@ -684,18 +684,22 @@ def _batches(lengths: list[int], settings: ScoreSettings) -> list[list[int]]:
 
 
 class _EndNonFiniteRows(LogitsProcessor):
-    """Ends a row whose next-token logits are not finite (greedy then picks ``eos_id``) and flags it: such a row can
-    never yield a meaningful token, so decoding it to ``max_new_tokens`` would only spend time."""
+    """Ends a row whose next-token logits are not finite (greedy then picks the first stop id) and flags it: such a
+    row can never yield a meaningful token, so decoding it to ``max_new_tokens`` would only spend time. A row that
+    already emitted a stop id is done, and generate keeps feeding it padding that no circuit polynomial was fitted
+    to: its logits are still kept finite but never flag it."""
 
-    def __init__(self, eos_id: int, batch_size: int, device: torch.device) -> None:
-        self.eos_id = eos_id
+    def __init__(self, stop_ids: list[int], batch_size: int, device: torch.device) -> None:
+        self.stop_ids = torch.tensor(stop_ids, device=device)
+        self.finished = torch.zeros(batch_size, dtype=torch.bool, device=device)
         self.flagged = torch.zeros(batch_size, dtype=torch.bool, device=device)
 
     def __call__(self, input_ids: torch.Tensor, scores: torch.Tensor) -> torch.Tensor:
+        self.finished |= torch.isin(input_ids[:, -1], self.stop_ids)
         bad = ~torch.isfinite(scores).all(dim=-1)
-        self.flagged |= bad
+        self.flagged |= bad & ~self.finished
         forced = torch.full_like(scores, -math.inf)
-        forced[:, self.eos_id] = 0.0
+        forced[:, self.stop_ids[0]] = 0.0
         return torch.where(bad[:, None], forced, scores)
 
 
@@ -721,7 +725,7 @@ def generate(
         for row, idx in enumerate(batch):
             input_ids[row, width - len(prompts[idx]) :] = torch.tensor(prompts[idx])
             attention_mask[row, width - len(prompts[idx]) :] = 1
-        guard = _EndNonFiniteRows(stop_ids[0], len(batch), _device(model))
+        guard = _EndNonFiniteRows(stop_ids, len(batch), _device(model))
         generated = model.generate(
             input_ids=input_ids.to(_device(model)),
             attention_mask=attention_mask.to(_device(model)),
