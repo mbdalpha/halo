@@ -65,9 +65,12 @@ miss (p = 0.18 on 100 items) was not noise. WikiText perplexity is 2.5% higher (
 comes from training, not from the circuit. The trained model under P1 scores 80.3 on IFEval, within 1.7 of its own
 stock ops (p = 0.86).
 
-Two recovery rounds (`IFEVAL_RECOVERY.md`) tried checkpoints, soups toward base and 464 steps of
-`instruction_following` distillation. None closed the gap. The best of 18 screened candidates implies a 3-seed IFEval
-drop of 3.3, so the submitted model stays `028bf61e`.
+Three recovery rounds (`IFEVAL_RECOVERY.md`) tried checkpoints, soups toward base, 464 steps of
+`instruction_following` distillation and 200 steps on base's own greedy answers. None closed the gap. The best of 20
+screened candidates implies a 3-seed IFEval drop of 3.3, so the submitted model stays `028bf61e`. On the 264 gradable
+IFEval items outside seeds 0-2, 028bf61e matches base (82.2 against 82.2, 8 items gained and 8 lost, one screen).
+Over all 510 gradable items it is 1.8 points below base (p = 0.23). Check #4 as pre-registered still fails on IFEval,
+but the model's general IFEval loss is likely smaller than −5.0.
 
 ## What the base-FHE rerun shows
 

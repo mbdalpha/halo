@@ -18,6 +18,14 @@ base, implies 83.7 (−3.3). No candidate reached the confirmation bar of a 2.5-
 the Hub stays at `028bf61e`. Distillation on corpus rows has stopped moving IFEval. The next attempt needs a different
 training signal.
 
+**A third round changed the training signal and also failed** ([Round 3](#round-3-on-policy-base-rollouts-did-not-move-ifeval)).
+It trained 200 steps on the base model's own greedy answers instead of corpus answers. The result scores the same as
+028bf61e on IFEval, both on the check items and on the 264 held-out items. Nothing was confirmed or uploaded. The
+same screen scored 028bf61e and base on the held-out items for the first time. **028bf61e shows no drop there: 82.2
+against base's 82.2 (8 items gained, 8 lost).** Over all 510 gradable IFEval items in one screen, 028bf61e is 1.8
+points below base (p = 0.23). Check #4's −5.0 on seeds 0-2 stands as measured, but it likely overstates the model's
+general IFEval loss.
+
 ## How candidates were screened
 
 `recovery/scripts/recovery.py screen` loads the 028bf61e checkpoint once, on eval_fhe's load path. It then writes
@@ -146,27 +154,112 @@ What round 2 shows:
   that check #4 measures. Picking the best of more candidates would select for luck on those items, and the result
   would not hold on items outside seeds 0-2.
 
-## What would likely close the gap
+## Round 3: on-policy base rollouts did not move IFEval
 
-The gap needs a training signal that targets the student's own generations, not more of the same rows:
+Rounds 1 and 2 shared one premise: lower teacher-forced KL on corpus `instruction_following` rows restores IFEval.
+Corpus answers come from other models, so round 3 replaced them with the base model's own answers. It then scored
+every candidate on the IFEval items outside seeds 0-2, which no earlier screen had touched. The rule below was fixed
+before the screen ran.
 
-1. **Distill on the teacher's own responses.** Generate base's greedy answers to the corpus's `instruction_following`
-   prompts, which may reuse seen prompts because the targets are new. Then train the same KL on those sequences, or
-   on the student's own samples scored by the teacher. IFEval fails inside long generated answers, and corpus rows
-   are written by other models, so teacher-forced KL on them stops short of those failures. The cost is about $3 for
-   generation, 200 steps and a screen, plus about $5.5 for the 3-seed confirmation.
-2. **Check any winner on held-out IFEval items.** IFEval has 541 prompts and seeds 0-2 draw 246 of them. Scoring the
-   winner and base on the other 295 gives an estimate that no candidate was selected on. All 18 IFEval screens so
-   far scored the same 246 items.
+### Rollouts (`recovery/onpolicy/rollouts_manifest.json`)
+
+`recovery/scripts/rollouts.py` drew prompts from the corpus train split in a fresh seed-1 order: 2,400
+`instruction_following` prompts and 800 replay prompts (598 `math_reasoning`, 138 `knowledge_chat`, 64
+`stem_reasoning`). Each prompt is a row's first user turn, plus its system message when it has one. No prompt shares
+a 13-word shingle with any of IFEval's 541 prompts. Ten replay prompts over 640 tokens were dropped. Base
+(`dfaf35de`) answered each prompt greedily with stock ops. The prompts were rendered as eval_fhe renders them, with
+reasoning off, and decoded on eval_fhe's left-padded batched path with up to 768 new tokens. Each training row is the
+prompt ids followed by the answer ids, up to and including the stop token. IF answers average 165 tokens (median 103),
+and 91 of 2,400 hit the 768 limit. Replay answers average 444 tokens, and 212 of 800 hit the limit. No answer is empty
+or contains a think tag, and every complete answer ends on the same stop id. The file is on the volume at
+`/mnt/fhe/runs/onpolicy-ifeval/base_rollouts.jsonl` (sha256 `626c983d`, 3,200 rows). It took 1,438 s on one H200 at
+batch 256.
+
+### Training
+
+`recovery/scripts/onpolicy_train.sh` started from 028bf61e with base as teacher and trained on those 3,200 rows,
+shuffled by `train_fhe_distill.py --rows-jsonl` (new, off by default). It ran 200 steps x 16 rows (1.07M tokens), so
+the replay rows are 25% of the rows. Everything else matched round 2: stock ops on 3 of every 4 micro-batches
+(`--circuit-every 4`), the judged P1 circuit on the 4th, lr 8e-6 cosine with 5% warmup, `--var-weight 0.2`, no
+clamps, and P1 calibrated on 64 rows. The run took 910 s with no non-finite row and no recalibration. Mean stock-ops KL
+to base on the training rows went from 0.045 (steps 0-49) to 0.040 (steps 150-199), and circuit KL from 0.077 to 0.079.
+028bf61e starts as far from base on base's own answers (0.045) as on corpus rows (0.046). The checkpoint "O" is on the
+volume at `/mnt/fhe/runs/onpolicy-train/checkpoint`.
+
+### Screen
+
+`recovery.py screen --heldout` generates stock IFEval once over all 510 gradable items. That is the 246-item union
+plus the 264 held-out items; eval_fhe cannot grade 31 of IFEval's 541 rows, so the held-out set is 264, not 295. The
+screen scored O and its 15% soup toward base in full, plus base (`ref:soup:1`) and 028bf61e as reference arms on
+stock IFEval only. Same H200, batch 128.
+
+The rule, fixed before the screen (`summarize_onpolicy.py`): a candidate is eligible when its implied 3-seed drop is at
+most 2.5, stock ARC s0 is at least 85.0, stock ppl s0 is below 13.70, P1 ARC s0 is at least 80.0, and no P1 window is
+non-finite. The eligible candidate with the highest implied IFEval is selected. It must then hold a held-out drop of at
+most 3.0 against base in the same screen, with no fallback to another candidate. So no choice was made on the
+held-out items.
+
+`recovery/onpolicy/screen_summary.json`, from `recovery/scripts/summarize_onpolicy.py`. Implied numbers use base's
+eval_fhe seeds (87.0) as in the earlier rounds. Held-out deltas use base from the same screen.
+
+| Arm | IFEval union | Implied s0/s1/s2 | Implied 3-seed mean (Δ vs 87.0) | Held-out (Δ vs base) | Stock ARC s0 | Stock ppl s0 | P1 ARC s0 | P1 ppl s0 | P1 IFEval s0 |
+| :-- | --: | :-: | --: | --: | --: | --: | --: | --: | --: |
+| O (on-policy, 200 steps) | 81.3 | 83/82/81 | 82.0 (−5.0) | 82.2 (+0.0) | 85.2 | 13.73 | 81.2 | 14.16 | 79.0 |
+| O, soup t = 0.15 | 80.5 | 80/84/79 | 81.0 (−6.0) | 83.3 (+1.1) | 85.6 | 13.58 | 79.2 | 14.19 | 74.0 |
+| Base, same screen | 84.6 | 86/87/84 | 85.7 (−1.3) | 82.2 | - | - | - | - | - |
+| 028bf61e, same screen | 80.9 | 82/85/79 | 82.0 (−5.0) | 82.2 (+0.0) | - | - | - | - | - |
+
+**No candidate was eligible**, so no confirmation, no circuit calibration and no upload ran. O misses on implied
+IFEval (−5.0) and on stock ppl (13.73). The soup misses on implied IFEval (−6.0) and P1 ARC (79.2). Both P1 circuits
+cost 789 levels in eval_fhe's count, and every P1 WikiText window stayed finite.
+
+The same screen, against base scored in it:
+
+| Arm | Union (Δ, gained/lost) | Held-out (Δ, gained/lost) | All 510 (Δ, gained/lost, sign p) | Union vs held-out, Fisher p |
+| :-- | --: | --: | --: | --: |
+| O | 81.3 (−3.3, 8/16) | 82.2 (+0.0, 14/14) | 81.8 (−1.6, 22/30, 0.33) | 0.27 |
+| O, soup t = 0.15 | 80.5 (−4.1, 7/17) | 83.3 (+1.1, 13/10) | 82.0 (−1.4, 20/27, 0.38) | 0.08 |
+| 028bf61e | 80.9 (−3.7, 10/19) | 82.2 (+0.0, 8/8) | 81.6 (−1.8, 18/27, 0.23) | 0.35 |
+
+### What round 3 shows
+
+- **Training on base's own answers did no better than corpus rows.** O and 028bf61e differ by one union item and
+  match on the held-out items. KL to base on base's answers fell only 10% in 200 steps. The on-policy premise, that
+  the IFEval loss comes from training on other models' answers, is not supported.
+- **028bf61e has no measurable IFEval loss on the held-out items.** It matches base there, 82.2 to 82.2, with 8 items
+  gained and 8 lost. On the check items in the same screen it is 3.7 points down. The difference between the two sets
+  is not significant (Fisher p = 0.35), so this does not show that seeds 0-2 drew unlucky items. It does show that the
+  best estimate of the model's IFEval loss is the pooled one, −1.8 over 510 items (p = 0.23), not −5.0.
+- **The measurement noise is larger than the earlier rounds assumed.** Base scored twice disagrees with itself on 12
+  of the 246 union items (4 gained, 8 lost). Once in eval_fhe (batch 64, H100, 100-item slices) and once here (batch
+  128, H200, mixed with held-out items). Its implied 3-seed IFEval moves from 87.0 to 85.7. Greedy IFEval is stable
+  within one batch layout and not across layouts. So any candidate's implied drop against eval_fhe's base carries
+  about 1.3 points of layout noise. The best round-2 candidate (−3.3) and 028bf61e (−5.0) are within that noise of
+  each other.
+- **Check #4 as run still fails on IFEval.** The pre-registered protocol is eval_fhe's three seeds, and on it
+  028bf61e scores −5.0. Changing seeds or item sets now would be selection after the fact. The held-out and pooled
+  numbers are context for the writeup, not a pass.
+
+## What round 2 proposed, and what came of it
+
+1. **Distill on the teacher's own responses.** Round 3 did this with base's greedy answers. It did not move IFEval.
+   The variant left untried is the student's own samples scored by the teacher (reverse-KL on-policy distillation).
+   Round 3 gives no reason to expect a large gain from it: 028bf61e has no measurable loss on the held-out items, so
+   most of the −5.0 on the check items may not be a loss training can remove.
+2. **Check any winner on held-out IFEval items.** Round 3 did this: 264 gradable items outside seeds 0-2, not 295.
+
+More screening on the 246 check items would select for layout noise and item luck. A rerun of check #4 that should
+count needs a protocol fixed before it runs, for example all 510 gradable items in one eval_fhe layout for base and
+the candidate. That is a change to the pre-registered evaluation and is the user's decision.
 
 `prep.sh` (now with `TRAINED`, so a soup of R2 uses the screen's formula), the reload check in `recovery.py soup`,
 and `upload_hf.py` (now handles a checkpoint with no training circuit and deletes files the new revision no longer
-ships) are ready for that confirmation. None of them has run yet.
+ships) are ready for a confirmation. None of them has run yet.
 
 ## Spend
 
-Modal, at list price from client wall time (an upper bound; `gate/modal_ledger.jsonl`, the `ifeval-rec*` entries):
-**$7.71**, of which round 1 cost $4.49 and round 2 cost $3.22.
+Modal, at list price from client wall time (an upper bound; `gate/modal_ledger.jsonl`, the `ifeval-rec*` and
+`onpolicy-*` entries): **$13.32**, of which round 1 cost $4.49, round 2 $3.22 and round 3 $5.61 (of a $10 cap).
 
 | Job | GPU | Wall (s) | USD |
 | :-- | :-- | --: | --: |
@@ -175,6 +268,10 @@ Modal, at list price from client wall time (an upper bound; `gate/modal_ledger.j
 | `ifeval-rec-train` (200 steps + screen of R) | H200 | 1,258 | 1.74 |
 | `ifeval-rec-screen3` (R + soup, 3 extrapolations) | H200 | 774 | 1.07 |
 | `ifeval-rec2` (264 steps + screen of 6 R2 candidates) | H200 | 2,323 | 3.22 |
+| `onpolicy-ifeval` (out of memory at batch 256 with no prefill cap) | H200 | 48 | 0.07 |
+| `onpolicy-ifeval` (batch 128, stopped by hand after 2 batches to restart at 256) | H200 | 256 | 0.36 |
+| `onpolicy-ifeval` (3,200 base rollouts at batch 256) | H200 | 1,481 | 2.05 |
+| `onpolicy-train` (200 steps + screen of O, its soup, base and 028bf61e) | H200 | 2,261 | 3.13 |
 
 All on H200 because the screen calibrates P1 on 128 rows. One GPU container at a time throughout.
 
@@ -194,7 +291,17 @@ modal run $G/modal_runner.py --gpu H200 --name ifeval-rec2 --cmd "env INIT=$X SK
   STEPS=264 LR=8e-6 MINUTES=35 PREP=0 CANDIDATES='soup:0.2 soup:0 soup:0.15 soup:0.25 combo:$C:1:0 \
   combo:$C:0.8:0.2' bash $G/results/final/recovery/scripts/recover_train.sh"
 python $G/results/final/recovery/scripts/summarize_screen.py
+modal run $G/modal_runner.py --gpu H200 --name onpolicy-ifeval --cmd "python \
+  $G/results/final/recovery/scripts/rollouts.py --batch-size 256 --out /mnt/fhe/runs/onpolicy-ifeval \
+  --corpus mbdalpha/nemotron-4b-fhe-distill@b55c8ee8b92937ddf5533fd90e77efc7f3699095"
+modal run $G/modal_runner.py --gpu H200 --name onpolicy-train \
+  --cmd "bash $G/results/final/recovery/scripts/onpolicy_train.sh"
+python $G/results/final/recovery/scripts/summarize_onpolicy.py
 ```
+
+`recovery/onpolicy/` holds the rollout manifest, the training log and metadata, both job logs, and the screen's
+per-arm JSON and responses. The P1 circuits fitted in the screen (334 KB each) and the rollouts (11.7 MB) stay on the
+volume.
 
 `recovery/scripts/prep.sh` and `recovery.py soup` write a candidate as a checkpoint and calibrate its five circuits on
 it, for the confirmation step. `recover_train.sh` calls them only when its screen clears its gate. No screen has
