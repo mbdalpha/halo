@@ -4,16 +4,18 @@
 // refreshes sit at fixed sites, each scaled by a power of two from the fixture's refresh_bounds,
 // plus a refresh of a Chebyshev argument (in [-1, 1] by calibration) that lacks the levels.
 //
-// Each run has four phases. prime: one pass on an all-zero token, which generates the Galois keys
-// and records the depth of every weight matrix's diagonals. on-the-fly: a timed pass on the real
-// token that builds and encodes every diagonal as it multiplies it. setup (offline): builds every
-// diagonal on the host and encodes as many as the GPU budget holds, shallowest first. online: timed
-// passes (--online-repeats) on the real token with the pre-encoded diagonals; the last one's outputs
-// are decrypted. After each online block eval, its carried state (Mamba's SSM state) is refreshed
-// for the next token and timed separately; both the new and the refreshed state are decrypted.
+// Every weight matrix stays on the GPU in its fixture dtype, and its diagonals are built and encoded there as a matvec
+// needs them (ws5_jit.hpp). Each run has three phases. prime: one pass on the real token, which generates the Galois
+// keys and records the depth of every matvec and the level each carried state is consumed at. setup (offline,
+// optional): encodes as many diagonals as --cache-gb (and the free memory past --reserve-gb) holds, shallowest first.
+// online: timed passes (--online-repeats) on the same token, every diagonal not cached encoded just in time; the last
+// pass's outputs are decrypted. A pass encrypts every block's carried state first (Mamba's conv and SSM states,
+// attention's key/value cache, each dropped to the level it is consumed at), then runs the blocks back to back: a
+// stack's latency is one wall-clock interval over all its layers. After the last pass every carried state (Mamba's new
+// SSM state) is refreshed for the next token, timed per block; both the new and the refreshed state are decrypted.
 //
 //   ws5_gpu_verify --mode blocks|stack --fixtures a.json[,b.json...] --out report.json
-//                  --decrypted-dir DIR [--preset regular|slim] [--usable-levels 14] [--reserve-gb 12]
+//                  --decrypted-dir DIR [--preset regular|slim] [--usable-levels 14] [--reserve-gb 12] [--cache-gb G]
 //                  [--correct-sites POLICY[;POLICY...]] [--online-repeats 1]
 //
 // A precise refresh bootstraps the first bootstrap's residual a second time, scaled by 2^CORRECTION_LOG2 (doublings, no
@@ -32,6 +34,7 @@
 #include <iostream>
 #include <map>
 #include <memory>
+#include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -39,11 +42,12 @@
 #include <vector>
 
 #include "json.hpp"
+#include "ws5_jit.hpp"
 
 using json = nlohmann::json;
-using Session = heongpu::HESession<heongpu::Scheme::CKKS>;
-using CT = heongpu::SessionCiphertext<heongpu::Scheme::CKKS>;
-using Plain = heongpu::Plaintext<heongpu::Scheme::CKKS>;
+using ws5::CT;
+using ws5::Plain;
+using ws5::Session;
 using Vec = std::vector<double>;
 
 namespace
@@ -108,12 +112,20 @@ Vec scaled(const Vec& v, double s)
 
 double gib(double bytes) { return bytes / (1024.0 * 1024.0 * 1024.0); }
 
-// Fixture is one exported block: the JSON manifest and its little-endian float64 tensors.
+// Fixture is one exported block: the JSON manifest and its little-endian tensors, float64 unless the manifest gives
+// a tensor's dtype (the export stores weights in the narrowest dtype that holds them exactly).
 struct Fixture
 {
     json meta;
     std::vector<char> bin;
     std::string name, type;
+
+    struct Raw
+    {
+        const char* data;
+        ws5::Dtype dtype;
+        size_t length;
+    };
 
     static Fixture load(const std::string& path)
     {
@@ -132,14 +144,22 @@ struct Fixture
 
     bool has(const std::string& t) const { return meta.at("tensors").contains(t); }
 
-    Vec tensor(const std::string& t) const
+    Raw raw(const std::string& t) const
     {
         const json& ref = meta.at("tensors").at(t);
-        size_t off = ref.at("offset_bytes"), len = ref.at("length");
-        if (off + len * 8 > bin.size())
+        const size_t off = ref.at("offset_bytes"), len = ref.at("length");
+        const ws5::Dtype dt = ws5::parse_dtype(ref.value("dtype", "f64"));
+        if (off + len * ws5::dtype_bytes(dt) > bin.size())
             throw std::runtime_error(name + ": tensor " + t + " exceeds the weights file");
-        Vec out(len);
-        std::memcpy(out.data(), bin.data() + off, len * 8);
+        return {bin.data() + off, dt, len};
+    }
+
+    Vec tensor(const std::string& t) const
+    {
+        const Raw r = raw(t);
+        Vec out(r.length);
+        for (size_t i = 0; i < r.length; i++)
+            out[i] = ws5::load_value(r.data, r.dtype, i);
         return out;
     }
 
@@ -150,7 +170,7 @@ struct Counts
 {
     long rotations = 0, ct_muls = 0, pt_muls = 0, cached_pt_muls = 0, const_muls = 0, encodes = 0,
          diagonal_encodes = 0, bootstraps = 0, correction_bootstraps = 0;
-    double bootstrap_ms = 0, host_diag_ms = 0;
+    double bootstrap_ms = 0;
 
     json to_json() const
     {
@@ -159,7 +179,7 @@ struct Counts
                 {"const_muls", const_muls},     {"encodes", encodes},
                 {"diagonal_encodes", diagonal_encodes}, {"bootstraps", bootstraps},
                 {"correction_bootstraps", correction_bootstraps},
-                {"bootstrap_ms", bootstrap_ms}, {"host_diag_ms", host_diag_ms}};
+                {"bootstrap_ms", bootstrap_ms}};
     }
 
     Counts minus(const Counts& o) const
@@ -175,7 +195,6 @@ struct Counts
         c.bootstraps = bootstraps - o.bootstraps;
         c.correction_bootstraps = correction_bootstraps - o.correction_bootstraps;
         c.bootstrap_ms = bootstrap_ms - o.bootstrap_ms;
-        c.host_diag_ms = host_diag_ms - o.host_diag_ms;
         return c;
     }
 };
@@ -217,45 +236,135 @@ Layout rotated_copies_layout(int slots, int p, int m, int n)
     return l;
 }
 
-// Diagonals are the baby-step giant-step diagonals of one row-major plaintext matrix W [d_out x d_in] between two
-// layouts: before its giant-step pre-rotation by -g * baby, diagonal i = g * baby + b holds W[rows[s], cols[s + i]] at
-// slot s, so summing the num products of the input's rotations by i leaves at each slot a partial dot product of row
-// rows[s]. A fold at fold_stride up to fold_span (none when 0) then sums each row's partials. tiled() is the classic
-// layout: the input tiled with period in_pad, the output with out_pad, min(in_pad, out_pad) diagonals, so a matrix
-// wider than its output tile multiplies each weight several times; replicated input layouts need in_pad * out_pad /
-// slots. The prime pass records the depth they multiply at; setup keeps each one encoded on the GPU or built on the
-// host.
+// Packing reads a d_out x d_in matrix of packed indices from a raw row-major weight tensor [raw_rows x raw_cols] (a
+// fixture's, or `owned`): packed row r is raw row row_src[r] (-1: zero) times row_scale[r], packed column c raw column
+// col_src[c] times col_scale[c]. It carries a block's row placement, its scales and the norm gain folded into it.
+struct Packing
+{
+    const char* raw = nullptr;
+    std::vector<char> owned;
+    ws5::Dtype dtype = ws5::Dtype::f64;
+    long raw_rows = 0, raw_cols = 0;
+    std::vector<int> row_src, col_src;
+    std::vector<double> row_scale, col_scale;
+
+    // of reads the raw tensor [rows x cols] as is.
+    static Packing of(const Fixture::Raw& w, long rows, long cols)
+    {
+        if (static_cast<long>(w.length) != rows * cols)
+            throw std::runtime_error("weight tensor of " + std::to_string(w.length) + " values is not " +
+                                     std::to_string(rows) + " x " + std::to_string(cols));
+        Packing p;
+        p.raw = w.data;
+        p.dtype = w.dtype;
+        p.raw_rows = rows;
+        p.raw_cols = cols;
+        p.row_src.resize(rows);
+        p.col_src.resize(cols);
+        for (long r = 0; r < rows; r++)
+            p.row_src[r] = static_cast<int>(r);
+        for (long c = 0; c < cols; c++)
+            p.col_src[c] = static_cast<int>(c);
+        p.row_scale.assign(rows, 1.0);
+        p.col_scale.assign(cols, 1.0);
+        return p;
+    }
+
+    // packed_rows makes the packing `rows` packed rows of zeros, for the caller to place raw rows in.
+    Packing& packed_rows(int rows)
+    {
+        row_src.assign(rows, -1);
+        row_scale.assign(rows, 0.0);
+        return *this;
+    }
+
+    Packing& packed_cols(int cols)
+    {
+        col_src.assign(cols, -1);
+        col_scale.assign(cols, 0.0);
+        return *this;
+    }
+
+    Packing& scale_rows(double s)
+    {
+        for (double& v : row_scale)
+            v *= s;
+        return *this;
+    }
+
+    Packing& scale_cols(const Vec& s)
+    {
+        for (size_t c = 0; c < col_scale.size(); c++)
+            col_scale[c] *= s.at(col_src[c] >= 0 ? col_src[c] : 0);
+        return *this;
+    }
+};
+
+// Diagonals are the baby-step giant-step diagonals of one packed weight matrix [d_out x d_in] between two layouts:
+// before its giant-step pre-rotation by -g * baby, diagonal i = g * baby + b holds W[rows[s], cols[s + i]] at slot s,
+// so summing the num products of the input's rotations by i leaves at each slot a partial dot product of row rows[s].
+// A fold at fold_stride up to fold_span (none when 0) then sums each row's partials. tiled() is the classic layout: the
+// input tiled with period in_pad, the output with out_pad, min(in_pad, out_pad) diagonals, so a matrix wider than its
+// output tile multiplies each weight several times; replicated input layouts need in_pad * out_pad / slots. The raw
+// weights and the layouts' slot maps live on the device (dev); the prime pass records the depth the diagonals multiply
+// at, and setup may keep some encoded there (gpu).
 struct Diagonals
 {
     std::string name;
-    const Vec* W = nullptr;
+    Packing pack;
     int d_out = 0, d_in = 0, num = 0, baby = 0, giants = 0, fold_stride = 0, fold_span = 0;
     Layout rows, cols;
     int depth = -1;
-    std::vector<signed char> nonzero; // -1 unknown
-    std::vector<Vec> host;
+    std::shared_ptr<ws5::Matrix> dev;
     std::vector<std::unique_ptr<Plain>> gpu;
 
     Diagonals() = default;
-    Diagonals(std::string n, const Vec& w, int dout, int din, Layout r, Layout c, int count, int fstride, int fspan)
-        : name(std::move(n)), W(&w), d_out(dout), d_in(din), num(count), fold_stride(fstride), fold_span(fspan),
-          rows(std::move(r)), cols(std::move(c))
+    Diagonals(std::string n, Packing p, int dout, int din, Layout r, Layout c, int count, int fstride, int fspan)
+        : name(std::move(n)), pack(std::move(p)), d_out(dout), d_in(din), num(count), fold_stride(fstride),
+          fold_span(fspan), rows(std::move(r)), cols(std::move(c))
     {
-        if (static_cast<long>(w.size()) != static_cast<long>(d_out) * d_in)
-            throw std::runtime_error(name + ": weight size mismatch");
+        if (static_cast<int>(pack.row_src.size()) != d_out || static_cast<int>(pack.col_src.size()) != d_in)
+            throw std::runtime_error(name + ": packing size mismatch");
+        if (!pack.owned.empty())
+            pack.raw = pack.owned.data();
         baby = choose_baby(num);
         giants = num / baby;
-        nonzero.assign(num, -1);
-        host.resize(num);
         gpu.resize(num);
     }
 
-    static Diagonals tiled(std::string n, const Vec& w, int dout, int din, int in_pad, int out_pad, int slots)
+    static Diagonals tiled(std::string n, Packing p, int dout, int din, int in_pad, int out_pad, int slots)
     {
-        return Diagonals(std::move(n), w, dout, din, tiled_layout(slots, out_pad, dout),
+        return Diagonals(std::move(n), std::move(p), dout, din, tiled_layout(slots, out_pad, dout),
                          tiled_layout(slots, in_pad, din), std::min(in_pad, out_pad), in_pad > out_pad ? out_pad : 0,
                          in_pad > out_pad ? in_pad : 0);
     }
+
+    // maps folds the layouts into the packing: per slot, the raw row and column it reads and their scales.
+    ws5::SlotMaps maps() const
+    {
+        const size_t slots = rows.size();
+        ws5::SlotMaps m;
+        m.rsrc.assign(slots, -1);
+        m.csrc.assign(slots, -1);
+        m.rscale.assign(slots, 0.0);
+        m.cscale.assign(slots, 0.0);
+        for (size_t s = 0; s < slots; s++)
+        {
+            if (rows[s] >= 0 && rows[s] < d_out)
+            {
+                m.rsrc[s] = pack.row_src[rows[s]];
+                m.rscale[s] = pack.row_scale[rows[s]];
+            }
+            if (cols[s] >= 0 && cols[s] < d_in)
+            {
+                m.csrc[s] = pack.col_src[cols[s]];
+                m.cscale[s] = pack.col_scale[cols[s]];
+            }
+        }
+        return m;
+    }
+
+    void upload(ws5::Jit& jit) { dev = jit.upload(pack.raw, pack.dtype, pack.raw_rows, pack.raw_cols, maps()); }
 
     // covers checks that after the fold every slot (sampled every `step`) holds the whole dot product of one row: the
     // folded partials share their row and see every column once.
@@ -291,32 +400,6 @@ struct Diagonals
             if (rows[s] >= 0 && rows[s] < static_cast<int>(v.size()))
                 out[s] = v[rows[s]];
         return out;
-    }
-
-    // build writes diagonal i into diag and returns whether it has a nonzero entry.
-    bool build(int i, int slots, Vec& diag) const
-    {
-        const int shift = (i / baby) * baby, b = i % baby;
-        diag.assign(slots, 0.0);
-        bool any = false;
-        for (int slot = 0; slot < slots; slot++)
-        {
-            int row = rows[(slot - shift) & (slots - 1)], col = cols[(slot + b) & (slots - 1)];
-            double v = (row >= 0 && col >= 0) ? (*W)[static_cast<size_t>(row) * d_in + col] : 0.0;
-            diag[slot] = v;
-            any = any || v != 0.0;
-        }
-        return any;
-    }
-
-    // build_many builds diagonals first .. first + count - 1 on every host thread; an all-zero one comes back empty.
-    void build_many(int first, int count, int slots, std::vector<Vec>& out) const
-    {
-        out.resize(count);
-#pragma omp parallel for schedule(dynamic, 4)
-        for (int k = 0; k < count; k++)
-            if (!build(first + k, slots, out[k]))
-                out[k].clear();
     }
 };
 
@@ -368,10 +451,11 @@ struct Corrections
     }
 };
 
-// Ops wraps the session with counters, level tracking and the refresh rule.
+// Ops wraps the session with counters, level tracking, the memory high-water mark and the refresh rule.
 struct Ops
 {
     Session& s;
+    ws5::Jit& jit;
     int slots;
     Corrections corrections;
     // Slim bootstrapping returns (r / 2 pi) sin(2 pi m / r) for its input m, r the preset's message ratio: m - sine_c
@@ -394,8 +478,19 @@ struct Ops
     Counts n;
     json refreshes = json::array();
     int min_levels_left = 1 << 30;
+    // pool_peak is the most memory HEonGPU's device pool held in use at any sample (after every product and giant step).
+    size_t pool_peak = 0;
 
-    void track(const CT& c) { min_levels_left = std::min(min_levels_left, c.levels_left()); }
+    void sample_memory()
+    {
+        pool_peak = std::max(pool_peak, heongpu::MemoryPool::instance().get_current_device_pool_memory_usage());
+    }
+
+    void track(const CT& c)
+    {
+        min_levels_left = std::min(min_levels_left, c.levels_left());
+        sample_memory();
+    }
 
     CT enc(const Vec& v) { return s.encrypt(v); }
 
@@ -429,14 +524,6 @@ struct Ops
     {
         n.encodes++;
         return a + v;
-    }
-
-    CT mulp(const CT& a, const Plain& p)
-    {
-        n.cached_pt_muls++;
-        CT r = s.wrap(s.operators().multiply_plain(a.ciphertext(), p));
-        track(r);
-        return r;
     }
 
     CT mulc(const CT& a, double v)
@@ -597,73 +684,46 @@ struct Ops
         return c;
     }
 
-    // babies returns rotations 0..baby-1 of c, hoisted.
+    // babies returns rotations 0..baby-1 of c, hoisted, at the depth their products take (c's pending rescale applied).
     std::vector<CT> babies(const CT& c, const Diagonals& D)
     {
         std::vector<int> shifts;
         for (int b = 1; b < D.baby; b++)
             shifts.push_back(b);
-        std::vector<CT> out{c};
+        std::vector<CT> out{jit.settled(c)};
         if (!shifts.empty())
         {
-            std::vector<CT> r = c.rotate_hoisted(shifts);
+            std::vector<CT> r = out[0].rotate_hoisted(shifts);
             n.rotations += shifts.size();
             out.insert(out.end(), r.begin(), r.end());
         }
         return out;
     }
 
-    // matvec computes W x (+ bias, a vector in the output layout) from the baby steps of x: pre-encoded diagonals
-    // where setup kept them on the GPU, otherwise encoded now from the host-built diagonal (built now, a giant step's
-    // worth at a time on every host thread, if setup did not build it).
+    // matvec computes W x (+ bias, a vector in the output layout) from the baby steps of x, one fused giant step at a
+    // time: pre-encoded diagonals where setup kept a whole giant step's at this depth, otherwise encoded now on the
+    // device from the resident weights.
     CT matvec(Diagonals& D, const std::vector<CT>& bab, const Vec* bias)
     {
         if (static_cast<int>(bab.size()) != D.baby)
             throw std::runtime_error(D.name + ": baby-step count mismatch");
-        const CT& x0 = bab[0];
-        int depth = x0.depth() + (x0.ciphertext().rescale_required() ? 1 : 0);
+        const int depth = bab[0].depth();
         if (D.depth < 0)
             D.depth = depth;
         std::vector<std::unique_ptr<CT>> groups(D.giants);
-        std::vector<Vec> built;
+        std::vector<const Plain*> cached(D.baby);
         for (int g = 0; g < D.giants; g++)
         {
-            built.clear();
-            auto missing = [&](int i) { return D.nonzero[i] != 0 && !(D.gpu[i] && D.depth == depth) && D.host[i].empty(); };
-            bool any_missing = false;
-            for (int b = 0; b < D.baby && !any_missing; b++)
-                any_missing = missing(g * D.baby + b);
-            if (any_missing)
-            {
-                double th = now_ms();
-                D.build_many(g * D.baby, D.baby, slots, built);
-                n.host_diag_ms += now_ms() - th;
-            }
-            std::unique_ptr<CT> acc;
             for (int b = 0; b < D.baby; b++)
             {
-                int i = g * D.baby + b;
-                if (D.nonzero[i] == 0)
-                    continue;
-                std::unique_ptr<CT> term;
-                if (D.gpu[i] && D.depth == depth)
-                    term = std::make_unique<CT>(mulp(bab[b], *D.gpu[i]));
-                else
-                {
-                    const Vec* src = &D.host[i];
-                    if (src->empty())
-                    {
-                        D.nonzero[i] = built[b].empty() ? 0 : 1;
-                        if (!D.nonzero[i])
-                            continue;
-                        src = &built[b];
-                    }
-                    n.diagonal_encodes++;
-                    term = std::make_unique<CT>(mulv(bab[b], *src));
-                }
-                acc = acc ? std::make_unique<CT>(*acc + *term) : std::move(term);
+                const int i = g * D.baby + b;
+                cached[b] = D.gpu[i] && D.depth == depth ? D.gpu[i].get() : nullptr;
             }
-            groups[g] = std::move(acc);
+            ws5::StepCounts sc;
+            groups[g] = std::make_unique<CT>(jit.giant_step(*D.dev, D.baby, bab, g * D.baby, cached, sc));
+            n.diagonal_encodes += sc.encoded;
+            n.cached_pt_muls += sc.cached;
+            sample_memory();
         }
         std::unique_ptr<CT> total;
         for (int g = D.giants - 1; g >= 0; g--)
@@ -771,20 +831,38 @@ int norm_input_levels(const json& cfg, int deg)
     return 2 + cheb_depth(deg) + (steps ? 3 * (steps - 1) + 2 : 1) + 2;
 }
 
-// rms_norm is x * inv_rms(sum(x^2)/d + eps), x tiled with period tile_size; the gain is the caller's. |x| <= max_abs
-// must keep x^2 inside the CKKS range (|m| < 2^19 at scale 2^40 over a 60-bit last prime).
-CT rms_norm(Ops& o, const CT& x_in, double max_abs, int d, int tile_size, const json& cfg, const std::string& site)
+// rms_norm is x * inv_rms(sum(x^2)/d + eps), x tiled with period tile_size; the gain is the caller's. The ciphertext
+// holds x * unit (|x| <= max_abs): normalization is scale-free up to eps, so the argument t is that of the true
+// variance, the series times 1 / unit gives the inverse RMS of x * unit, and x * unit times it is x * inv_rms. unit *
+// max_abs must keep (x unit)^2 inside the CKKS range (|m| < 2^19 at scale 2^40 over a 60-bit last prime): a late
+// layer's residual stream reaches |x| ~ 1000, so a stack layer normalizes its input in refresh units (input_unit).
+CT rms_norm(Ops& o, const CT& x_in, double max_abs, int d, int tile_size, const json& cfg, const std::string& site,
+            double unit = 1.0)
 {
-    if (max_abs > 300.0)
-        throw std::runtime_error("rms_norm input bound " + std::to_string(max_abs) + " squares outside the CKKS range");
-    const Vec coeffs = coeffs_of(cfg.at("cheb_coeffs"));
-    CT x = o.ensure(x_in, norm_input_levels(cfg, static_cast<int>(coeffs.size()) - 1), max_abs, site + ":norm_input");
+    if (max_abs * unit > 300.0)
+        throw std::runtime_error("rms_norm input bound " + std::to_string(max_abs * unit) +
+                                 " squares outside the CKKS range");
+    const Vec coeffs = scaled(coeffs_of(cfg.at("cheb_coeffs")), 1.0 / unit);
+    CT x = o.ensure(x_in, norm_input_levels(cfg, static_cast<int>(coeffs.size()) - 1), max_abs * unit,
+                    site + ":norm_input");
     double eps = cfg.at("eps"), vmin = cfg.at("v_min"), vmax = cfg.at("v_max");
     double span = vmax - vmin;
     CT sum = o.fold(o.mul(x, x), 1, tile_size);
-    CT t = o.mulc(sum, 2.0 / (span * d)) + (2.0 * eps - vmin - vmax) / span;
+    CT t = o.mulc(sum, 2.0 / (span * d * unit * unit)) + (2.0 * eps - vmin - vmax) / span;
     CT y = o.cheb_scalar(t, coeffs, site + ":norm");
-    return normalize(o, x, y, o.mulc(sum, -0.5 / d) + (-0.5 * eps), newton_steps(cfg));
+    return normalize(o, x, y, o.mulc(sum, -0.5 / d) + (-0.5 * eps * unit * unit), newton_steps(cfg));
+}
+
+// input_unit is the refresh units of a block input bounded by bound: 2^-k with 2^k >= 1.25 bound.
+double input_unit(double bound) { return std::ldexp(1.0, -log2_range(bound)); }
+
+// block_norm normalizes a block's input: a stack layer refreshes it (site) into refresh units and normalizes it there;
+// the residual still adds the input as it came.
+CT block_norm(Ops& o, const CT& x, bool refresh, const Fixture& f, int d, int tile, const std::string& site)
+{
+    const double bound = f.bound("input"), unit = refresh ? input_unit(bound) : 1.0;
+    const CT in = refresh ? o.refresh(x, bound, site, unit) : x;
+    return rms_norm(o, in, bound, d, tile, f.meta.at("norm"), f.name, unit);
 }
 
 // group_norm normalizes `groups` groups of group_size channels interleaved at stride `stride` (group g on the slots
@@ -829,7 +907,9 @@ CT group_norm(Ops& o, const CT& x_in, const Vec& in_scale, int groups, int group
 struct Block
 {
     virtual ~Block() = default;
-    // encrypt_state encrypts the carried state the next pass starts from.
+    // encrypt_state encrypts the carried state the next pass starts from, each ciphertext dropped to the level the
+    // block consumes it at (recorded by the first eval: mod_drop is exact, and the consuming operation drops to it
+    // anyway).
     virtual void encrypt_state(Ops&) {}
     virtual std::vector<CT> eval(Ops&, const std::vector<CT>&, bool refresh_input) = 0;
     // refresh_state refreshes the state the last eval left for the next token and reports it (null: no state).
@@ -841,16 +921,6 @@ struct Block
     json phases = json::object();
 };
 
-// scale_columns returns row-major W [rows x cols] with column c times s[c] (a norm gain folded into its consumer).
-Vec scale_columns(const Vec& W, const Vec& s)
-{
-    Vec out(W);
-    const size_t cols = s.size();
-    for (size_t i = 0; i < out.size(); i++)
-        out[i] *= s[i % cols];
-    return out;
-}
-
 // MLP: up_proj writes the replicated layout down_proj reads (each 4096-slot block holds one 2048-entry chunk of the
 // intermediate vector twice), so down_proj needs pi * ph / slots diagonals (2048) instead of min(pi, ph) (4096). A
 // shape for which that layout does not cover the matrix keeps the tiled layouts.
@@ -858,7 +928,7 @@ struct MLP : Block
 {
     const Fixture& f;
     int dm, di, ph, pi;
-    Vec up, upb, down, downb;
+    Vec upb, downb;
     Diagonals d_up, d_down;
     bool replicated = false;
 
@@ -869,8 +939,8 @@ struct MLP : Block
         ph = next_pow2(dm);
         pi = next_pow2(di);
         double inv = 1.0 / f.meta.at("relu2").at("bound").get<double>();
-        up = scaled(scale_columns(f.tensor("up_proj"), f.tensor("norm_weight")), inv);
-        down = f.tensor("down_proj");
+        const Packing up = Packing::of(f.raw("up_proj"), di, dm).scale_rows(inv).scale_cols(f.tensor("norm_weight"));
+        const Packing down = Packing::of(f.raw("down_proj"), dm, di);
         const long m = static_cast<long>(pi) * ph / slots;
         if (pi > ph && m >= 1 && ph % m == 0 && static_cast<long>(pi) * ph % slots == 0)
         {
@@ -901,8 +971,7 @@ struct MLP : Block
     std::vector<CT> eval(Ops& o, const std::vector<CT>& xs, bool refresh_input) override
     {
         phases["down_proj_diagonals"] = d_down.num;
-        CT x = refresh_input ? o.refresh(xs[0], f.bound("input"), f.name + ":input") : xs[0];
-        CT normed = rms_norm(o, x, f.bound("input"), dm, ph, f.meta.at("norm"), f.name);
+        CT normed = block_norm(o, xs[0], refresh_input, f, dm, ph, f.name + ":input");
         CT upc = o.matvec(d_up, o.babies(normed, d_up), &upb);
         const Vec coeffs = coeffs_of(f.meta.at("relu2").at("cheb_coeffs"));
         upc = o.ensure(upc, cheb_depth(static_cast<int>(coeffs.size()) - 1) + OUTPUT_LEVELS + 1, 1.0, f.name + ":relu2");
@@ -947,9 +1016,11 @@ struct Mamba : Block
     int ngp, cw, blk, nst, chan_period, pieces;
     int k_z, k_x, k_bc, k_dt, k_da;
     int out_m = 0, out_span = 0;
+    // The levels the conv state and the SSM state are consumed at (-1 until the first eval).
+    int conv_level = -1, ssm_level = -1;
     std::vector<int> kg;
     bool static_decay = false;
-    Vec wproj, proj_bias, conv_last, conv_bias, wout, d_chan, gated_scale, gated_in_scale;
+    Vec proj_bias, conv_last, conv_bias, d_chan, gated_scale, gated_in_scale;
     std::vector<Vec> conv_w, prev, cheb_a, cheb_b;
     // Per state ciphertext k: sel selects block k of the channel layout (times dt under static decay), block_mask
     // selects it in out_proj's input layout, decay is static dA in the state layout. bc_mask[q] selects piece q of the
@@ -1019,14 +1090,15 @@ struct Mamba : Block
         const int period = 4 * chan_period;
 
         const Vec gain = f.tensor("norm_weight");
-        Vec in_proj = f.tensor("in_proj"), convw_t = f.tensor("conv_weight"), convb_t = f.tensor("conv_bias");
+        Vec convw_t = f.tensor("conv_weight"), convb_t = f.tensor("conv_bias");
         Vec dt_bias = f.tensor("dt_bias"), conv_state = f.tensor("conv_state"), D = f.tensor("D");
-        Vec out_proj = f.tensor("out_proj"), gw = f.tensor("group_norm_weight");
-        auto row = [&](int r) { return &in_proj[static_cast<size_t>(r) * dm]; };
-        wproj.assign(static_cast<size_t>(period) * dm, 0.0);
-        auto pack = [&](int slot, const double* src, double sc) {
-            for (int c = 0; c < dm; c++)
-                wproj[static_cast<size_t>(slot) * dm + c] = src[c] * sc * gain[c];
+        Vec gw = f.tensor("group_norm_weight");
+        const Fixture::Raw in_raw = f.raw("in_proj");
+        Packing proj = Packing::of(in_raw, static_cast<long>(in_raw.length) / dm, dm).scale_cols(gain);
+        proj.packed_rows(period);
+        auto pack = [&](int slot, int raw_row, double sc) {
+            proj.row_src[slot] = raw_row;
+            proj.row_scale[slot] = sc;
         };
         proj_bias.assign(period, 0.0);
         const double inv_gate = 1.0 / m.at("gate_silu").at("bound").get<double>();
@@ -1035,13 +1107,13 @@ struct Mamba : Block
             for (int j = 0; j < gsize; j++)
             {
                 const int ch = channel(g, j), s = chan(g, j), h = head(g, j);
-                pack(Z * chan_period + s, row(ch), inv_gate);
-                pack(X * chan_period + s, row(dinner + ch), 1.0);
+                pack(Z * chan_period + s, ch, inv_gate);
+                pack(X * chan_period + s, dinner + ch, 1.0);
                 cslot[ch] = X * chan_period + s;
                 if (static_decay)
                     continue;
                 double lo = dec.at("u_min")[h], hi = dec.at("u_max")[h], span = hi - lo;
-                pack(DT * chan_period + s, row(dinner + conv_dim + h), 2.0 / span);
+                pack(DT * chan_period + s, dinner + conv_dim + h, 2.0 / span);
                 proj_bias[DT * chan_period + s] = (2.0 * dt_bias[h] - (hi + lo)) / span;
             }
         for (int g = 0; g < ng; g++)
@@ -1049,8 +1121,8 @@ struct Mamba : Block
             {
                 cslot[dinner + g * ds + n] = bc_slot(g, n, false);
                 cslot[dinner + ng * ds + g * ds + n] = bc_slot(g, n, true);
-                pack(bc_slot(g, n, false), row(2 * dinner + g * ds + n), 1.0);
-                pack(bc_slot(g, n, true), row(2 * dinner + ng * ds + g * ds + n), 1.0);
+                pack(bc_slot(g, n, false), 2 * dinner + g * ds + n, 1.0);
+                pack(bc_slot(g, n, true), 2 * dinner + ng * ds + g * ds + n, 1.0);
             }
         const double inv_conv = 1.0 / m.at("conv_silu").at("bound").get<double>();
         conv_last.assign(period, 0.0);
@@ -1140,13 +1212,16 @@ struct Mamba : Block
                         mq[bc_slot(g, n, q >= pieces)] = std::ldexp(1.0, k_bc);
             bc_mask.push_back(mq);
         }
-        wout.assign(static_cast<size_t>(dm) * chan_period, 0.0);
+        // out_proj's input is the channel layout: channel (g, j) at chan(g, j), times the group-norm gain.
+        Packing wout = Packing::of(f.raw("out_proj"), dm, dinner);
+        wout.packed_cols(chan_period);
         for (int g = 0; g < ng; g++)
             for (int j = 0; j < gsize; j++)
-                for (int r = 0; r < dm; r++)
-                    wout[static_cast<size_t>(r) * chan_period + chan(g, j)] =
-                        out_proj[static_cast<size_t>(r) * dinner + channel(g, j)] * gw[channel(g, j)];
-        d_in = Diagonals::tiled(f.name + ":in_proj", wproj, period, dm, ph, period, slots);
+            {
+                wout.col_src[chan(g, j)] = channel(g, j);
+                wout.col_scale[chan(g, j)] = gw[channel(g, j)];
+            }
+        d_in = Diagonals::tiled(f.name + ":in_proj", std::move(proj), period, dm, ph, period, slots);
         proj_bias = d_in.pack_out(proj_bias);
         const long om = static_cast<long>(chan_period) * ph / slots;
         if (chan_period > ph && om >= 1 && static_cast<long>(chan_period) * ph % slots == 0)
@@ -1220,15 +1295,18 @@ struct Mamba : Block
 
     void encrypt_state(Ops& o) override
     {
+        // A pass starts from the state of the previous token, which replaces what an earlier pass left.
+        ssm_new.clear();
+        ssm_refreshed.clear();
         conv_prev.clear();
         for (const Vec& v : prev)
-            conv_prev.push_back(o.enc(tile_vec(v)));
+            conv_prev.push_back(o.drop_to(o.enc(tile_vec(v)), conv_level < 0 ? 1 << 30 : conv_level));
         Vec ssm = f.tensor("ssm_state");
         std::vector<Vec> sv(nst, Vec(slots, 0.0));
         each_state_slot([&](int k, int slot, size_t i) { sv[k][slot] = ssm[i]; });
         ssm_prev.clear();
         for (const Vec& v : sv)
-            ssm_prev.push_back(o.enc(v));
+            ssm_prev.push_back(o.drop_to(o.enc(v), ssm_level < 0 ? 1 << 30 : ssm_level));
     }
 
     Vec state_values(Ops& o, const std::vector<CT>& cts) const
@@ -1294,10 +1372,10 @@ struct Mamba : Block
         };
         double t = now_ms();
         Counts c0 = o.n;
-        CT x = refresh_input ? o.refresh(xs[0], f.bound("input"), pfx + "input") : xs[0];
-        CT normed = rms_norm(o, x, f.bound("input"), dm, ph, f.meta.at("norm"), f.name);
+        CT normed = block_norm(o, xs[0], refresh_input, f, dm, ph, pfx + "input");
         CT proj = o.matvec(d_in, o.babies(normed, d_in), &proj_bias);
         mark("norm_in_proj", t, c0);
+        conv_level = proj.levels_left();
         CT acc = o.mulv(proj, tile_vec(conv_last));
         for (int k = 0; k < ck - 1; k++)
             acc = acc + o.mulv(conv_prev[k], tile_vec(conv_w[k]));
@@ -1336,12 +1414,18 @@ struct Mamba : Block
         std::unique_ptr<CT> yz;
         for (int k = 0; k < nst; k++)
         {
+            // The old state enters one level above the inflow, which sets the new state's level either way. It is
+            // released once consumed: the new state replaces it.
+            CT inflow = o.mul(blocks_of(o, *dtx, k), b_rows);
+            ssm_level = inflow.levels_left() + 1;
             CT decayed = dA ? o.mul(ssm_prev[k], blocks_of(o, *dA, k)) : o.mulv(ssm_prev[k], decay[k]);
-            CT state = decayed + o.mul(blocks_of(o, *dtx, k), b_rows);
+            ssm_prev[k] = CT();
+            CT state = decayed + inflow;
             ssm_new.push_back(state);
             CT term = o.mul(o.fold(o.mul(state, c_rows), blk, slots), o.mulv(zg_out, block_mask[k]));
             yz = yz ? std::make_unique<CT>(*yz + term) : std::make_unique<CT>(term);
         }
+        ssm_prev.clear();
         phases["ssm_state_ciphertexts"] = nst;
         phases["ssm_state_levels_left"] = ssm_new[0].levels_left();
         phases["out_proj_diagonals"] = d_out.num;
@@ -1366,9 +1450,11 @@ struct Attention : Block
 {
     const Fixture& f;
     int dm, nh, nkv, hd, seq, dpad, ph, pa, k_q, k_k, k_v;
+    // The levels the key and value cache are consumed at (-1 until the first eval).
+    int k_level = -1, v_level = -1;
     bool decode;
-    Vec wqkv, wo;
     Diagonals d_qkv, d_o;
+    // The keys and values of every token so far: the encrypted cache the pass starts from, then each new token's.
     std::vector<CT> k_cache, v_cache;
 
     explicit Attention(const Fixture& fx, int slots) : f(fx)
@@ -1389,28 +1475,33 @@ struct Attention : Block
         k_q = log2_range(f.bound("q"));
         k_k = log2_range(f.bound("k"));
         k_v = log2_range(f.bound("v"));
-        Vec q = f.tensor("q_proj"), k = f.tensor("k_proj"), v = f.tensor("v_proj"), op = f.tensor("o_proj");
-        const Vec gain = f.tensor("norm_weight");
-        wqkv.assign(static_cast<size_t>(4 * pa) * dm, 0.0);
-        wo.assign(static_cast<size_t>(dm) * pa, 0.0);
+        const int rep = nh / nkv, nq = nh * hd, nk = nkv * hd;
+        // q | k | v in one raw tensor (rows nq + 2 nk), placed in the three tiles and pre-scaled for their refresh.
+        const Fixture::Raw rq = f.raw("q_proj"), rk = f.raw("k_proj"), rv = f.raw("v_proj");
+        if (rk.dtype != rq.dtype || rv.dtype != rq.dtype)
+            throw std::runtime_error(f.name + ": q, k and v projections in different dtypes");
+        Packing qkv = Packing::of({rq.data, rq.dtype, static_cast<size_t>(nq + 2 * nk) * dm}, nq + 2 * nk, dm);
+        for (const Fixture::Raw& part : {rq, rk, rv})
+            qkv.owned.insert(qkv.owned.end(), part.data, part.data + part.length * ws5::dtype_bytes(part.dtype));
+        qkv.scale_cols(f.tensor("norm_weight")).packed_rows(4 * pa);
         const double sq = scaling * std::ldexp(1.0, -k_q), sk = std::ldexp(1.0, -k_k), sv = std::ldexp(1.0, -k_v);
-        int rep = nh / nkv, nq = nh * hd;
+        Packing o_proj = Packing::of(f.raw("o_proj"), dm, nq);
+        o_proj.packed_cols(pa);
         for (int h = 0; h < nh; h++)
             for (int d = 0; d < hd; d++)
             {
-                int s = h * dpad + d, kh = h / rep;
-                for (int c = 0; c < dm; c++)
-                {
-                    wqkv[static_cast<size_t>(s) * dm + c] = q[static_cast<size_t>(h * hd + d) * dm + c] * sq * gain[c];
-                    wqkv[static_cast<size_t>(pa + s) * dm + c] = k[static_cast<size_t>(kh * hd + d) * dm + c] * sk * gain[c];
-                    wqkv[static_cast<size_t>(2 * pa + s) * dm + c] =
-                        v[static_cast<size_t>(kh * hd + d) * dm + c] * sv * gain[c];
-                }
-                for (int r = 0; r < dm; r++)
-                    wo[static_cast<size_t>(r) * pa + s] = op[static_cast<size_t>(r) * nq + h * hd + d];
+                const int s = h * dpad + d, kh = h / rep;
+                qkv.row_src[s] = h * hd + d;
+                qkv.row_scale[s] = sq;
+                qkv.row_src[pa + s] = nq + kh * hd + d;
+                qkv.row_scale[pa + s] = sk;
+                qkv.row_src[2 * pa + s] = nq + nk + kh * hd + d;
+                qkv.row_scale[2 * pa + s] = sv;
+                o_proj.col_src[s] = h * hd + d;
+                o_proj.col_scale[s] = 1.0;
             }
-        d_qkv = Diagonals::tiled(f.name + ":qkv_proj", wqkv, 4 * pa, dm, ph, 4 * pa, slots);
-        d_o = Diagonals::tiled(f.name + ":o_proj", wo, dm, pa, pa, ph, slots);
+        d_qkv = Diagonals::tiled(f.name + ":qkv_proj", std::move(qkv), 4 * pa, dm, ph, 4 * pa, slots);
+        d_o = Diagonals::tiled(f.name + ":o_proj", std::move(o_proj), dm, pa, pa, ph, slots);
     }
 
     std::string mode() const override { return f.meta.at("attn").at("mode"); }
@@ -1436,8 +1527,8 @@ struct Attention : Block
         Vec kc = f.tensor("k_cache"), vc = f.tensor("v_cache");
         for (int j = 0; j + 1 < seq; j++)
         {
-            k_cache.push_back(o.enc(pack(kc, j, o.slots)));
-            v_cache.push_back(o.enc(pack(vc, j, o.slots)));
+            k_cache.push_back(o.drop_to(o.enc(pack(kc, j, o.slots)), k_level < 0 ? 1 << 30 : k_level));
+            v_cache.push_back(o.drop_to(o.enc(pack(vc, j, o.slots)), v_level < 0 ? 1 << 30 : v_level));
         }
     }
 
@@ -1467,12 +1558,13 @@ struct Attention : Block
             }
         Counts c0 = o.n;
         double t0 = now_ms();
-        std::vector<CT> ins, q, k = k_cache, v = v_cache;
+        std::vector<CT> q;
+        std::vector<CT>& k = k_cache;
+        std::vector<CT>& v = v_cache;
         for (size_t i = 0; i < xs.size(); i++)
         {
             std::string t = f.name + ":token" + std::to_string(i) + ":";
-            ins.push_back(refresh_input ? o.refresh(xs[i], f.bound("input"), t + "input") : xs[i]);
-            CT normed = rms_norm(o, ins[i], f.bound("input"), dm, ph, f.meta.at("norm"), f.name);
+            CT normed = block_norm(o, xs[i], refresh_input, f, dm, ph, t + "input");
             CT qkv = o.matvec(d_qkv, o.babies(normed, d_qkv), nullptr);
             Ops::Refreshed r = o.boot(qkv, t + "q|k|v", json::array({k_q, k_k, k_v}));
             q.push_back(o.extract(r, 0, pa, Vec(pa, std::ldexp(1.0, k_q))));
@@ -1494,9 +1586,11 @@ struct Attention : Block
         for (int r = 0; r < rows; r++)
             for (int j = 0; j <= last(r); j++)
             {
+                k_level = q[r].levels_left();
                 CT hs = o.fold(o.mul(q[r], k[j]), 1, dpad);
                 CT t = o.addv(o.spread(o.mulv(hs, score_scale), 1, dpad), score_off);
                 CT wt = o.cheb_scalar(t, expc, f.name + ":exp");
+                v_level = wt.levels_left();
                 w[r].push_back(wt);
                 wvv[r].push_back(o.mul(wt, v[j]));
                 pairs++;
@@ -1532,15 +1626,21 @@ struct Attention : Block
     }
 };
 
-std::unique_ptr<Block> make_block(const Fixture& f, int slots)
+// make_block builds a fixture's block and moves its weight matrices to the device.
+std::unique_ptr<Block> make_block(const Fixture& f, ws5::Jit& jit, int slots)
 {
+    std::unique_ptr<Block> b;
     if (f.type == "mlp")
-        return std::make_unique<MLP>(f, slots);
-    if (f.type == "mamba")
-        return std::make_unique<Mamba>(f, slots);
-    if (f.type == "attention")
-        return std::make_unique<Attention>(f, slots);
-    throw std::runtime_error("unsupported block_type " + f.type);
+        b = std::make_unique<MLP>(f, slots);
+    else if (f.type == "mamba")
+        b = std::make_unique<Mamba>(f, slots);
+    else if (f.type == "attention")
+        b = std::make_unique<Attention>(f, slots);
+    else
+        throw std::runtime_error("unsupported block_type " + f.type);
+    for (Diagonals* d : b->matrices())
+        d->upload(jit);
+    return b;
 }
 
 std::vector<Vec> token_inputs(const Fixture& f, int slots)
@@ -1672,122 +1772,146 @@ json memory_status()
             {"pool_free_gib", gib(pool.get_free_device_pool_memory())}};
 }
 
-// setup builds every diagonal the prime pass met (in batches, on every host thread) and keeps it encoded on the GPU,
-// shallowest (smallest) first, while the budget lasts; the rest stay built on the host. Throws if a matrix was never
-// multiplied.
+// setup encodes, on the device, the diagonals of every matrix the prime pass met, shallowest (smallest) first, and
+// keeps them while the budget lasts (matrices lists those it kept any of); the rest are encoded just in time. Throws
+// if a matrix was never multiplied.
 json setup(Ops& o, std::vector<Diagonals*> mats, double budget_bytes)
 {
     std::stable_sort(mats.begin(), mats.end(), [](const Diagonals* a, const Diagonals* b) { return a->depth > b->depth; });
-    double t0 = now_ms(), build_ms = 0, encode_ms = 0, bytes = 0;
-    long cached = 0, host = 0, zero = 0;
-    bool full = false;
+    const double t0 = now_ms();
+    double bytes = 0;
+    long cached = 0;
+    bool full = budget_bytes <= 0;
     json per = json::array();
-    constexpr int batch = 256;
-    std::vector<Vec> built;
     for (Diagonals* D : mats)
     {
         if (D->depth < 0)
             throw std::runtime_error(D->name + ": the prime pass never multiplied this matrix");
-        long dc = 0, dh = 0;
+        long dc = 0;
         double db = 0;
-        for (int i = 0; i < D->num; i++)
+        for (int i = 0; i < D->num && !full; i++)
         {
-            if (i % batch == 0)
+            try
             {
-                double tb = now_ms();
-                D->build_many(i, std::min(batch, D->num - i), o.slots, built);
-                build_ms += now_ms() - tb;
+                auto p = std::make_unique<Plain>(o.jit.encode(*D->dev, D->baby, i, D->depth));
+                const double pb = static_cast<double>(p->size()) * sizeof(std::uint64_t);
+                full = bytes + pb > budget_bytes;
+                if (full)
+                    break;
+                bytes += pb;
+                db += pb;
+                D->gpu[i] = std::move(p);
+                dc++;
             }
-            Vec& diag = built[i % batch];
-            D->nonzero[i] = diag.empty() ? 0 : 1;
-            if (diag.empty())
+            catch (const std::exception&)
             {
-                zero++;
-                continue;
-            }
-            if (!full)
-            {
-                double te = now_ms();
-                try
-                {
-                    auto p = std::make_unique<Plain>(o.s.encoder().encode(diag, D->depth));
-                    double pb = static_cast<double>(p->size()) * sizeof(std::uint64_t);
-                    if (bytes + pb <= budget_bytes)
-                    {
-                        bytes += pb;
-                        db += pb;
-                        D->gpu[i] = std::move(p);
-                        dc++;
-                        encode_ms += now_ms() - te;
-                        continue;
-                    }
-                }
-                catch (const std::exception&)
-                {
-                }
                 full = true;
             }
-            D->host[i] = std::move(diag);
-            dh++;
         }
         cached += dc;
-        host += dh;
-        per.push_back({{"matrix", D->name}, {"depth", D->depth}, {"diagonals", D->num}, {"gpu_encoded", dc},
-                       {"host_built", dh}, {"gpu_gib", gib(db)}});
+        if (dc > 0)
+            per.push_back({{"matrix", D->name}, {"depth", D->depth}, {"diagonals", D->num}, {"gpu_encoded", dc},
+                           {"gpu_gib", gib(db)}});
     }
     o.s.synchronize();
-    return {{"setup_ms", now_ms() - t0}, {"host_diag_build_ms", build_ms}, {"gpu_encode_ms", encode_ms},
-            {"diagonals_gpu_encoded", cached}, {"diagonals_host_built", host}, {"diagonals_zero", zero},
-            {"gpu_encoded_gib", gib(bytes)}, {"budget_gib", gib(budget_bytes)}, {"budget_exhausted", full},
-            {"matrices", per}};
+    o.jit.drain_timing();
+    return {{"setup_ms", now_ms() - t0}, {"diagonals_gpu_encoded", cached}, {"gpu_encoded_gib", gib(bytes)},
+            {"budget_gib", gib(budget_bytes)}, {"budget_exhausted", full}, {"matrices", per}};
 }
 
-// Pass is one timed evaluation of a run's blocks (consecutive layers in a stack) on given inputs.
+// PassResult is one timed evaluation of a run's blocks (consecutive layers in a stack) on given inputs.
 struct PassResult
 {
     std::vector<std::vector<CT>> outs;
     json layers = json::array();
-    double total_ms = 0;
+    double total_ms = 0, encrypt_state_ms = 0;
+    size_t pool_peak = 0;
 };
 
-// With refresh_state, each block's carried state is refreshed after its timed eval and timed on its own. A stack
-// layer refreshes its input for its norm, which needs most of a refresh's levels, but adds the residual from the
-// unrefreshed input: the residual stream never passes through a bootstrap, so a refresh's error reaches the output
-// only through the normalized branch, and the stream keeps the levels its last branch left (two or more).
+// run_pass encrypts every block's carried state, then evaluates the blocks back to back: total_ms is that one
+// wall-clock interval, and each layer's eval_ms its share of it. A stack layer refreshes its input for its norm, which
+// needs most of a refresh's levels, but adds the residual from the unrefreshed input: the residual stream never passes
+// through a bootstrap, so a refresh's error reaches the output only through the normalized branch, and the stream
+// keeps the levels its last branch left (two or more).
 PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>>& blocks,
-                    const std::vector<const Fixture*>& fx, const std::vector<std::vector<CT>>& inputs, bool stack,
-                    bool refresh_state = false)
+                    const std::vector<const Fixture*>& fx, const std::vector<std::vector<CT>>& inputs, bool stack)
 {
     PassResult r;
+    const double te = now_ms();
+    for (auto& b : blocks)
+        b->encrypt_state(o);
+    session.synchronize();
+    r.encrypt_state_ms = now_ms() - te;
+    o.jit.drain_timing();
+    o.pool_peak = 0;
+    o.sample_memory();
+    const double start = now_ms();
     for (size_t i = 0; i < blocks.size(); i++)
     {
-        blocks[i]->encrypt_state(o);
         blocks[i]->phases = json::object();
-        session.synchronize();
         Counts c0 = o.n;
         size_t r0 = o.refreshes.size();
         o.min_levels_left = 1 << 30;
         const std::vector<CT>& xs = stack && i > 0 ? r.outs.back() : inputs[stack ? 0 : i];
-        double t0 = now_ms();
+        const double t0 = now_ms();
         r.outs.push_back(blocks[i]->eval(o, xs, stack && i > 0));
         session.synchronize();
-        double ms = now_ms() - t0;
-        r.total_ms += ms;
+        const double ms = now_ms() - t0;
+        const ws5::Timing jt = o.jit.drain_timing();
+        o.sample_memory();
         json refs(o.refreshes.begin() + r0, o.refreshes.end());
         r.layers.push_back({{"block_name", fx[i]->name}, {"block_type", fx[i]->type}, {"mode", blocks[i]->mode()},
                             {"layer_index", fx[i]->meta.at("layer_index")}, {"eval_ms", ms},
                             {"ops", o.n.minus(c0).to_json()}, {"refreshes", refs},
                             {"min_levels_left", o.min_levels_left},
-                            {"output_levels_left", r.outs.back()[0].levels_left()}, {"phases", blocks[i]->phases}});
+                            {"output_levels_left", r.outs.back()[0].levels_left()}, {"phases", blocks[i]->phases},
+                            {"jit", {{"encode_ms", jt.encode_ms}, {"mac_ms", jt.mac_ms}, {"batches", jt.batches}}},
+                            {"pool_peak_gib_so_far", gib(o.pool_peak)}});
         std::cerr << "[gpu] " << fx[i]->name << " " << ms << " ms, bootstraps " << o.n.minus(c0).bootstraps
-                  << ", diagonal encodes " << o.n.minus(c0).diagonal_encodes << std::endl;
-        if (!refresh_state)
-            continue;
+                  << ", diagonal encodes " << o.n.minus(c0).diagonal_encodes << ", jit encode " << jt.encode_ms
+                  << " ms, mac " << jt.mac_ms << " ms, pool peak " << gib(o.pool_peak) << " GiB" << std::endl;
+    }
+    r.total_ms = now_ms() - start;
+    r.pool_peak = o.pool_peak;
+    return r;
+}
+
+// refresh_states refreshes each block's carried state for the next token after a pass, timed per block.
+void refresh_states(Ops& o, std::vector<std::unique_ptr<Block>>& blocks, PassResult& pass)
+{
+    for (size_t i = 0; i < blocks.size(); i++)
+    {
         json st = blocks[i]->refresh_state(o);
         if (!st.is_null())
-            r.layers.back()["state_refresh"] = st;
+            pass.layers[i]["state_refresh"] = st;
     }
-    return r;
+}
+
+// jit_check compares the just-in-time diagonals of D's first giant step with HEonGPU's own encoder and products, at a
+// fresh ciphertext's depth and at a matvec's (levels 8): see ws5::CheckResult. Throws on any difference.
+json jit_check(Ops& o, Diagonals& D)
+{
+    std::mt19937_64 rng(7);
+    std::uniform_real_distribution<double> u(-1.0, 1.0);
+    Vec x(o.slots);
+    for (double& v : x)
+        v = u(rng);
+    json out = json::array();
+    bool exact = true;
+    for (int levels : {1 << 30, 8})
+    {
+        const std::vector<CT> bab = o.babies(o.drop_to(o.enc(x), levels), D);
+        const ws5::CheckResult r = o.jit.check(*D.dev, D.pack.raw, D.pack.dtype, D.pack.raw_cols, D.maps(), D.baby, 0, bab);
+        out.push_back({{"matrix", D.name}, {"depth", r.depths}, {"values_compared", r.values_compared},
+                       {"value_mismatches", r.value_mismatches}, {"plaintext_words_compared", r.plaintext_words_compared},
+                       {"plaintext_word_mismatches", r.plaintext_word_mismatches},
+                       {"ciphertext_words_compared", r.ciphertext_words_compared},
+                       {"ciphertext_word_mismatches", r.ciphertext_word_mismatches}});
+        exact = exact && r.value_mismatches == 0 && r.plaintext_word_mismatches == 0 && r.ciphertext_word_mismatches == 0;
+    }
+    if (!exact)
+        throw std::runtime_error("just-in-time diagonals differ from HEonGPU's encoder: " + out.dump());
+    return out;
 }
 
 } // namespace
@@ -1800,6 +1924,9 @@ int main(int argc, char* argv[])
     const std::string mode = args.count("--mode") ? args["--mode"] : "blocks";
     const int usable = args.count("--usable-levels") ? std::stoi(args["--usable-levels"]) : 14;
     const double reserve_gib = args.count("--reserve-gb") ? std::stod(args["--reserve-gb"]) : 12.0;
+    // --cache-gb caps setup's pre-encoded diagonals (default: all the memory past --reserve-gb); 0 encodes every
+    // diagonal just in time.
+    const double cache_gib = args.count("--cache-gb") ? std::stod(args["--cache-gb"]) : 1e9;
     const std::string preset_name = args.count("--preset") ? args["--preset"] : "regular";
     // --correct-sites: policies separated by ';', the first for the recorded passes; --precise-refresh 0 is "none".
     std::vector<Corrections> policies;
@@ -1836,7 +1963,8 @@ int main(int argc, char* argv[])
         Session session(preset);
         session.synchronize();
         report["keygen_ms"] = now_ms() - t0;
-        Ops o{session, session.slot_count(), policies.at(0)};
+        ws5::Jit jit(session);
+        Ops o{session, jit, session.slot_count(), policies.at(0)};
         if (preset_name == "slim")
             o.sine_c = std::pow(2.0 * M_PI / preset.config.eval_mod_config_.message_ratio_, 2) / 6.0;
         cudaDeviceProp prop;
@@ -1856,6 +1984,7 @@ int main(int argc, char* argv[])
                              {"bootstrap_output_level", lv.output_level},
                              {"security", "HEonGPU " + preset_name + " bootstrapping preset in a sec128 context"}};
         report["self_check"] = self_check(o);
+        report["memory_after_keygen"] = memory_status();
 
         const bool stack = mode == "stack";
         if (!stack && mode != "blocks")
@@ -1867,9 +1996,9 @@ int main(int argc, char* argv[])
             runs.emplace_back();
             for (size_t i = 0; i < fixtures.size(); i++)
             {
-                if (fixtures[i].type == "attention")
-                    throw std::runtime_error("the stack runs one token through Mamba and MLP layers; attention is "
-                                             "checked per block");
+                if (fixtures[i].type == "attention" && !fixtures[i].meta.value("decode", false))
+                    throw std::runtime_error("the stack runs one token through its layers; attention joins it as a "
+                                             "decode row against its key/value cache");
                 runs[0].push_back(i);
             }
         }
@@ -1882,41 +2011,46 @@ int main(int argc, char* argv[])
             std::vector<std::unique_ptr<Block>> blocks;
             std::vector<const Fixture*> fx;
             std::vector<Diagonals*> mats;
+            const double tw = now_ms();
+            double weight_bytes = 0;
+            std::map<std::string, int> dtype_counts;
             for (size_t i : run)
             {
                 fx.push_back(&fixtures[i]);
-                blocks.push_back(make_block(fixtures[i], o.slots));
+                blocks.push_back(make_block(fixtures[i], jit, o.slots));
                 for (Diagonals* d : blocks.back()->matrices())
+                {
                     mats.push_back(d);
+                    weight_bytes += static_cast<double>(jit.bytes(*d->dev));
+                    dtype_counts[ws5::dtype_name(d->pack.dtype)]++;
+                }
             }
-            std::vector<std::vector<Vec>> plain_in;
-            for (const Fixture* f : fx)
-                plain_in.push_back(token_inputs(*f, o.slots));
-            auto encrypt_inputs = [&](bool zero) {
-                std::vector<std::vector<CT>> cts;
-                for (const auto& toks : plain_in)
-                    cts.push_back(zero ? encrypt_all(o, std::vector<Vec>(toks.size(), Vec(o.slots, 0.0)))
-                                       : encrypt_all(o, toks));
-                return cts;
-            };
             json rec;
-            size_t r0 = o.refreshes.size();
-            double tp = now_ms();
-            PassResult prime = run_pass(o, session, blocks, fx, encrypt_inputs(true), stack);
-            rec["prime"] = {{"ms", now_ms() - tp}, {"note", "all-zero token; generates the Galois keys, records depths"}};
-            prime.outs.clear();
-
+            rec["weights"] = {{"device_gib", gib(weight_bytes)}, {"matrices", mats.size()}, {"upload_ms", now_ms() - tw},
+                              {"matrices_by_dtype", dtype_counts}};
+            if (!report.contains("jit_check"))
+                report["jit_check"] = jit_check(o, *mats.at(0));
             double te = now_ms();
-            std::vector<std::vector<CT>> real = encrypt_inputs(false);
+            std::vector<std::vector<CT>> real;
+            for (const Fixture* f : fx)
+                real.push_back(encrypt_all(o, token_inputs(*f, o.slots)));
             session.synchronize();
             rec["input_encrypt_ms"] = now_ms() - te;
-            PassResult fly = run_pass(o, session, blocks, fx, real, stack);
-            rec["on_the_fly"] = {{"total_ms", fly.total_ms}, {"layers", fly.layers}};
-            fly.outs.clear();
+
+            // The prime pass runs the real token: another one would leave the refresh ranges calibrated on it a few
+            // layers into a stack.
+            size_t r0 = o.refreshes.size();
+            double tp = now_ms();
+            PassResult prime = run_pass(o, session, blocks, fx, real, stack);
+            rec["prime"] = {{"ms", now_ms() - tp}, {"total_ms", prime.total_ms},
+                            {"note", "the real token, untimed: generates the Galois keys, records matvec depths and "
+                                     "state levels"}};
+            prime.outs.clear();
 
             json before = memory_status();
-            double budget = std::max(0.0, (before["device_free_gib"].get<double>() + before["pool_free_gib"].get<double>() -
-                                           reserve_gib)) * 1024.0 * 1024.0 * 1024.0;
+            double budget = std::min(cache_gib, std::max(0.0, before["device_free_gib"].get<double>() +
+                                                                  before["pool_free_gib"].get<double>() - reserve_gib)) *
+                            1024.0 * 1024.0 * 1024.0;
             rec["setup"] = setup(o, mats, budget);
             rec["setup"]["memory_before"] = before;
             rec["setup"]["memory_after"] = memory_status();
@@ -1926,16 +2060,29 @@ int main(int argc, char* argv[])
             rec["online_repeats"] = json::array();
             for (int rep = 0; rep < repeats; rep++)
             {
-                online = run_pass(o, session, blocks, fx, real, stack, true);
+                online = run_pass(o, session, blocks, fx, real, stack);
+                if (rep + 1 == repeats)
+                    refresh_states(o, blocks, online);
                 json times = json::array();
                 for (const json& l : online.layers)
                 {
                     json refresh_ms = l.contains("state_refresh") ? l["state_refresh"]["ms"] : json();
                     times.push_back({{"block_name", l["block_name"]}, {"eval_ms", l["eval_ms"]}, {"state_refresh_ms", refresh_ms}});
                 }
-                rec["online_repeats"].push_back({{"total_ms", online.total_ms}, {"layers", times}});
+                rec["online_repeats"].push_back({{"total_ms", online.total_ms}, {"encrypt_state_ms", online.encrypt_state_ms},
+                                                 {"pool_peak_gib", gib(online.pool_peak)}, {"layers", times}});
             }
-            rec["online"] = {{"total_ms", online.total_ms}, {"layers", online.layers}};
+            rec["online"] = {{"total_ms", online.total_ms}, {"encrypt_state_ms", online.encrypt_state_ms},
+                             {"layers", online.layers}};
+            rec["memory"] = {{"pool_peak_in_use_gib", gib(online.pool_peak)},
+                             {"weights_device_gib", gib(weight_bytes)},
+                             {"jit_scratch_gib", gib(static_cast<double>(jit.scratch_bytes()))},
+                             {"after_online", memory_status()},
+                             {"note", "pool_peak_in_use: HEonGPU's device pool in use, sampled after every product and "
+                                      "giant step of the last online pass (keys, carried states, ciphertexts, cached "
+                                      "diagonals); the weights and the just-in-time buffers are outside the pool. The "
+                                      "pool reserves half the free memory at keygen and grows on demand, so "
+                                      "device_free_gib reflects its reservation, not its use"}};
             rec["refreshes_all_passes"] = o.refreshes.size() - r0;
 
             // decrypt_pass writes a pass's outputs, and the states its blocks were left with, under dir.
@@ -1960,7 +2107,8 @@ int main(int argc, char* argv[])
             for (size_t v = 1; v < policies.size(); v++)
             {
                 o.corrections = policies[v];
-                PassResult pass = run_pass(o, session, blocks, fx, real, stack, true);
+                PassResult pass = run_pass(o, session, blocks, fx, real, stack);
+                refresh_states(o, blocks, pass);
                 std::string dir = ddir + "/variant" + std::to_string(v);
                 decrypt_pass(pass, dir);
                 rec["correction_variants"].push_back(
@@ -1971,8 +2119,8 @@ int main(int argc, char* argv[])
             for (const Fixture* f : fx)
                 rec["blocks"].push_back(f->name);
             report["runs"].push_back(rec);
-            std::cerr << "[gpu] run " << fx[0]->name << (fx.size() > 1 ? "..." : "") << ": on-the-fly "
-                      << fly.total_ms << " ms, online " << online.total_ms << " ms" << std::endl;
+            std::cerr << "[gpu] run " << fx[0]->name << (fx.size() > 1 ? "..." : "") << ": online " << online.total_ms
+                      << " ms, pool peak " << gib(online.pool_peak) << " GiB" << std::endl;
         }
         report["ok"] = true;
     }

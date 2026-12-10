@@ -56,9 +56,12 @@ image = (
     .pip_install("transformers==5.26.0", "safetensors", "numpy", "huggingface_hub")
     .add_local_file(str(_HERE / "heongpu_bench.cpp"), f"{_EXAMPLES}/ws5_bench.cpp", copy=True)
     .add_local_file(str(_HERE / "ws5_gpu_verify.cpp"), f"{_EXAMPLES}/ws5_gpu_verify.cpp", copy=True)
+    .add_local_file(str(_HERE / "ws5_jit.hpp"), f"{_EXAMPLES}/ws5_jit.hpp", copy=True)
+    .add_local_file(str(_HERE / "ws5_jit.cu"), f"{_EXAMPLES}/ws5_jit.cu", copy=True)
     .run_commands(
         f"cd /heongpu && sed -i 's|^    5_ckks_session_bootstrapping 5_ckks_session_bootstrapping.cpp|&\\n    "
         f"ws5_bench ws5_bench.cpp\\n    ws5_gpu_verify ws5_gpu_verify.cpp|' {_EXAMPLES}/CMakeLists.txt",
+        f"printf '\\ntarget_sources(ws5_gpu_verify PRIVATE ws5_jit.cu)\\n' >> {_EXAMPLES}/CMakeLists.txt",
         "cd /heongpu && cmake -S . -B build && cmake --build build --target ws5_bench ws5_gpu_verify -j 16",
     )
     .add_local_dir(str(_PKG), _REMOTE_PKG, ignore=["results/**", "writeup/**", "eval_data_prereg/**", "**/__pycache__/**"])
@@ -123,7 +126,8 @@ def run_plaintext(args: str, noise: str = "") -> dict[str, str]:
     fixtures volume, through verify_ckks_blocks' receipt path. noise sets WS5_PLAINTEXT_NOISE (empty: exact)."""
     src = f"{_REMOTE_PKG}/ckks_verify/gpu"
     build = subprocess.run(["g++", "-O2", "-fopenmp", "-std=c++17", "-I", f"{src}/plaintext", "-I", _EXAMPLES,
-                            f"{src}/ws5_gpu_verify.cpp", "-o", "/tmp/ws5_plaintext"], capture_output=True, text=True)
+                            f"{src}/ws5_gpu_verify.cpp", f"{src}/plaintext/ws5_jit.cpp", "-o", "/tmp/ws5_plaintext"],
+                           capture_output=True, text=True)
     if build.returncode != 0:
         return {"modal_run.log": f"build failed\n{build.stderr[-6000:]}\nexit=1\n", "nvidia_smi": "no GPU"}
     out_dir = Path("/tmp/ckks_out")

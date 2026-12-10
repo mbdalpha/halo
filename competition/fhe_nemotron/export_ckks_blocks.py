@@ -1,9 +1,11 @@
 """Export polynomial-student blocks as fixtures for the CKKS verifier in ``ckks_verify/``.
 
 Each fixture is ``<name>.json`` (dimensions, polynomial coefficients read from the installed
-student modules, tensor index) plus ``<name>.bin`` (little-endian float64 tensors): the block's
-weights, a real input (the stock model's hidden state entering that layer on a fixed prompt),
-the carried Mamba states, and the PyTorch polynomial student's output for that input.
+student modules, tensor index) plus ``<name>.bin`` (little-endian tensors, float64 unless the index
+gives a ``dtype``): the block's weights, a real input (the stock model's hidden state entering that
+layer on a fixed prompt), the carried Mamba states, and the PyTorch polynomial student's output for
+that input. A stack through the model's last layer also writes ``head.json``: the final norm and
+lm_head, and the next-token logits of the chained student, the circuit's student and the stock model.
 """
 
 from __future__ import annotations
@@ -46,7 +48,10 @@ from competition.fhe_nemotron.schema import (
     fit_chebyshev_1d,
 )
 
-FIXTURE_SCHEMA_VERSION = 3
+FIXTURE_SCHEMA_VERSION = 4
+# Weight tensors a compact export stores in the narrowest dtype that holds them exactly (bf16 for the BF16 checkpoint).
+WEIGHT_TENSORS = frozenset({"up_proj", "down_proj", "in_proj", "out_proj", "q_proj", "k_proj", "v_proj", "o_proj",
+                            "lm_head"})
 DEFAULT_PROMPT = (
     "The White Circle Halo competition asks whether a small hybrid language model can answer "
     "safety questions while every layer runs under homomorphic encryption."
@@ -797,7 +802,22 @@ def _export_attention(layer: nn.Module, x: torch.Tensor, seq_len: int, decode: b
     return meta, tensors, prov, out[None]
 
 
-def write_fixture(out_dir: Path, name: str, meta: dict[str, Any], tensors: dict[str, np.ndarray]) -> Path:
+def _narrowest(data: np.ndarray) -> tuple[np.ndarray, str]:
+    """``data`` (float64) in the narrowest of bf16, f32 and f64 that holds every value exactly: bf16 as the upper half of
+    the float32 bits, little-endian."""
+    f32 = data.astype(np.float32)
+    if not np.array_equal(f32.astype(np.float64), data):
+        return data, "f64"
+    bits = f32.view(np.uint32)
+    if np.any(bits & 0xFFFF):
+        return f32.astype("<f4"), "f32"
+    return (bits >> 16).astype("<u2"), "bf16"
+
+
+def write_fixture(out_dir: Path, name: str, meta: dict[str, Any], tensors: dict[str, np.ndarray],
+                  compact: frozenset[str] = frozenset()) -> Path:
+    """Write ``<name>.json`` and ``<name>.bin``; the tensors named in ``compact`` take their narrowest exact dtype. Every
+    tensor starts 8-byte aligned."""
     bin_path = out_dir / f"{name}.bin"
     index: dict[str, dict[str, Any]] = {}
     offset = 0
@@ -806,8 +826,12 @@ def write_fixture(out_dir: Path, name: str, meta: dict[str, Any], tensors: dict[
             data = np.ascontiguousarray(arr, dtype="<f8")
             if not np.all(np.isfinite(data)):
                 raise ValueError(f"fixture {name}: tensor {key} has non-finite values")
+            data, dtype = _narrowest(data) if key in compact else (data, "f64")
+            fh.write(b"\0" * (-offset % 8))
+            offset += -offset % 8
             fh.write(data.tobytes())
-            index[key] = {"shape": list(data.shape), "offset_bytes": offset, "length": int(data.size)}
+            index[key] = {"shape": list(arr.shape), "offset_bytes": offset, "length": int(data.size),
+                          **({"dtype": dtype} if dtype != "f64" else {})}
             offset += data.nbytes
     manifest = {
         "schema_version": FIXTURE_SCHEMA_VERSION,
@@ -837,6 +861,8 @@ def export_blocks(
     stack: bool = False,
     calibration_margin: float = 0.1,
     exact_op_deg: int = 127,
+    compact_weights: bool = False,
+    student_context: bool = False,
 ) -> list[dict[str, Any]]:
     """Export one fixture per layer; returns per-fixture provenance records.
 
@@ -844,8 +870,13 @@ def export_blocks(
     must be 0..k-1 and the last token's input is the polynomial student's own output of the
     previous layer (the embedding for layer 0), so the encrypted token chains exactly; the
     earlier tokens, whose recurrence builds the carried Mamba state, stay the stock hidden states
-    (the untrained student's own recurrence diverges over a long context). With ``fhe_config`` the circuit's
-    plaintext prefix is kept: its positions take the exact ops in the reference, as in judged evaluation.
+    (the untrained student's own recurrence diverges over a long context), or with ``student_context`` (and
+    ``fhe_config``) the hidden states of that circuit's own student, its exact ops in plaintext, as eval_fhe runs it:
+    the encrypted token then continues the context the trained student built. Attention joins a stack as a decode row
+    (``attn_decode``): the chained token against the key/value cache of the earlier tokens. With ``fhe_config`` the
+    circuit's plaintext prefix is kept: its positions take the exact ops in the reference, as in judged evaluation. A
+    stack through the model's last layer also writes the head fixture (``_write_head``). ``compact_weights`` stores
+    the weight matrices in the narrowest dtype that holds them exactly.
     """
     from transformers import AutoTokenizer  # noqa: PLC0415
 
@@ -858,7 +889,25 @@ def export_blocks(
     else:
         tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
         input_ids = tokenizer(prompt, return_tensors="pt").input_ids
+    if student_context and (fhe_config is None or not stack):
+        raise ValueError("student_context chains a stack on a calibrated circuit's student (fhe_config)")
     hidden = capture_layer_inputs(model, input_ids, layers)
+    with_head = stack and layers[-1] == len(get_nemotron_backbone(model)[0].layers) - 1
+    references: dict[str, torch.Tensor] = {}
+    with torch.no_grad():
+        if with_head:
+            references["stock"] = model(input_ids=input_ids, use_cache=False).logits[0, -1].float()
+        if fhe_config is not None and (with_head or student_context):
+            # The circuit's student as evaluated (eval_fhe): its own exact ops, every token through the model.
+            student = copy.deepcopy(model)
+            install_fhe_circuit(student, FHECircuitConfig.load(fhe_config))
+            student.eval()
+            if student_context:
+                hidden = capture_layer_inputs(student, input_ids, layers)
+            if with_head:
+                references["circuit_student"] = student(input_ids=input_ids, use_cache=False).logits[0, -1].float()
+            del student
+    context = "the circuit's student's own hidden states" if student_context else "the stock model's hidden states"
 
     exact_families: list[str] = []
     if fhe_config is not None:
@@ -913,17 +962,17 @@ def export_blocks(
         elif bt == "mamba":
             meta, tensors, prov, following = _export_mamba(layer, x, idx)
         else:
-            if stack:
-                raise ValueError(f"layer {idx} is attention; the one-token stack covers Mamba and MLP layers")
+            if stack and not attn_decode:
+                raise ValueError(f"layer {idx} is attention; a stack takes it as a decode row (attn_decode)")
             meta, tensors, prov, following = _export_attention(layer, x, attn_seq_len, attn_decode, calibration_margin)
         if stack:
             last = following[:, -1:]
         name = f"{'stack_' if stack else ''}layer{idx:02d}_{bt}"
         meta = {"layer_index": idx, "preset": cfg.preset, **meta}
-        path = write_fixture(out_dir, name, meta, tensors)
+        path = write_fixture(out_dir, name, meta, tensors, WEIGHT_TENSORS if compact_weights else frozenset())
         if stack:
             source = ("token embedding" if idx == 0 else f"polynomial student output of layer {idx - 1}") + (
-                "; the carried state's earlier tokens are the stock model's hidden states")
+                f"; the carried state's earlier tokens are {context}")
         else:
             source = "tiny random NemotronH hidden state" if tiny else "stock model hidden state entering the layer"
         records.append({
@@ -939,7 +988,48 @@ def export_blocks(
             **({"exact_op_refit": refit} if refit else {}),
             **prov,
         })
+    if with_head:
+        _write_head(out_dir, model, input_ids, last, references, compact_weights, model_id, revision)
     return records
+
+
+def _top(logits: torch.Tensor, tokenizer: Any, k: int = 10) -> dict[str, Any]:
+    values, ids = logits.topk(k)
+    return {"ids": ids.tolist(), "logits": values.tolist(), "tokens": [tokenizer.decode([i]) for i in ids.tolist()]}
+
+
+def _write_head(out_dir: Path, model: nn.Module, input_ids: torch.Tensor, hidden: torch.Tensor,
+                references: dict[str, torch.Tensor], compact_weights: bool, model_id: str, revision: str | None) -> Path:
+    """``head.json``: the student's final norm (polynomial under the circuit) and lm_head, the chained student's last
+    hidden state ``hidden`` and its next-token logits, and the top tokens of every reference: ``chain`` (the stack's
+    PyTorch reference, which the decrypted last layer is compared with), ``circuit_student`` (the circuit's own student,
+    every token through the model, its exact ops in plaintext) and ``stock`` (the unmodified model)."""
+    from transformers import AutoTokenizer  # noqa: PLC0415
+
+    backbone, norm_attr = get_nemotron_backbone(model)
+    norm = getattr(backbone, norm_attr)
+    if not isinstance(norm, PolyRMSNorm):
+        raise ValueError("the head fixture expects the circuit's polynomial final norm")
+    token = int(input_ids.shape[1]) - 1
+    _mark_prefix(norm, token, 1)
+    with torch.no_grad():
+        logits = model.get_output_embeddings()(norm(hidden))[0, 0].float()
+    tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
+    meta = {
+        "block_type": "head",
+        "hidden_size": int(hidden.shape[-1]),
+        "vocab_size": int(logits.shape[0]),
+        "token_index": token,
+        "norm": _norm_cfg(norm),
+        "references": {"chain": _top(logits, tokenizer), **{k: _top(v, tokenizer) for k, v in references.items()}},
+    }
+    tensors = {
+        "norm_weight": _f64(norm.weight),
+        "lm_head": _f64(model.get_output_embeddings().weight),
+        "hidden": _f64(hidden[0, 0]),
+        "logits": _f64(logits),
+    }
+    return write_fixture(out_dir, "head", meta, tensors, WEIGHT_TENSORS if compact_weights else frozenset())
 
 
 def _parse_layers(text: str) -> list[int]:
@@ -959,6 +1049,9 @@ def main() -> None:
     parser.add_argument("--attn-decode", action="store_true", help="attention: last prompt token against a key/value cache")
     parser.add_argument("--tiny", action="store_true", help="random tiny NemotronH instead of the real checkpoint")
     parser.add_argument("--stack", action="store_true", help="chain layers 0..k-1 on the student's own hidden states")
+    parser.add_argument("--compact-weights", action="store_true", help="weights in their narrowest exact dtype")
+    parser.add_argument("--student-context", action="store_true",
+                        help="stack: the earlier tokens' hidden states from the --fhe-config circuit's own student")
     args = parser.parse_args()
     records = export_blocks(
         out_dir=args.out_dir,
@@ -972,6 +1065,8 @@ def main() -> None:
         attn_decode=args.attn_decode,
         tiny=args.tiny,
         stack=args.stack,
+        compact_weights=args.compact_weights,
+        student_context=args.student_context,
     )
     print(json.dumps(records, indent=1))
 
