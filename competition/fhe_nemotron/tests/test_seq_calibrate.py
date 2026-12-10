@@ -15,7 +15,12 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from competition.fhe_nemotron import FHECircuitConfig, PolyRMSNorm, compute_ckks_budget, install_fhe_circuit  # noqa: E402
-from competition.fhe_nemotron.seq_calibrate import CalibrationSpec, calibrate_circuit, norm_poly  # noqa: E402
+from competition.fhe_nemotron.seq_calibrate import (  # noqa: E402
+    CalibrationSpec,
+    calibrate_circuit,
+    domain_round_robin,
+    norm_poly,
+)
 from competition.fhe_nemotron.poly_ops import PlaintextPrefix  # noqa: E402
 from competition.fhe_nemotron.schema import eval_chebyshev_torch  # noqa: E402
 from competition.fhe_nemotron.tests.test_poly_ops import _stock_nemotron_h, _StockNemotronHRMSNorm  # noqa: E402
@@ -81,6 +86,14 @@ class TestSequentialCalibration(unittest.TestCase):
         self.assertEqual({rec["family"] for rec in acts}, set(widen))
         for rec in acts:
             self.assertAlmostEqual(rec["bound"], widen[rec["family"]] * rec["abs_max"], places=4)
+
+    def test_corpus_calibration_rows_include_a_rare_domain(self) -> None:
+        rows = [{"domain": "chat", "i": i} for i in range(50)] + [{"domain": "tables", "i": 0}]
+        picked = domain_round_robin(rows, 6, seed=3)
+        self.assertEqual(len(picked), 6)
+        self.assertIn({"domain": "tables", "i": 0}, picked)
+        self.assertEqual(picked, domain_round_robin(rows, 6, seed=3))
+        self.assertEqual(len(domain_round_robin(rows, 100, seed=3)), len(rows))
 
 
 class TestNormDesigns(unittest.TestCase):

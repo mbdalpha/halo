@@ -13,6 +13,9 @@ unless ``--train-clamp`` asks for them, so a polynomial that blows up does so in
 ``--anchor-every``-th micro-batch runs the student with stock ops against the same teacher (the plaintext anchor that
 holds the published weights near the base model). The checkpoint is saved with stock ``NemotronHForCausalLM`` keys next
 to its ``fhe_circuit_config.json``.
+
+``--corpus repo@revision`` trains on WS3's distillation corpus (its ``train`` split, one conversation per row) and
+calibrates on rows of its ``calib`` split instead of the pilot's mix of public train splits.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from competition.fhe_nemotron.gate_eval import arc_prompt, gsm8k_prompt, wikitext_windows
 from competition.fhe_nemotron.patch_student import FHECircuitController, install_fhe_circuit
 from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION, OP_FAMILIES, FHECircuitConfig
-from competition.fhe_nemotron.seq_calibrate import CalibrationSpec, calibrate_circuit, calibration_rows
+from competition.fhe_nemotron.seq_calibrate import CalibrationSpec, calibrate_circuit, calibration_rows, corpus_chats
 from halo.optimizers.adamw_bf16 import AdamWBF16
 
 # Token shares of the pilot mix, all train splits; WikiText starts past the windows the activation profile read.
@@ -110,6 +113,13 @@ def distill_rows(tokenizer, *, total_tokens: int, max_length: int, seed: int) ->
     return rows
 
 
+def corpus_rows(tokenizer, corpus: str, *, n: int, max_length: int, seed: int) -> list[list[int]]:
+    """``n`` conversations of the corpus's train split in a seeded order, one per row, cut at ``max_length``."""
+    chats = corpus_chats(corpus, "train")
+    random.Random(seed).shuffle(chats)
+    return [_chat(tokenizer, c["messages"])[:max_length] for c in chats[:n]]
+
+
 def _lr(step: int, total: int, peak: float, warmup_frac: float) -> float:
     warmup = max(1, round(warmup_frac * total))
     if step < warmup:
@@ -133,7 +143,7 @@ class Circuit:
         self.args, self.student, self.out_dir = args, student, out_dir
         if args.calibrate:
             self.spec = CalibrationSpec.parse(args.calibrate)
-            self.rows = calibration_rows(tokenizer)
+            self.rows = calibration_rows(tokenizer, corpus=args.corpus, corpus_rows=args.calib_rows)
             self.ctrl = self._calibrate("init")
         else:
             fhe_cfg = FHECircuitConfig.load(args.fhe_config)
@@ -155,6 +165,14 @@ class Circuit:
         optimizer is unaffected)."""
         self.ctrl.unwrap_fhe_circuit()
         self.ctrl = self._calibrate(tag)
+
+
+def save(ctrl: FHECircuitController, tokenizer, ckpt: Path) -> None:
+    """Stock ``NemotronHForCausalLM`` weights, tokenizer and the current circuit (alpha 1) into ``ckpt``."""
+    ctrl.set_alpha(1.0)
+    ctrl.save_pretrained(ckpt)
+    tokenizer.save_pretrained(ckpt)
+    print(json.dumps({"checkpoint": str(ckpt)}), flush=True)
 
 
 def pilot(args: argparse.Namespace) -> None:
@@ -183,8 +201,12 @@ def pilot(args: argparse.Namespace) -> None:
         student.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
 
     tokens_per_step = args.grad_accum * args.max_length
-    rows = distill_rows(tokenizer, total_tokens=args.steps * tokens_per_step, max_length=args.max_length,
-                        seed=args.seed)
+    if args.corpus:
+        rows = corpus_rows(tokenizer, args.corpus, n=args.steps * args.grad_accum, max_length=args.max_length,
+                           seed=args.seed)
+    else:
+        rows = distill_rows(tokenizer, total_tokens=args.steps * tokens_per_step, max_length=args.max_length,
+                            seed=args.seed)
     steps = min(args.steps, len(rows) // args.grad_accum)
     named = [(n, p) for n, p in student.named_parameters() if p.requires_grad]
     optimizer = AdamWBF16(
@@ -196,7 +218,8 @@ def pilot(args: argparse.Namespace) -> None:
     weights = FHELossWeights(args.var_weight, args.range_weight, args.stab_weight)
     log_path = out_dir / "train_log.jsonl"
     start = time.time()
-    meta = {"args": vars(args), "steps_planned": steps, "rows": len(rows), "tokens_per_step": tokens_per_step}
+    meta = {"args": vars(args), "steps_planned": steps, "rows": len(rows), "tokens_per_step": tokens_per_step,
+            "row_tokens": sum(len(r) for r in rows[: steps * args.grad_accum])}
     (out_dir / "pilot_meta.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta), flush=True)
 
@@ -263,16 +286,15 @@ def pilot(args: argparse.Namespace) -> None:
             if bad_steps >= 5 or not math.isfinite(means.get("kl_plain", 0.0)):
                 raise RuntimeError(f"circuit non-finite on every row for {bad_steps} steps, or stock ops: {record}")
             total_skipped += skipped
+            if args.save_every and (step + 1) % args.save_every == 0 and step + 1 < steps:
+                save(circuit.ctrl, tokenizer, out_dir / f"checkpoint-step{step + 1}")
             if elapsed > args.minutes * 60:
                 print(json.dumps({"stopped": "time budget", "step": step}), flush=True)
                 break
 
     student.eval()
-    ctrl = circuit.ctrl
-    ctrl.set_alpha(1.0)
     ckpt = out_dir / "checkpoint"
-    ctrl.save_pretrained(ckpt)
-    tokenizer.save_pretrained(ckpt)
+    save(circuit.ctrl, tokenizer, ckpt)
     print(json.dumps({"saved": str(ckpt), "steps_done": step + 1, "nonfinite_rows_skipped": total_skipped,
                       "auto_recalibrations": auto_recals,
                       "wall_s": round(time.time() - start, 1),
@@ -288,6 +310,10 @@ def main() -> None:
     p.add_argument("--fhe-config", help="a calibrated circuit to install as is")
     p.add_argument("--calibrate", help="calibrate the circuit on the student first: a seq_calibrate CalibrationSpec")
     p.add_argument("--out", required=True)
+    p.add_argument("--corpus", help="train on this Hub dataset (repo@revision): its train split, and with --calibrate "
+                                    "its calib split; default: the pilot's mix of public train splits")
+    p.add_argument("--calib-rows", type=int, default=128, help="with --corpus: calib-split rows drawn across domains")
+    p.add_argument("--save-every", type=int, default=0, help="also save a checkpoint every this many steps")
     p.add_argument("--exact-ops", nargs="*", default=[], help="with --fhe-config: op families held exact")
     p.add_argument("--train-clamp", action="store_true", help="straight-through clamps and exact out-of-domain norms")
     p.add_argument("--anchor-every", type=int, default=0, help="every k-th micro-batch runs stock ops (0: never)")

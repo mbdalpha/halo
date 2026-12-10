@@ -35,6 +35,7 @@ import argparse
 import dataclasses
 import json
 import math
+import random
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +44,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from datasets import load_dataset
+from huggingface_hub import hf_hub_download
 from torch import nn
 
 from competition.fhe_nemotron.gate_eval import arc_prompt, gsm8k_prompt, wikitext_windows
@@ -264,7 +266,8 @@ class Calibration:
                     self.handles[id(mod)] = mod.register_forward_pre_hook(hook, with_kwargs=True)
         self.valid = attention_mask.bool()
         with torch.no_grad():
-            model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
+            # The backbone alone: every op sits in it, and the LM head over a large calibration batch costs tens of GiB.
+            model.base_model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
         missed = [self.names[i] for i in self.handles]
         for handle in self.handles.values():
             handle.remove()
@@ -524,10 +527,42 @@ def pad_rows(rows: list[list[int]], pad_id: int, device: str = "cuda") -> tuple[
     return ids, mask
 
 
-def calibration_rows(tokenizer, *, n_wiki: int = 8, n_chat_each: int = 8, max_length: int = 1024, seed: int = 1234):
-    """WikiText-103 train windows past the profile's and the pilot's, plus UltraChat, GSM8K and ARC train chats."""
-    wiki = wikitext_windows(tokenizer, "train", n_wiki * (max_length - 1), max_length, skip_tokens=8_000_000).tolist()
-    rows = wiki + chat_rows(tokenizer, n_each=n_chat_each, max_length=max_length, seed=seed)
+def corpus_chats(corpus: str, split: str) -> list[dict]:
+    """The rows of ``data/<split>.jsonl`` in a Hub dataset named ``repo@revision`` (WS3's distillation corpus: chat
+    ``messages`` plus ``domain`` and provenance)."""
+    repo, _, revision = corpus.partition("@")
+    path = hf_hub_download(repo, f"data/{split}.jsonl", repo_type="dataset", revision=revision or None)
+    with open(path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f]
+
+
+def domain_round_robin(rows: list[dict], n: int, seed: int) -> list[dict]:
+    """``n`` rows taken one per domain in turn after a seeded shuffle, so a rare domain is represented: a domain's
+    extremes set the circuit's domains."""
+    shuffled = rows[:]
+    random.Random(seed).shuffle(shuffled)
+    by_domain: dict[str, list[dict]] = {}
+    for row in shuffled:
+        by_domain.setdefault(row["domain"], []).append(row)
+    queues = [by_domain[d] for d in sorted(by_domain)]
+    picked: list[dict] = []
+    for i in range(max(len(q) for q in queues)):
+        for q in queues:
+            if i < len(q) and len(picked) < n:
+                picked.append(q[i])
+    return picked
+
+
+def calibration_rows(tokenizer, *, n_wiki: int = 8, n_chat_each: int = 8, max_length: int = 1024, seed: int = 1234,
+                     corpus: str | None = None, corpus_rows: int = 128):
+    """WikiText-103 train windows past the profile's and the pilot's, plus UltraChat, GSM8K and ARC train chats; or,
+    with ``corpus``, ``corpus_rows`` rows of its ``calib`` split drawn across its domains."""
+    if corpus:
+        rows = [_chat(tokenizer, r["messages"])[:max_length]
+                for r in domain_round_robin(corpus_chats(corpus, "calib"), corpus_rows, seed)]
+    else:
+        wiki = wikitext_windows(tokenizer, "train", n_wiki * (max_length - 1), max_length, skip_tokens=8_000_000).tolist()
+        rows = wiki + chat_rows(tokenizer, n_each=n_chat_each, max_length=max_length, seed=seed)
     pad = tokenizer.pad_token_id if tokenizer.pad_token_id is not None else 0
     return pad_rows(rows, pad)
 
@@ -588,7 +623,8 @@ def diag(args: argparse.Namespace) -> None:
     tok = AutoTokenizer.from_pretrained(args.model, revision=revision)
     model = AutoModelForCausalLM.from_pretrained(args.model, revision=revision, dtype=torch.bfloat16,
                                                  attn_implementation="sdpa").cuda().eval()
-    calib_ids, calib_mask = calibration_rows(tok, n_wiki=args.calib_wiki, n_chat_each=args.calib_chat)
+    calib_ids, calib_mask = calibration_rows(tok, n_wiki=args.calib_wiki, n_chat_each=args.calib_chat,
+                                             corpus=args.corpus, corpus_rows=args.calib_rows)
     ppl_windows = wikitext_windows(tok, "test", args.ppl_windows * 1023, 1024)
     pad = tok.pad_token_id if tok.pad_token_id is not None else 0
     kl_ids, kl_mask = pad_rows(chat_rows(tok, n_each=args.kl_rows, max_length=1024, seed=99,
@@ -598,7 +634,7 @@ def diag(args: argparse.Namespace) -> None:
         teacher_logp = [F.log_softmax(model(input_ids=kl_ids[r : r + 1], use_cache=False).logits[0].float(), -1)
                         .to(torch.bfloat16) for r in range(kl_ids.shape[0])]
     report: dict = {"model": args.model, "calibration": {"rows": int(calib_ids.shape[0]),
-                                                         "tokens": int(calib_mask.sum())},
+                                                         "tokens": int(calib_mask.sum()), "corpus": args.corpus},
                     "ppl_windows": int(ppl_windows.shape[0]), "kl_rows": int(kl_ids.shape[0]), "variants": {}}
     report["base"] = score_circuit(model, None, ppl_windows, kl_ids, kl_mask, teacher_logp, score_from=args.score_from)
     print(json.dumps({"base": report["base"]}), flush=True)
@@ -661,6 +697,8 @@ def main() -> None:
     p.add_argument("--kl-rows", type=int, default=4, help="held-out chat rows per source (UltraChat test, GSM8K, ARC)")
     p.add_argument("--calib-wiki", type=int, default=8)
     p.add_argument("--calib-chat", type=int, default=8)
+    p.add_argument("--corpus", help="calibrate on this Hub dataset's calib split (repo@revision) instead")
+    p.add_argument("--calib-rows", type=int, default=128, help="with --corpus: rows drawn across its domains")
     p.add_argument("--score-from", type=int, default=5)
     p.add_argument("--save-configs", action="store_true")
     args = parser.parse_args()
