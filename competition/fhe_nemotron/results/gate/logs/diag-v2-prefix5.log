@@ -1,0 +1,69 @@
+$ bash competition/fhe_nemotron/results/gate/scratch/diag2.sh
+# gpu: NVIDIA H100 80GB HBM3
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights:  16%|█▌        | 41/263 [00:00<00:00, 402.61it/s]
+Loading weights:  31%|███       | 82/263 [00:00<00:00, 317.82it/s]
+Loading weights:  44%|████▎     | 115/263 [00:00<00:00, 233.43it/s]
+Loading weights:  54%|█████▎    | 141/263 [00:00<00:00, 218.02it/s]
+Loading weights:  62%|██████▏   | 164/263 [00:00<00:00, 216.10it/s]
+Loading weights:  76%|███████▋  | 201/263 [00:00<00:00, 243.97it/s]
+Loading weights:  86%|████████▋ | 227/263 [00:00<00:00, 243.03it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 272.72it/s]
+[transformers] The following generation flags are not valid and may be ignored: ['top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+[transformers] `mamba_chunk_scan_combined` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+{"preset": "strict", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_strict_p5_cov0.5.json", "total_ckks_levels": 528, "estimated_refreshes_per_token": 48, "median_norm_var_ratio": 6.739546980026199, "p99_norm_var_ratio": 328.8421859356135}
+{"preset": "medium", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_medium_p5_cov0.5.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 6.739546980026199, "p99_norm_var_ratio": 328.8421859356135}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_relaxed_p5_cov0.5.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 6.739546980026199, "p99_norm_var_ratio": 328.8421859356135}
+{"preset": "strict", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_strict_p5_cov0.01.json", "total_ckks_levels": 528, "estimated_refreshes_per_token": 48, "median_norm_var_ratio": 25.999698299920055, "p99_norm_var_ratio": 5326.518494197534}
+{"preset": "medium", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_medium_p5_cov0.01.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 25.999698299920055, "p99_norm_var_ratio": 5326.518494197534}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_relaxed_p5_cov0.01.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 25.999698299920055, "p99_norm_var_ratio": 5326.518494197534}
+{"preset": "strict", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_strict_p5_cov0.json", "total_ckks_levels": 528, "estimated_refreshes_per_token": 48, "median_norm_var_ratio": 52.29191617761797, "p99_norm_var_ratio": 26687.778290546154}
+{"preset": "medium", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_medium_p5_cov0.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 52.29191617761797, "p99_norm_var_ratio": 26687.778290546154}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/diag-v2-prefix5/configs/fhe_circuit_config_relaxed_p5_cov0.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 52.29191617761797, "p99_norm_var_ratio": 26687.778290546154}
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 4670.14it/s]
+[transformers] The following generation flags are not valid and may be ignored: ['top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+[transformers] `mamba_chunk_scan_combined` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+{"wikitext_ppl": 12.104531277515866}
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 4045.22it/s]
+{"wikitext_ppl": 131072.00810807917}
+{"ablation": "m05:mlp", "ppl": 8730280.610045504}
+{"ablation": "m05:+norm", "ppl": 131072.00810807917}
+{"ablation": "m05:+attn", "ppl": 131072.00810807917}
+{"ablation": "m05:+mamba", "ppl": 131072.00810807917}
+{"ablation": "m05:mamba_silu", "ppl": 337013.7597106218}
+{"ablation": "m05:mamba_norm", "ppl": 87.40742350021544}
+{"ablation": "m05:mamba_decay", "ppl": 12.08482371834141}
+{"ablation": "m05:attn", "ppl": 131072.00810807917}
+{"ablation": "m05:norm", "ppl": 131072.00810807917}
+{"ablation": "m05:all_but_mamba_decay", "ppl": 131072.00810807917}
+{"ablation": "m05:all_but_attn", "ppl": 131072.00810807917}
+{"wikitext_ppl": 131072.00810807917}
+{"ablation": "m001:mlp", "ppl": 6148252.960060912}
+{"ablation": "m001:+norm", "ppl": 131072.00810807917}
+{"ablation": "m001:+attn", "ppl": 131072.00810807917}
+{"ablation": "m001:+mamba", "ppl": 131072.00810807917}
+{"ablation": "m001:mamba_silu", "ppl": 4326986.81071123}
+{"ablation": "m001:mamba_norm", "ppl": 13.472722665351418}
+{"ablation": "m001:mamba_decay", "ppl": 12.088970619738374}
+{"ablation": "m001:attn", "ppl": 131072.00810807917}
+{"ablation": "m001:norm", "ppl": 42.12613490060198}
+{"ablation": "m001:all_but_mamba_decay", "ppl": 131072.00810807917}
+{"ablation": "m001:all_but_attn", "ppl": 131072.00810807917}
+{"wikitext_ppl": 131072.00810807917}
+{"ablation": "m0:mlp", "ppl": 16133060.315750068}
+{"ablation": "m0:+norm", "ppl": 131072.00810807917}
+{"ablation": "m0:+attn", "ppl": 131072.00810807917}
+{"ablation": "m0:+mamba", "ppl": 131072.00810807917}
+{"ablation": "m0:mamba_silu", "ppl": 272191.33726635406}
+{"ablation": "m0:mamba_norm", "ppl": 13.183205035992007}
+{"ablation": "m0:mamba_decay", "ppl": 12.111469593374185}
+{"ablation": "m0:attn", "ppl": 131072.00810807917}
+{"ablation": "m0:norm", "ppl": 27.2718396485305}
+{"ablation": "m0:all_but_mamba_decay", "ppl": 131072.00810807917}
+{"ablation": "m0:all_but_attn", "ppl": 131072.00810807917}
+# rc=0 wall_s=204.4

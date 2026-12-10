@@ -1,0 +1,12 @@
+{"order": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], "lengths": [846, 831, 516, 510, 639, 291, 910, 1024, 293, 221], "outcome": "model.layers.40.mixer.norm: 26536/48248 non-finite input variance (calibrated so far: 61 sites)", "args": [{"shape": [10, 1024, 3136], "dtype": "torch.bfloat16"}], "kwargs": {"cache": "NoneType", "attention_mask": {"shape": [10, 1024], "dtype": "torch.int64", "per_row_unique": [[0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [1], [0, 1], [0, 1]]}}, "first_nonfinite_pos": [0, 0, 0, 0, 0, null, null, null, null, null], "prefix_mask_rows": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]}
+{"order": [9, 8, 7, 6, 5, 4, 3, 2, 1, 0], "lengths": [221, 293, 1024, 910, 291, 639, 510, 516, 831, 846], "outcome": "model.layers.40.mixer.norm: 26536/48248 non-finite input variance (calibrated so far: 61 sites)", "args": [{"shape": [10, 1024, 3136], "dtype": "torch.bfloat16"}], "kwargs": {"cache": "NoneType", "attention_mask": {"shape": [10, 1024], "dtype": "torch.int64", "per_row_unique": [[0, 1], [0, 1], [1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1]]}}, "first_nonfinite_pos": [null, null, null, null, null, 0, 0, 0, 0, 0], "prefix_mask_rows": [5, 5, 5, 5, 5, 5, 5, 5, 5, 5]}
+{"order": [0], "lengths": [846], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [1], "lengths": [831], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [2], "lengths": [516], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [3], "lengths": [510], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [4], "lengths": [639], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [5], "lengths": [291], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [6], "lengths": [910], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [7], "lengths": [1024], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [8], "lengths": [293], "outcome": "ok", "first_nonfinite_pos": [null]}
+{"order": [9], "lengths": [221], "outcome": "ok", "first_nonfinite_pos": [null]}

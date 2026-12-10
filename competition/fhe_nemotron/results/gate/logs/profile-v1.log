@@ -1,0 +1,352 @@
+$ bash -c 'set -e; python competition/fhe_nemotron/profile_activations.py --num-samples 256 --out $FHE_RUN_DIR/activation_telemetry.json; for c in 0.5 0; do python competition/fhe_nemotron/calibrate_ckks.py $FHE_RUN_DIR/activation_telemetry.json --out-dir $FHE_RUN_DIR/configs --coverage $c --suffix _cov$c; done'
+# gpu: NVIDIA H100 80GB HBM3
+
+Loading weights:   0%|          | 0/263 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 263/263 [00:00<00:00, 9222.18it/s]
+[transformers] The following generation flags are not valid and may be ignored: ['top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+
+Generating test split:   0%|          | 0/4358 [00:00<?, ? examples/s]
+Generating test split: 100%|██████████| 4358/4358 [00:00<00:00, 428515.96 examples/s]
+
+Generating train split:   0%|          | 0/1801350 [00:00<?, ? examples/s]
+Generating train split:   7%|▋         | 120000/1801350 [00:00<00:01, 1185283.65 examples/s]
+Generating train split:  15%|█▍        | 269000/1801350 [00:00<00:01, 1275524.02 examples/s]
+Generating train split:  22%|██▏       | 402000/1801350 [00:00<00:01, 1295019.47 examples/s]
+Generating train split:  31%|███       | 551000/1801350 [00:00<00:00, 1368895.68 examples/s]
+Generating train split:  42%|████▏     | 756000/1801350 [00:00<00:00, 1363357.20 examples/s]
+Generating train split:  50%|████▉     | 893000/1801350 [00:00<00:00, 1364472.19 examples/s]
+Generating train split:  61%|██████    | 1093675/1801350 [00:00<00:00, 1344484.09 examples/s]
+Generating train split:  69%|██████▉   | 1245675/1801350 [00:00<00:00, 1388639.61 examples/s]
+Generating train split:  80%|████████  | 1447675/1801350 [00:01<00:00, 1369172.08 examples/s]
+Generating train split:  92%|█████████▏| 1655675/1801350 [00:01<00:00, 1371761.87 examples/s]
+Generating train split: 100%|██████████| 1801350/1801350 [00:01<00:00, 1366879.11 examples/s]
+Generating train split: 100%|██████████| 1801350/1801350 [00:01<00:00, 1355213.63 examples/s]
+
+Generating validation split:   0%|          | 0/3760 [00:00<?, ? examples/s]
+Generating validation split: 100%|██████████| 3760/3760 [00:00<00:00, 707105.91 examples/s]
+
+Generating train split:   0%|          | 0/7473 [00:00<?, ? examples/s]
+Generating train split: 100%|██████████| 7473/7473 [00:00<00:00, 528959.66 examples/s]
+
+Generating test split:   0%|          | 0/1319 [00:00<?, ? examples/s]
+Generating test split: 100%|██████████| 1319/1319 [00:00<00:00, 263530.08 examples/s]
+
+Generating train split:   0%|          | 0/1119 [00:00<?, ? examples/s]
+Generating train split: 100%|██████████| 1119/1119 [00:00<00:00, 211139.78 examples/s]
+
+Generating test split:   0%|          | 0/1172 [00:00<?, ? examples/s]
+Generating test split: 100%|██████████| 1172/1172 [00:00<00:00, 246562.89 examples/s]
+
+Generating validation split:   0%|          | 0/299 [00:00<?, ? examples/s]
+Generating validation split: 100%|██████████| 299/299 [00:00<00:00, 82920.98 examples/s]
+[transformers] `mamba_chunk_scan_combined` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+{
+ "loaded_time_step_limit": [
+  0.0,
+  Infinity
+ ],
+ "tokens": 151527,
+ "dt_summary": {
+  "0": {
+   "u_min": -11.2188,
+   "u_max": 40.9375,
+   "dt_p50_median_over_heads": 0.0911681,
+   "dt_p99_max_over_heads": 37.875,
+   "dt_max": 40.9375,
+   "heads_with_p50_dt_above_0.1": 47,
+   "heads_with_max_dt_above_0.1": 86,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.505213,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "2": {
+   "u_min": -16.3438,
+   "u_max": 50.25,
+   "dt_p50_median_over_heads": 0.804168,
+   "dt_p99_max_over_heads": 34.0,
+   "dt_max": 50.25,
+   "heads_with_p50_dt_above_0.1": 60,
+   "heads_with_max_dt_above_0.1": 93,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.619408,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "4": {
+   "u_min": -16.0312,
+   "u_max": 26.25,
+   "dt_p50_median_over_heads": 1.17164,
+   "dt_p99_max_over_heads": 18.9688,
+   "dt_max": 26.25,
+   "heads_with_p50_dt_above_0.1": 63,
+   "heads_with_max_dt_above_0.1": 89,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.642517,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "6": {
+   "u_min": -15.6875,
+   "u_max": 43.0,
+   "dt_p50_median_over_heads": 0.262561,
+   "dt_p99_max_over_heads": 31.5,
+   "dt_max": 43.0,
+   "heads_with_p50_dt_above_0.1": 50,
+   "heads_with_max_dt_above_0.1": 92,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.535636,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "7": {
+   "u_min": -19.3125,
+   "u_max": 21.666,
+   "dt_p50_median_over_heads": 0.096323,
+   "dt_p99_max_over_heads": 14.3125,
+   "dt_max": 21.666,
+   "heads_with_p50_dt_above_0.1": 47,
+   "heads_with_max_dt_above_0.1": 79,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.458201,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "9": {
+   "u_min": -16.5,
+   "u_max": 15.7188,
+   "dt_p50_median_over_heads": 0.021768,
+   "dt_p99_max_over_heads": 11.3125,
+   "dt_max": 15.7188,
+   "heads_with_p50_dt_above_0.1": 33,
+   "heads_with_max_dt_above_0.1": 84,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.362498,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "11": {
+   "u_min": -15.25,
+   "u_max": 30.125,
+   "dt_p50_median_over_heads": 0.082524,
+   "dt_p99_max_over_heads": 23.5,
+   "dt_max": 30.125,
+   "heads_with_p50_dt_above_0.1": 46,
+   "heads_with_max_dt_above_0.1": 94,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.493442,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "14": {
+   "u_min": -15.4062,
+   "u_max": 27.2734,
+   "dt_p50_median_over_heads": 0.100626,
+   "dt_p99_max_over_heads": 8.26588,
+   "dt_max": 27.2734,
+   "heads_with_p50_dt_above_0.1": 48,
+   "heads_with_max_dt_above_0.1": 83,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.480613,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "16": {
+   "u_min": -15.1875,
+   "u_max": 15.7188,
+   "dt_p50_median_over_heads": 0.0387218,
+   "dt_p99_max_over_heads": 5.23192,
+   "dt_max": 15.7188,
+   "heads_with_p50_dt_above_0.1": 41,
+   "heads_with_max_dt_above_0.1": 91,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.424278,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "19": {
+   "u_min": -13.5938,
+   "u_max": 18.2891,
+   "dt_p50_median_over_heads": 0.151488,
+   "dt_p99_max_over_heads": 5.162,
+   "dt_max": 18.2891,
+   "heads_with_p50_dt_above_0.1": 53,
+   "heads_with_max_dt_above_0.1": 81,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.4939,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "21": {
+   "u_min": -14.9375,
+   "u_max": 22.7969,
+   "dt_p50_median_over_heads": 0.00731579,
+   "dt_p99_max_over_heads": 6.8214,
+   "dt_max": 22.7969,
+   "heads_with_p50_dt_above_0.1": 33,
+   "heads_with_max_dt_above_0.1": 78,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.352292,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "23": {
+   "u_min": -14.3438,
+   "u_max": 13.4453,
+   "dt_p50_median_over_heads": 0.287093,
+   "dt_p99_max_over_heads": 9.59382,
+   "dt_max": 13.4453,
+   "heads_with_p50_dt_above_0.1": 61,
+   "heads_with_max_dt_above_0.1": 94,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.611398,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "26": {
+   "u_min": -15.9922,
+   "u_max": 17.7969,
+   "dt_p50_median_over_heads": 0.0170596,
+   "dt_p99_max_over_heads": 6.01806,
+   "dt_max": 17.7969,
+   "heads_with_p50_dt_above_0.1": 31,
+   "heads_with_max_dt_above_0.1": 82,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.312222,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "28": {
+   "u_min": -13.5,
+   "u_max": 13.25,
+   "dt_p50_median_over_heads": 0.135822,
+   "dt_p99_max_over_heads": 5.81549,
+   "dt_max": 13.25,
+   "heads_with_p50_dt_above_0.1": 53,
+   "heads_with_max_dt_above_0.1": 95,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.504582,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "30": {
+   "u_min": -14.5,
+   "u_max": 26.6719,
+   "dt_p50_median_over_heads": 0.0158489,
+   "dt_p99_max_over_heads": 13.5625,
+   "dt_max": 26.6719,
+   "heads_with_p50_dt_above_0.1": 22,
+   "heads_with_max_dt_above_0.1": 94,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.273679,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "31": {
+   "u_min": -16.0938,
+   "u_max": 24.7969,
+   "dt_p50_median_over_heads": 0.00611623,
+   "dt_p99_max_over_heads": 15.3125,
+   "dt_max": 24.7969,
+   "heads_with_p50_dt_above_0.1": 31,
+   "heads_with_max_dt_above_0.1": 95,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.305647,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "34": {
+   "u_min": -14.8438,
+   "u_max": 17.6719,
+   "dt_p50_median_over_heads": 0.00979394,
+   "dt_p99_max_over_heads": 6.54441,
+   "dt_max": 17.6719,
+   "heads_with_p50_dt_above_0.1": 22,
+   "heads_with_max_dt_above_0.1": 96,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.238937,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "35": {
+   "u_min": -15.9375,
+   "u_max": 22.6875,
+   "dt_p50_median_over_heads": 0.0101033,
+   "dt_p99_max_over_heads": 14.5938,
+   "dt_max": 22.6875,
+   "heads_with_p50_dt_above_0.1": 13,
+   "heads_with_max_dt_above_0.1": 84,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.218634,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "36": {
+   "u_min": -19.0,
+   "u_max": 26.0625,
+   "dt_p50_median_over_heads": 0.0122215,
+   "dt_p99_max_over_heads": 14.3281,
+   "dt_max": 26.0625,
+   "heads_with_p50_dt_above_0.1": 23,
+   "heads_with_max_dt_above_0.1": 90,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.264128,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "38": {
+   "u_min": -17.625,
+   "u_max": 38.9375,
+   "dt_p50_median_over_heads": 0.0148382,
+   "dt_p99_max_over_heads": 13.3438,
+   "dt_max": 38.9375,
+   "heads_with_p50_dt_above_0.1": 26,
+   "heads_with_max_dt_above_0.1": 91,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.289585,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  },
+  "40": {
+   "u_min": -18.75,
+   "u_max": 13.9297,
+   "dt_p50_median_over_heads": 0.014695,
+   "dt_p99_max_over_heads": 8.26588,
+   "dt_max": 13.9297,
+   "heads_with_p50_dt_above_0.1": 27,
+   "heads_with_max_dt_above_0.1": 92,
+   "frac_tokens_dt_above_0.1_mean_over_heads": 0.30435,
+   "time_step_limit": [
+    0.0,
+    Infinity
+   ]
+  }
+ }
+}
+{"preset": "strict", "path": "/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_strict_cov0.5.json", "total_ckks_levels": 528, "estimated_refreshes_per_token": 48, "median_norm_var_ratio": 8.209928844590031, "p99_norm_var_ratio": 389.3231652467519}
+{"preset": "medium", "path": "/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_medium_cov0.5.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 8.209928844590031, "p99_norm_var_ratio": 389.3231652467519}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_relaxed_cov0.5.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 8.209928844590031, "p99_norm_var_ratio": 389.3231652467519}
+{"preset": "strict", "path": "/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_strict_cov0.json", "total_ckks_levels": 528, "estimated_refreshes_per_token": 48, "median_norm_var_ratio": 75.11286265628088, "p99_norm_var_ratio": 59497.86835783121}
+{"preset": "medium", "path": "/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_medium_cov0.json", "total_ckks_levels": 617, "estimated_refreshes_per_token": 57, "median_norm_var_ratio": 75.11286265628088, "p99_norm_var_ratio": 59497.86835783121}
+{"preset": "relaxed", "path": "/mnt/fhe/runs/profile-v1/configs/fhe_circuit_config_relaxed_cov0.json", "total_ckks_levels": 727, "estimated_refreshes_per_token": 67, "median_norm_var_ratio": 75.11286265628088, "p99_norm_var_ratio": 59497.86835783121}
+# rc=0 wall_s=103.8
