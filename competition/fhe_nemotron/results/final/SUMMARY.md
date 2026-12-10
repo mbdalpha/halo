@@ -65,6 +65,10 @@ miss (p = 0.18 on 100 items) was not noise. WikiText perplexity is 2.5% higher (
 comes from training, not from the circuit. The trained model under P1 scores 80.3 on IFEval, within 1.7 of its own
 stock ops (p = 0.86).
 
+Two recovery rounds (`IFEVAL_RECOVERY.md`) tried checkpoints, soups toward base and 464 steps of
+`instruction_following` distillation. None closed the gap. The best of 18 screened candidates implies a 3-seed IFEval
+drop of 3.3, so the submitted model stays `028bf61e`.
+
 ## What the base-FHE rerun shows
 
 The earlier base-FHE number (`../eval/base_seed0_both_medium.json`, all metrics 0.0) ran before the cached-decoding fix

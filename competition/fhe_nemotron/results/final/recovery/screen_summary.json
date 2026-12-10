@@ -6,7 +6,7 @@
  "screen_settings": "stock IFEval union at batch 128 on one H200; seed-0 ARC-C and WikiText; P1 calibrated on each candidate (128 corpus calib rows), IFEval seed 0 under P1 only when the union reached 82.0",
  "candidates": [
   {
-   "name": "soup0",
+   "name": "screen/soup0",
    "label": "028bf61e (t = 0, control)",
    "report": "screen/soup0.json",
    "candidate": "light:soup:0",
@@ -18,7 +18,7 @@
    "p1_ifeval_s0": null
   },
   {
-   "name": "soup0.1",
+   "name": "screen/soup0.1",
    "label": "Soup t = 0.10",
    "report": "screen/soup0.1.json",
    "candidate": "soup:0.1",
@@ -42,7 +42,7 @@
    "sign_test_p": 0.01463329792022705
   },
   {
-   "name": "soup0.15",
+   "name": "screen/soup0.15",
    "label": "Soup t = 0.15",
    "report": "screen/soup0.15.json",
    "candidate": "soup:0.15",
@@ -66,7 +66,7 @@
    "sign_test_p": 0.010622024536132812
   },
   {
-   "name": "soup0.2",
+   "name": "screen/soup0.2",
    "label": "Soup t = 0.20",
    "report": "screen/soup0.2.json",
    "candidate": "soup:0.2",
@@ -90,7 +90,7 @@
    "sign_test_p": 0.022655844688415527
   },
   {
-   "name": "soup0.25",
+   "name": "screen/soup0.25",
    "label": "Soup t = 0.25",
    "report": "screen/soup0.25.json",
    "candidate": "soup:0.25",
@@ -114,7 +114,7 @@
    "sign_test_p": 0.01181793212890625
   },
   {
-   "name": "ckpt-checkpoint-step500",
+   "name": "screen/ckpt-checkpoint-step500",
    "label": "Full run, step 500",
    "report": "screen/ckpt-checkpoint-step500.json",
    "candidate": "ckpt:/mnt/fhe/runs/full-p1/checkpoint-step500",
@@ -138,7 +138,7 @@
    "sign_test_p": 4.9233436584472656e-05
   },
   {
-   "name": "ckpt-checkpoint-step1000",
+   "name": "screen/ckpt-checkpoint-step1000",
    "label": "Full run, step 1000",
    "report": "screen/ckpt-checkpoint-step1000.json",
    "candidate": "ckpt:/mnt/fhe/runs/full-p1/checkpoint-step1000",
@@ -162,7 +162,7 @@
    "sign_test_p": 0.0005335211753845215
   },
   {
-   "name": "ckpt-checkpoint-step1500",
+   "name": "screen/ckpt-checkpoint-step1500",
    "label": "Full run, step 1500",
    "report": "screen/ckpt-checkpoint-step1500.json",
    "candidate": "ckpt:/mnt/fhe/runs/full-p1/checkpoint-step1500",
@@ -186,7 +186,7 @@
    "sign_test_p": 0.004077315330505371
   },
   {
-   "name": "rec200",
+   "name": "train/screen_rec200",
    "label": "Recovery run, 200 steps (R)",
    "report": "train/screen_rec200.json",
    "candidate": "soup:0",
@@ -210,7 +210,7 @@
    "sign_test_p": 0.04138946533203125
   },
   {
-   "name": "combo-ifeval-rec-train-s1-t0.2",
+   "name": "screen3/combo-ifeval-rec-train-s1-t0.2",
    "label": "R + soup t = 0.20",
    "report": "screen3/combo-ifeval-rec-train-s1-t0.2.json",
    "candidate": "combo:/mnt/fhe/runs/ifeval-rec-train/checkpoint:1:0.2",
@@ -234,7 +234,7 @@
    "sign_test_p": 0.11531829833984375
   },
   {
-   "name": "combo-ifeval-rec-train-s2-t0",
+   "name": "screen3/combo-ifeval-rec-train-s2-t0",
    "label": "028 + 2 (R - 028)",
    "report": "screen3/combo-ifeval-rec-train-s2-t0.json",
    "candidate": "combo:/mnt/fhe/runs/ifeval-rec-train/checkpoint:2:0",
@@ -258,7 +258,7 @@
    "sign_test_p": 0.022655844688415527
   },
   {
-   "name": "combo-ifeval-rec-train-s2-t0.2",
+   "name": "screen3/combo-ifeval-rec-train-s2-t0.2",
    "label": "028 + 2 (R - 028), soup t = 0.20",
    "report": "screen3/combo-ifeval-rec-train-s2-t0.2.json",
    "candidate": "combo:/mnt/fhe/runs/ifeval-rec-train/checkpoint:2:0.2",
@@ -282,7 +282,7 @@
    "sign_test_p": 0.043285250663757324
   },
   {
-   "name": "combo-ifeval-rec-train-s3-t0",
+   "name": "screen3/combo-ifeval-rec-train-s3-t0",
    "label": "028 + 3 (R - 028)",
    "report": "screen3/combo-ifeval-rec-train-s3-t0.json",
    "candidate": "combo:/mnt/fhe/runs/ifeval-rec-train/checkpoint:3:0",
@@ -304,6 +304,150 @@
    "gained": 11,
    "lost": 24,
    "sign_test_p": 0.04095959151163697
+  },
+  {
+   "name": "train2/screen/combo-ifeval-rec2-s1-t0",
+   "label": "R2 at step 200",
+   "report": "train2/screen/combo-ifeval-rec2-s1-t0.json",
+   "candidate": "combo:/mnt/fhe/runs/ifeval-rec2/checkpoint-step200:1:0",
+   "stock_arc_s0": 86.0,
+   "stock_ppl_s0": 13.687170698856042,
+   "p1_arc_s0": 82.0,
+   "p1_ppl_s0": 14.12741506809338,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": 81.0,
+   "ifeval_union": 82.11382113821138,
+   "implied_ifeval_per_seed": {
+    "0": 83.0,
+    "1": 85.0,
+    "2": 79.0
+   },
+   "implied_ifeval_3seed_mean": 82.33333333333333,
+   "implied_ifeval_delta": -4.666666666666671,
+   "passes_check4_ifeval": false,
+   "gained": 6,
+   "lost": 16,
+   "sign_test_p": 0.052478790283203125
+  },
+  {
+   "name": "train2/screen/combo-ifeval-rec2-s0.8-t0.2",
+   "label": "R2 at step 200, soup t = 0.20",
+   "report": "train2/screen/combo-ifeval-rec2-s0.8-t0.2.json",
+   "candidate": "combo:/mnt/fhe/runs/ifeval-rec2/checkpoint-step200:0.8:0.2",
+   "stock_arc_s0": 86.8,
+   "stock_ppl_s0": 13.508481247279507,
+   "p1_arc_s0": 80.0,
+   "p1_ppl_s0": 14.191144793011503,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": null,
+   "ifeval_union": 80.08130081300813,
+   "implied_ifeval_per_seed": {
+    "0": 80.0,
+    "1": 84.0,
+    "2": 77.0
+   },
+   "implied_ifeval_3seed_mean": 80.33333333333333,
+   "implied_ifeval_delta": -6.666666666666671,
+   "passes_check4_ifeval": false,
+   "gained": 3,
+   "lost": 18,
+   "sign_test_p": 0.0014896392822265625
+  },
+  {
+   "name": "train2/screen/soup0",
+   "label": "R2 (R + 264 steps)",
+   "report": "train2/screen/soup0.json",
+   "candidate": "soup:0",
+   "stock_arc_s0": 86.0,
+   "stock_ppl_s0": 13.68574360846081,
+   "p1_arc_s0": 82.4,
+   "p1_ppl_s0": 14.120153156559347,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": 80.0,
+   "ifeval_union": 82.11382113821138,
+   "implied_ifeval_per_seed": {
+    "0": 81.0,
+    "1": 83.0,
+    "2": 83.0
+   },
+   "implied_ifeval_3seed_mean": 82.33333333333333,
+   "implied_ifeval_delta": -4.666666666666671,
+   "passes_check4_ifeval": false,
+   "gained": 4,
+   "lost": 14,
+   "sign_test_p": 0.0308837890625
+  },
+  {
+   "name": "train2/screen/soup0.15",
+   "label": "R2, soup t = 0.15",
+   "report": "train2/screen/soup0.15.json",
+   "candidate": "soup:0.15",
+   "stock_arc_s0": 86.4,
+   "stock_ppl_s0": 13.543589675122176,
+   "p1_arc_s0": 80.4,
+   "p1_ppl_s0": 14.153965319082417,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": 80.0,
+   "ifeval_union": 82.52032520325203,
+   "implied_ifeval_per_seed": {
+    "0": 84.0,
+    "1": 88.0,
+    "2": 79.0
+   },
+   "implied_ifeval_3seed_mean": 83.66666666666667,
+   "implied_ifeval_delta": -3.3333333333333286,
+   "passes_check4_ifeval": false,
+   "gained": 6,
+   "lost": 15,
+   "sign_test_p": 0.0783538818359375
+  },
+  {
+   "name": "train2/screen/soup0.2",
+   "label": "R2, soup t = 0.20",
+   "report": "train2/screen/soup0.2.json",
+   "candidate": "soup:0.2",
+   "stock_arc_s0": 86.4,
+   "stock_ppl_s0": 13.508756962361357,
+   "p1_arc_s0": 80.0,
+   "p1_ppl_s0": 14.189897945395261,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": 77.0,
+   "ifeval_union": 82.11382113821138,
+   "implied_ifeval_per_seed": {
+    "0": 84.0,
+    "1": 84.0,
+    "2": 80.0
+   },
+   "implied_ifeval_3seed_mean": 82.66666666666667,
+   "implied_ifeval_delta": -4.333333333333329,
+   "passes_check4_ifeval": false,
+   "gained": 4,
+   "lost": 14,
+   "sign_test_p": 0.0308837890625
+  },
+  {
+   "name": "train2/screen/soup0.25",
+   "label": "R2, soup t = 0.25",
+   "report": "train2/screen/soup0.25.json",
+   "candidate": "soup:0.25",
+   "stock_arc_s0": 87.2,
+   "stock_ppl_s0": 13.468675547972484,
+   "p1_arc_s0": 79.2,
+   "p1_ppl_s0": 14.233673108972248,
+   "p1_nonfinite_windows_s0": 0,
+   "p1_ifeval_s0": null,
+   "ifeval_union": 80.89430894308943,
+   "implied_ifeval_per_seed": {
+    "0": 82.0,
+    "1": 86.0,
+    "2": 77.0
+   },
+   "implied_ifeval_3seed_mean": 81.66666666666667,
+   "implied_ifeval_delta": -5.333333333333329,
+   "passes_check4_ifeval": false,
+   "gained": 5,
+   "lost": 18,
+   "sign_test_p": 0.010622024536132812
   }
  ]
 }

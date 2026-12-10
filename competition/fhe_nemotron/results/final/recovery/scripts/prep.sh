@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The screen's winner as a checkpoint, calibrated on itself. With T or X, writes the combination
-# trained + S * (X - trained) + T * (base - trained) (recovery.py soup; trained = the full run's final checkpoint) to
-# $FHE_RUN_DIR/checkpoint; otherwise uses CKPT. Then results/full/scripts/recal.sh's calibration (128 corpus calib
+# trained + S * (X - trained) + T * (base - trained) (recovery.py soup; trained = TRAINED, the screen's --trained,
+# default the full run's final checkpoint) to $FHE_RUN_DIR/checkpoint; otherwise uses CKPT.
+# Then results/full/scripts/recal.sh's calibration (128 corpus calib
 # rows, 32 WikiText-103 windows, KL to its own stock ops) of the five circuits the 028bf61e repo ships, and their CKKS
 # budgets. 128 calibration rows need an H200.
 set -euo pipefail
@@ -12,7 +13,7 @@ A=act:lsq,relu2_margin:3
 if [ -n "${T:-}${X:-}" ]; then
   XS=()
   [ -n "${X:-}" ] && XS=(--x "$X" --s "${S:-1}")
-  python $G/results/final/recovery/scripts/recovery.py soup --trained /mnt/fhe/runs/full-p1/checkpoint \
+  python $G/results/final/recovery/scripts/recovery.py soup --trained "${TRAINED:-/mnt/fhe/runs/full-p1/checkpoint}" \
     --t "${T:-0}" "${XS[@]}" --out "$R/checkpoint"
   CKPT=$R/checkpoint
 fi
