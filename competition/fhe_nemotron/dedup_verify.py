@@ -430,35 +430,38 @@ def minhash_near_duplicates(
     texts: list[str],
     *,
     threshold: float = 0.8,
-    shingle: int = 5,
+    shingle_chars: int = 9,
+    min_chars: int = 120,
     bands: int = 16,
     rows_per_band: int = 8,
     seed: int = 0,
 ) -> set[int]:
-    """Indices of texts that near-duplicate an earlier text (MinHash LSH over word shingles).
+    """Indices of texts that near-duplicate an earlier text (MinHash LSH over character shingles).
 
-    Candidates from LSH banding are confirmed by the signature's estimated Jaccard >= `threshold`;
-    the first occurrence of each cluster is kept.
+    Character shingles of NFKC-lowercased, whitespace-collapsed text work for any script (CJK and Cyrillic
+    included). Each of the `bands * rows_per_band` hash functions is multiply-shift hashing
+    (`(a * x + b) mod 2^64 >> 32`, `a` odd), a universal family, so the per-function minima are independent.
+    Candidates from LSH banding are confirmed by the signature's estimated Jaccard >= `threshold`; the first
+    occurrence of each cluster is kept.
     """
     import numpy as np
 
     num_perm = bands * rows_per_band
-    prime = np.uint64((1 << 61) - 1)
     rng = np.random.default_rng(seed)
-    a = rng.integers(1, 1 << 30, size=num_perm, dtype=np.uint64)
-    b = rng.integers(0, 1 << 30, size=num_perm, dtype=np.uint64)
-    sigs = np.full((len(texts), num_perm), np.iinfo(np.uint64).max, dtype=np.uint64)
+    a = rng.integers(0, 2**63, size=num_perm, dtype=np.uint64) * np.uint64(2) + np.uint64(1)
+    b = rng.integers(0, 2**63, size=num_perm, dtype=np.uint64)
+    sigs = np.zeros((len(texts), num_perm), dtype=np.uint64)
     has_sig = np.zeros(len(texts), dtype=bool)
-    for i, t in enumerate(texts):
-        words = _WORD_RE.findall(unicodedata.normalize("NFKC", t).lower())
-        if len(words) < shingle:
-            continue
-        sh = {" ".join(words[j : j + shingle]) for j in range(len(words) - shingle + 1)}
-        # 30-bit shingle hashes keep a*x+b below 2^61, so uint64 arithmetic cannot overflow.
-        x = np.fromiter((int.from_bytes(hashlib.blake2b(s.encode(), digest_size=4).digest(), "little") >> 2
-                         for s in sh), dtype=np.uint64, count=len(sh))
-        sigs[i] = ((np.outer(x, a) + b) % prime).min(axis=0)
-        has_sig[i] = True
+    with np.errstate(over="ignore"):
+        for i, t in enumerate(texts):
+            s = _WS_RE.sub(" ", unicodedata.normalize("NFKC", t).lower()).strip()
+            if len(s) < min_chars:  # too few shingles for a meaningful estimate; exact dedup covers these
+                continue
+            sh = {s[j : j + shingle_chars] for j in range(len(s) - shingle_chars + 1)}
+            x = np.fromiter((int.from_bytes(hashlib.blake2b(g.encode(), digest_size=8).digest(), "little")
+                             for g in sh), dtype=np.uint64, count=len(sh))
+            sigs[i] = ((x[:, None] * a + b) >> np.uint64(32)).min(axis=0)
+            has_sig[i] = True
 
     dups: set[int] = set()
     for band in range(bands):

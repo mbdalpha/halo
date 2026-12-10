@@ -1,0 +1,211 @@
+{
+  "schema_version": 2,
+  "timestamp_utc": "2026-12-10T00:16:32Z",
+  "tool": "competition/fhe_nemotron/dedup_verify.py",
+  "benchmarks": {
+    "arc_challenge_test": {
+      "item_count": 1172,
+      "normalized_sha256": "36949035a1827501a155bcd67940d34f773e31d1b4c7673e3872d6d5c5377b78"
+    },
+    "fresh_eval_v1": {
+      "item_count": 300,
+      "normalized_sha256": "7e8e7e2292b8455a3874291f361160d2db0b4109be9516ca34e867f0405fd946"
+    },
+    "gsm8k_test": {
+      "item_count": 1319,
+      "normalized_sha256": "ef6383794451c02a25251b631d4487686049cb8b82f6414f7caf6e528b8c60a2"
+    },
+    "ifeval": {
+      "item_count": 541,
+      "normalized_sha256": "9e5316a7ac6c58a8db2f56060f36a23a64bfc3ce3e2792fb7dcfcd18d34da6bf"
+    },
+    "wikitext103_test": {
+      "item_count": 4358,
+      "normalized_sha256": "f18b95bdd94f0d8b517993fbe5f21152ebf737dad1daed68b7b908d231e53fac"
+    }
+  },
+  "pre_audit_filters": {
+    "rows_in": 88864,
+    "dropped_over_max_tokens": 1249,
+    "max_tokens": 2048,
+    "internal_exact_duplicates": 84,
+    "internal_minhash_near_duplicates": 487,
+    "minhash": {
+      "shingle": "9-char shingles of user turns (NFKC, lowercased)",
+      "num_perm": 128,
+      "bands": 16,
+      "rows_per_band": 8,
+      "jaccard_threshold": 0.8
+    }
+  },
+  "pass1_remove": {
+    "config": {
+      "ngram_size": 13,
+      "min_ngram_hits": 1,
+      "jaccard_threshold": 0.15,
+      "dedup_internal": true,
+      "enforce_chat_schema": true
+    },
+    "counts": {
+      "input_rows": 87044,
+      "kept_rows": 87034,
+      "removed_total": 10,
+      "removed_contaminated": 10,
+      "removed_exact_overlap": 0,
+      "removed_ngram13_overlap": 10,
+      "removed_jaccard_overlap": 0,
+      "removed_internal_duplicates": 0,
+      "removed_quality_invalid": 0
+    },
+    "contamination_by_eval_source": {
+      "ifeval": 2,
+      "wikitext103_test": 8
+    },
+    "post_clean_verification": {
+      "verified": true,
+      "exact_overlaps": 0,
+      "ngram13_overlaps": 0,
+      "jaccard_overlaps": 0
+    },
+    "sample_flagged_rows": [
+      {
+        "row_index": 12013,
+        "source": "HuggingFaceTB/smoltalk2:SFT/tulu_3_sft_personas_instruction_following_no_think",
+        "exact_sources": [],
+        "ngram_sources": [
+          "ifeval"
+        ],
+        "max_ngram13_hits": 3,
+        "max_ngram13_jaccard": 0.013043
+      },
+      {
+        "row_index": 14501,
+        "source": "HuggingFaceTB/smoltalk2:SFT/tulu_3_sft_personas_instruction_following_no_think",
+        "exact_sources": [],
+        "ngram_sources": [
+          "ifeval"
+        ],
+        "max_ngram13_hits": 1,
+        "max_ngram13_jaccard": 0.006944
+      },
+      {
+        "row_index": 48993,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 16,
+        "max_ngram13_jaccard": 0.053333
+      },
+      {
+        "row_index": 49260,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 3,
+        "max_ngram13_jaccard": 0.003989
+      },
+      {
+        "row_index": 49261,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 1,
+        "max_ngram13_jaccard": 0.001832
+      },
+      {
+        "row_index": 49441,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 67,
+        "max_ngram13_jaccard": 0.100149
+      },
+      {
+        "row_index": 49709,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 2,
+        "max_ngram13_jaccard": 0.004274
+      },
+      {
+        "row_index": 49812,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 2,
+        "max_ngram13_jaccard": 0.002813
+      },
+      {
+        "row_index": 49822,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 4,
+        "max_ngram13_jaccard": 0.005479
+      },
+      {
+        "row_index": 50095,
+        "source": "Salesforce/wikitext:wikitext-103-raw-v1/train",
+        "exact_sources": [],
+        "ngram_sources": [
+          "wikitext103_test"
+        ],
+        "max_ngram13_hits": 1,
+        "max_ngram13_jaccard": 0.001339
+      }
+    ]
+  },
+  "final_reaudit": {
+    "train": {
+      "file_sha256": "080812a404f5552cacc19745d4ead42a97dcf5cb8f14c3adaa1ea0034fcabe39",
+      "counts": {
+        "input_rows": 85036,
+        "kept_rows": 85036,
+        "removed_total": 0,
+        "removed_contaminated": 0,
+        "removed_exact_overlap": 0,
+        "removed_ngram13_overlap": 0,
+        "removed_jaccard_overlap": 0,
+        "removed_internal_duplicates": 0,
+        "removed_quality_invalid": 0
+      },
+      "exact_overlaps": 0,
+      "ngram13_overlaps": 0,
+      "jaccard_overlaps": 0
+    },
+    "calib": {
+      "file_sha256": "4f90b7721316517f01fce398062f3edfc1a2462efc1d2d4ab6e45439dd47097f",
+      "counts": {
+        "input_rows": 1938,
+        "kept_rows": 1938,
+        "removed_total": 0,
+        "removed_contaminated": 0,
+        "removed_exact_overlap": 0,
+        "removed_ngram13_overlap": 0,
+        "removed_jaccard_overlap": 0,
+        "removed_internal_duplicates": 0,
+        "removed_quality_invalid": 0
+      },
+      "exact_overlaps": 0,
+      "ngram13_overlaps": 0,
+      "jaccard_overlaps": 0
+    }
+  },
+  "final_overlaps_total": 0,
+  "train_calib_row_hash_overlap": 0
+}

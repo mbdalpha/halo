@@ -18,6 +18,7 @@ import re
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -255,18 +256,23 @@ class SpendLedger:
     prices: dict[str, tuple[float, float]]
     per_model: dict[str, dict[str, float]] = field(default_factory=dict)
     reserved_usd: float = 0.0
-    lock: threading.Lock = field(default_factory=threading.Lock)
+    # Spend billed but never settled (a run killed before its ledger was saved), as upper-bound estimates.
+    adjustments: list[dict[str, Any]] = field(default_factory=list)
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    _settled_since_save: int = 0
 
     @classmethod
     def load(cls, path: Path, cap_usd: float, prices: dict[str, tuple[float, float]]) -> "SpendLedger":
         led = cls(path=path, cap_usd=cap_usd, prices=prices)
         if path.is_file():
-            led.per_model = json.loads(path.read_text())["per_model"]
+            data = json.loads(path.read_text())
+            led.per_model = data["per_model"]
+            led.adjustments = data.get("adjustments", [])
         return led
 
     @property
     def spent_usd(self) -> float:
-        return sum(v["usd"] for v in self.per_model.values())
+        return sum(v["usd"] for v in self.per_model.values()) + sum(a["usd"] for a in self.adjustments)
 
     def _cost(self, model: str, prompt_toks: int, completion_toks: int) -> float:
         p_in, p_out = self.prices[model]
@@ -299,10 +305,14 @@ class SpendLedger:
             m["reasoning_tokens"] += reasoning
             m["usd"] += self._cost(model, pt, ct)
             m["stages"][stage] = m["stages"].get(stage, 0) + 1
+            self._settled_since_save += 1
+            if self._settled_since_save >= 50:
+                self.save()
 
     def receipt(self) -> dict[str, Any]:
         with self.lock:
             per_model = json.loads(json.dumps(self.per_model))
+            adjustments = list(self.adjustments)
         tot = lambda k: sum(v[k] for v in per_model.values())  # noqa: E731
         return {
             "provider": "Nebius Token Factory",
@@ -314,17 +324,19 @@ class SpendLedger:
             },
             "cap_usd": self.cap_usd,
             "per_model": per_model,
+            "adjustments": adjustments,
             "totals": {
                 "requests": tot("requests"),
                 "prompt_tokens": tot("prompt_tokens"),
                 "cached_prompt_tokens": tot("cached_prompt_tokens"),
                 "completion_tokens": tot("completion_tokens"),
                 "reasoning_tokens": tot("reasoning_tokens"),
-                "estimated_usd": round(tot("usd"), 4),
+                "estimated_usd": round(tot("usd") + sum(a["usd"] for a in adjustments), 4),
             },
         }
 
     def save(self) -> None:
+        self._settled_since_save = 0
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.receipt(), indent=2) + "\n")
         tmp.replace(self.path)
@@ -405,6 +417,8 @@ async def _fan_out(items: list[Any], fn, concurrency: int, on_done, budget_stop:
         if done % 500 == 0:
             print(f"[nebius:{label}] {done}/{total} calls, {time.time() - t0:.0f}s", flush=True)
 
+    # asyncio.to_thread uses the loop's default executor, which caps at min(32, cpus + 4) threads.
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=concurrency))
     await asyncio.gather(*(one(x) for x in items))
 
 
@@ -471,21 +485,48 @@ def author_prompts(client: NebiusClient, target_prompts: int, ckpt: Path, *, see
     return have[:target_prompts]
 
 
+# Retry pass for prompts whose first answer was truncated or failed (smoke-scale full run, 2026-12-09: 26% of
+# first answers hit max_tokens, mostly Nemotron reasoning eating the budget). The brevity hint goes to the teacher
+# only; the stored row keeps the original system prompt.
+RETRY_MODEL = ("openai/gpt-oss-120b", {"reasoning_effort": "low"})
+RETRY_HINT = "Answer completely but concisely (well under 1,200 words)."
+
+
 def answer_prompts(client: NebiusClient, prompts: list[dict[str, Any]], ckpt: Path, *,
                    concurrency: int, max_tokens: int = 2048) -> list[dict[str, Any]]:
-    """Stage 2: teacher answers (resumable). Returns raw answer records."""
+    """Stage 2: teacher answers, then one retry pass on truncated/failed prompts (resumable).
+
+    The checkpoint is append-only; a later record for a prompt supersedes an earlier one.
+    """
     have = {r["prompt_id"]: r for r in _read_jsonl(ckpt)}
-    pending = [p for p in prompts if p["prompt_id"] not in have]
+    retried = {pid for pid, r in have.items() if r.get("retry")}
+    first = [p for p in prompts if p["prompt_id"] not in have]
+    _answer_pass(client, first, ckpt, have, concurrency=concurrency, max_tokens=max_tokens, retry=False)
+    again = [p for p in prompts if p["prompt_id"] not in retried
+             and (have.get(p["prompt_id"]) or {}).get("finish_reason") != "stop"]
+    print(f"[nebius:teacher] retry pass on {len(again)} truncated/failed prompts", flush=True)
+    _answer_pass(client, again, ckpt, have, concurrency=concurrency, max_tokens=max_tokens, retry=True)
+    return [have[p["prompt_id"]] for p in prompts if p["prompt_id"] in have]
+
+
+def _answer_pass(client: NebiusClient, pending: list[dict[str, Any]], ckpt: Path, have: dict[str, Any], *,
+                 concurrency: int, max_tokens: int, retry: bool) -> None:
     lock = threading.Lock()
     stop = threading.Event()
     shares = [t[1] for t in TEACHER_MODELS]
 
     def call(p: dict[str, Any]) -> dict[str, Any] | None:
-        model, _, extra = TEACHER_MODELS[random.Random(p["prompt_id"]).choices(range(len(shares)), shares)[0]]
-        msgs = ([{"role": "system", "content": p["system_prompt"]}] if p["system_prompt"] else []) + [
+        if retry:
+            model, extra = RETRY_MODEL
+            system = "\n\n".join(x for x in (p["system_prompt"], RETRY_HINT) if x)
+        else:
+            model, _, extra = TEACHER_MODELS[random.Random(p["prompt_id"]).choices(range(len(shares)), shares)[0]]
+            system = p["system_prompt"]
+        msgs = ([{"role": "system", "content": system}] if system else []) + [
             {"role": "user", "content": p["user_prompt"]}
         ]
-        choice = client.chat(model, msgs, max_tokens=max_tokens, temperature=0.6, stage="teacher", extra=extra)
+        choice = client.chat(model, msgs, max_tokens=max_tokens, temperature=0.6,
+                             stage="teacher_retry" if retry else "teacher", extra=extra)
         if choice is None:
             if client.errors["budget_exhausted"]:
                 stop.set()
@@ -497,6 +538,7 @@ def answer_prompts(client: NebiusClient, prompts: list[dict[str, Any]], ckpt: Pa
             "model": model,
             "finish_reason": choice.get("finish_reason"),
             "content": msg.get("content") or "",
+            "retry": retry,
         }
 
     saves = Counter()
@@ -510,6 +552,6 @@ def answer_prompts(client: NebiusClient, prompts: list[dict[str, Any]], ckpt: Pa
         if saves["n"] % 1000 == 0:
             client.ledger.save()
 
-    asyncio.run(_fan_out(pending, call, concurrency, on_done, stop, "teacher", len(pending)))
+    asyncio.run(_fan_out(pending, call, concurrency, on_done, stop, "teacher_retry" if retry else "teacher",
+                         len(pending)))
     client.ledger.save()
-    return [have[p["prompt_id"]] for p in prompts if p["prompt_id"] in have]

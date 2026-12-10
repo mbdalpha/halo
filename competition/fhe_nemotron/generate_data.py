@@ -500,7 +500,7 @@ splits of the listed datasets under their original licenses. Pretraining text is
 `dedup_verify.py` (normalized exact SHA-256, 13-gram substring, 13-gram Jaccard >= 0.15) against GSM8K test,
 ARC-Challenge test, IFEval, WikiText-103 test and a private pre-registered eval. Every flagged row was removed;
 the final files re-audit with exact = {m['dedup']['final_exact_overlaps']} and 13-gram =
-{m['dedup']['final_ngram13_overlaps']} overlaps. Internal exact and MinHash (5-gram, Jaccard >= 0.8) near-duplicates
+{m['dedup']['final_ngram13_overlaps']} overlaps. Internal exact and MinHash (9-char shingles, Jaccard >= 0.8) near-duplicates
 were also removed.
 """
 
@@ -623,7 +623,7 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
         "pre_audit_filters": {"rows_in": len(combined), "dropped_over_max_tokens": dropped_long,
                               "max_tokens": MAX_TOKENS, "internal_exact_duplicates": exact_internal,
                               "internal_minhash_near_duplicates": len(near),
-                              "minhash": {"shingle": "word 5-gram of user turns", "num_perm": 128,
+                              "minhash": {"shingle": "9-char shingles of user turns (NFKC, lowercased)", "num_perm": 128,
                                           "bands": 16, "rows_per_band": 8, "jaccard_threshold": 0.8}},
         "pass1_remove": {k: audit[k] for k in ("config", "counts", "contamination_by_eval_source",
                                                "post_clean_verification", "sample_flagged_rows")},

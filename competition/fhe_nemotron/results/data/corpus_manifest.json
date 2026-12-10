@@ -1,0 +1,481 @@
+{
+  "schema_version": 2,
+  "timestamp_utc": "2026-12-10T00:16:32Z",
+  "elapsed_seconds": 1113.1,
+  "scale": 1.0,
+  "student_tokenizer": {
+    "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+    "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f",
+    "render": "apply_chat_template(enable_thinking=False)"
+  },
+  "total_rows": 86974,
+  "splits": {
+    "train": {
+      "rows": 85036,
+      "sha256": "080812a404f5552cacc19745d4ead42a97dcf5cb8f14c3adaa1ea0034fcabe39",
+      "bytes": 255621056
+    },
+    "calib": {
+      "rows": 1938,
+      "sha256": "4f90b7721316517f01fce398062f3edfc1a2462efc1d2d4ab6e45439dd47097f",
+      "bytes": 6027545
+    }
+  },
+  "rows_by_source_group": {
+    "HuggingFaceFW/fineweb-edu": 7999,
+    "nebius_synthetic": 33306,
+    "wikimedia/wikipedia": 4966,
+    "HuggingFaceFW/fineweb-2": 3516,
+    "HuggingFaceTB/smoltalk2": 35195,
+    "Salesforce/wikitext": 1992
+  },
+  "rows_by_source": {
+    "HuggingFaceFW/fineweb-edu:sample-10BT/train": 7999,
+    "nebius_synthetic:knowledge_chat": 3742,
+    "nebius_synthetic:logic_code": 6359,
+    "nebius_synthetic:math_reasoning": 12971,
+    "wikimedia/wikipedia:20231101.en/train": 4966,
+    "HuggingFaceFW/fineweb-2:rus_Cyrl/train": 253,
+    "HuggingFaceTB/smoltalk2:SFT/tulu_3_sft_personas_instruction_following_no_think": 3996,
+    "nebius_synthetic:instruction_following": 8258,
+    "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_everyday_conversations_no_think": 1947,
+    "HuggingFaceTB/smoltalk2:SFT/OpenHermes_2.5_no_think": 4896,
+    "HuggingFaceTB/smoltalk2:SFT/OpenThoughts3_1.2M_no_think_no_think": 2627,
+    "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_smol_magpie_ultra_no_think": 6869,
+    "HuggingFaceTB/smoltalk2:SFT/Mixture_of_Thoughts_science_no_think": 1482,
+    "HuggingFaceFW/fineweb-2:ita_Latn/train": 300,
+    "nebius_synthetic:privacy_enterprise": 1976,
+    "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_smol_summarize_no_think": 1497,
+    "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_systemchats_30k_no_think": 2990,
+    "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_smol_rewrite_no_think": 997,
+    "HuggingFaceFW/fineweb-2:tur_Latn/train": 300,
+    "HuggingFaceTB/smoltalk2:SFT/xlam_traces_no_think": 1996,
+    "HuggingFaceTB/smoltalk2:SFT/smoltalk_multilingual_8languages_lang_5_no_think": 2500,
+    "HuggingFaceFW/fineweb-2:vie_Latn/train": 300,
+    "HuggingFaceTB/smoltalk2:SFT/hermes_function_calling_v1_no_think": 1449,
+    "Salesforce/wikitext:wikitext-103-raw-v1/train": 1992,
+    "HuggingFaceFW/fineweb-2:fra_Latn/train": 300,
+    "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_explore_instruct_rewriting_no_think": 1496,
+    "HuggingFaceFW/fineweb-2:pol_Latn/train": 300,
+    "HuggingFaceFW/fineweb-2:por_Latn/train": 300,
+    "HuggingFaceFW/fineweb-2:jpn_Jpan/train": 289,
+    "HuggingFaceFW/fineweb-2:spa_Latn/train": 300,
+    "HuggingFaceFW/fineweb-2:deu_Latn/train": 300,
+    "HuggingFaceFW/fineweb-2:cmn_Hani/train": 284,
+    "HuggingFaceTB/smoltalk2:SFT/table_gpt_no_think": 453,
+    "HuggingFaceFW/fineweb-2:kor_Hang/train": 290
+  },
+  "rows_by_domain": {
+    "pretraining_replay": 18473,
+    "knowledge_chat": 3742,
+    "logic_code": 6359,
+    "math_reasoning": 15598,
+    "instruction_following": 12254,
+    "instruction_chat": 16702,
+    "stem_reasoning": 1482,
+    "privacy_enterprise": 1976,
+    "summarization": 1497,
+    "rewriting": 2493,
+    "tool_use": 3445,
+    "multilingual_chat": 2500,
+    "structured_data": 453
+  },
+  "rows_by_generator": {
+    "upstream:pretraining_replay": 18473,
+    "nebius:openai/gpt-oss-120b": 16179,
+    "nebius:nvidia/nemotron-3-super-120b-a12b": 9414,
+    "nebius:nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B": 7713,
+    "upstream:smoltalk2": 35195
+  },
+  "token_length": {
+    "all": {
+      "rows": 86974,
+      "total": 56264980,
+      "mean": 646.9,
+      "min": 32,
+      "p50": 531,
+      "p90": 1368,
+      "p99": 1942,
+      "max": 2048
+    },
+    "by_source": {
+      "HuggingFaceFW/fineweb-2:cmn_Hani/train": {
+        "rows": 284,
+        "total": 273612,
+        "mean": 963.4,
+        "min": 233,
+        "p50": 1025,
+        "p90": 1366,
+        "p99": 1574,
+        "max": 1680
+      },
+      "HuggingFaceFW/fineweb-2:deu_Latn/train": {
+        "rows": 300,
+        "total": 165883,
+        "mean": 552.9,
+        "min": 134,
+        "p50": 491,
+        "p90": 946,
+        "p99": 1136,
+        "max": 1254
+      },
+      "HuggingFaceFW/fineweb-2:fra_Latn/train": {
+        "rows": 300,
+        "total": 159566,
+        "mean": 531.9,
+        "min": 132,
+        "p50": 500,
+        "p90": 889,
+        "p99": 1049,
+        "max": 1130
+      },
+      "HuggingFaceFW/fineweb-2:ita_Latn/train": {
+        "rows": 300,
+        "total": 179163,
+        "mean": 597.2,
+        "min": 132,
+        "p50": 591,
+        "p90": 963,
+        "p99": 1133,
+        "max": 1263
+      },
+      "HuggingFaceFW/fineweb-2:jpn_Jpan/train": {
+        "rows": 289,
+        "total": 198295,
+        "mean": 686.1,
+        "min": 157,
+        "p50": 665,
+        "p90": 1099,
+        "p99": 1256,
+        "max": 1304
+      },
+      "HuggingFaceFW/fineweb-2:kor_Hang/train": {
+        "rows": 290,
+        "total": 156993,
+        "mean": 541.4,
+        "min": 126,
+        "p50": 542,
+        "p90": 855,
+        "p99": 1112,
+        "max": 1236
+      },
+      "HuggingFaceFW/fineweb-2:pol_Latn/train": {
+        "rows": 300,
+        "total": 202642,
+        "mean": 675.5,
+        "min": 142,
+        "p50": 611,
+        "p90": 1184,
+        "p99": 1301,
+        "max": 1361
+      },
+      "HuggingFaceFW/fineweb-2:por_Latn/train": {
+        "rows": 300,
+        "total": 168055,
+        "mean": 560.2,
+        "min": 130,
+        "p50": 542,
+        "p90": 918,
+        "p99": 1051,
+        "max": 1094
+      },
+      "HuggingFaceFW/fineweb-2:rus_Cyrl/train": {
+        "rows": 253,
+        "total": 94236,
+        "mean": 372.5,
+        "min": 127,
+        "p50": 391,
+        "p90": 479,
+        "p99": 556,
+        "max": 625
+      },
+      "HuggingFaceFW/fineweb-2:spa_Latn/train": {
+        "rows": 300,
+        "total": 163994,
+        "mean": 546.6,
+        "min": 118,
+        "p50": 554,
+        "p90": 863,
+        "p99": 1004,
+        "max": 1272
+      },
+      "HuggingFaceFW/fineweb-2:tur_Latn/train": {
+        "rows": 300,
+        "total": 183451,
+        "mean": 611.5,
+        "min": 157,
+        "p50": 494,
+        "p90": 1148,
+        "p99": 1310,
+        "max": 1345
+      },
+      "HuggingFaceFW/fineweb-2:vie_Latn/train": {
+        "rows": 300,
+        "total": 135720,
+        "mean": 452.4,
+        "min": 117,
+        "p50": 415,
+        "p90": 773,
+        "p99": 1127,
+        "max": 1248
+      },
+      "HuggingFaceFW/fineweb-edu:sample-10BT/train": {
+        "rows": 7999,
+        "total": 4562211,
+        "mean": 570.3,
+        "min": 110,
+        "p50": 630,
+        "p90": 812,
+        "p99": 956,
+        "max": 1379
+      },
+      "HuggingFaceTB/smoltalk2:SFT/Mixture_of_Thoughts_science_no_think": {
+        "rows": 1482,
+        "total": 521407,
+        "mean": 351.8,
+        "min": 106,
+        "p50": 332,
+        "p90": 528,
+        "p99": 713,
+        "max": 1063
+      },
+      "HuggingFaceTB/smoltalk2:SFT/OpenHermes_2.5_no_think": {
+        "rows": 4896,
+        "total": 1490401,
+        "mean": 304.4,
+        "min": 32,
+        "p50": 243,
+        "p90": 589,
+        "p99": 1131,
+        "max": 2008
+      },
+      "HuggingFaceTB/smoltalk2:SFT/OpenThoughts3_1.2M_no_think_no_think": {
+        "rows": 2627,
+        "total": 1919813,
+        "mean": 730.8,
+        "min": 90,
+        "p50": 644,
+        "p90": 1194,
+        "p99": 1872,
+        "max": 2043
+      },
+      "HuggingFaceTB/smoltalk2:SFT/hermes_function_calling_v1_no_think": {
+        "rows": 1449,
+        "total": 1196928,
+        "mean": 826.0,
+        "min": 243,
+        "p50": 787,
+        "p90": 1209,
+        "p99": 1726,
+        "max": 2003
+      },
+      "HuggingFaceTB/smoltalk2:SFT/smoltalk_multilingual_8languages_lang_5_no_think": {
+        "rows": 2500,
+        "total": 1315190,
+        "mean": 526.1,
+        "min": 53,
+        "p50": 512,
+        "p90": 851,
+        "p99": 1273,
+        "max": 1795
+      },
+      "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_everyday_conversations_no_think": {
+        "rows": 1947,
+        "total": 414462,
+        "mean": 212.9,
+        "min": 99,
+        "p50": 214,
+        "p90": 256,
+        "p99": 294,
+        "max": 327
+      },
+      "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_explore_instruct_rewriting_no_think": {
+        "rows": 1496,
+        "total": 139660,
+        "mean": 93.4,
+        "min": 37,
+        "p50": 89,
+        "p90": 133,
+        "p99": 202,
+        "max": 366
+      },
+      "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_smol_magpie_ultra_no_think": {
+        "rows": 6869,
+        "total": 8983816,
+        "mean": 1307.9,
+        "min": 203,
+        "p50": 1336,
+        "p90": 1709,
+        "p99": 1966,
+        "max": 2044
+      },
+      "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_smol_rewrite_no_think": {
+        "rows": 997,
+        "total": 335090,
+        "mean": 336.1,
+        "min": 142,
+        "p50": 303,
+        "p90": 520,
+        "p99": 691,
+        "max": 803
+      },
+      "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_smol_summarize_no_think": {
+        "rows": 1497,
+        "total": 699691,
+        "mean": 467.4,
+        "min": 99,
+        "p50": 261,
+        "p90": 1223,
+        "p99": 1756,
+        "max": 1979
+      },
+      "HuggingFaceTB/smoltalk2:SFT/smoltalk_smollm3_systemchats_30k_no_think": {
+        "rows": 2990,
+        "total": 1820270,
+        "mean": 608.8,
+        "min": 51,
+        "p50": 529,
+        "p90": 1152,
+        "p99": 1421,
+        "max": 1967
+      },
+      "HuggingFaceTB/smoltalk2:SFT/table_gpt_no_think": {
+        "rows": 453,
+        "total": 312105,
+        "mean": 689.0,
+        "min": 177,
+        "p50": 500,
+        "p90": 1480,
+        "p99": 1995,
+        "max": 2043
+      },
+      "HuggingFaceTB/smoltalk2:SFT/tulu_3_sft_personas_instruction_following_no_think": {
+        "rows": 3996,
+        "total": 1565892,
+        "mean": 391.9,
+        "min": 37,
+        "p50": 350,
+        "p90": 705,
+        "p99": 1294,
+        "max": 2015
+      },
+      "HuggingFaceTB/smoltalk2:SFT/xlam_traces_no_think": {
+        "rows": 1996,
+        "total": 944193,
+        "mean": 473.0,
+        "min": 126,
+        "p50": 432,
+        "p90": 800,
+        "p99": 1224,
+        "max": 1792
+      },
+      "Salesforce/wikitext:wikitext-103-raw-v1/train": {
+        "rows": 1992,
+        "total": 1482356,
+        "mean": 744.2,
+        "min": 123,
+        "p50": 775,
+        "p90": 870,
+        "p99": 984,
+        "max": 1344
+      },
+      "nebius_synthetic:instruction_following": {
+        "rows": 8258,
+        "total": 2581960,
+        "mean": 312.7,
+        "min": 67,
+        "p50": 243,
+        "p90": 558,
+        "p99": 1413,
+        "max": 2012
+      },
+      "nebius_synthetic:knowledge_chat": {
+        "rows": 3742,
+        "total": 5284624,
+        "mean": 1412.2,
+        "min": 91,
+        "p50": 1443,
+        "p90": 1946,
+        "p99": 2038,
+        "max": 2048
+      },
+      "nebius_synthetic:logic_code": {
+        "rows": 6359,
+        "total": 5972302,
+        "mean": 939.2,
+        "min": 84,
+        "p50": 860,
+        "p90": 1744,
+        "p99": 2013,
+        "max": 2048
+      },
+      "nebius_synthetic:math_reasoning": {
+        "rows": 12971,
+        "total": 8344918,
+        "mean": 643.4,
+        "min": 57,
+        "p50": 564,
+        "p90": 1154,
+        "p99": 1762,
+        "max": 2048
+      },
+      "nebius_synthetic:privacy_enterprise": {
+        "rows": 1976,
+        "total": 1786119,
+        "mean": 903.9,
+        "min": 105,
+        "p50": 855,
+        "p90": 1787,
+        "p99": 2030,
+        "max": 2046
+      },
+      "wikimedia/wikipedia:20231101.en/train": {
+        "rows": 4966,
+        "total": 2509962,
+        "mean": 505.4,
+        "min": 116,
+        "p50": 461,
+        "p90": 859,
+        "p99": 1063,
+        "max": 1747
+      }
+    }
+  },
+  "nebius": {
+    "totals": {
+      "requests": 54479,
+      "prompt_tokens": 7783220,
+      "cached_prompt_tokens": 2177885,
+      "completion_tokens": 66187965,
+      "reasoning_tokens": 9076002,
+      "estimated_usd": 39.3942
+    },
+    "cap_usd": 42.0,
+    "receipt": "results/data/nebius_receipt.json"
+  },
+  "dedup": {
+    "report": "results/data/dedup_report.json",
+    "removed_contaminated": 10,
+    "contamination_by_eval_source": {
+      "ifeval": 2,
+      "wikitext103_test": 8
+    },
+    "final_exact_overlaps": 0,
+    "final_ngram13_overlaps": 0,
+    "final_jaccard_overlaps": 0
+  },
+  "hf": {
+    "repo_id": "mbdalpha/nemotron-4b-fhe-distill",
+    "private": true,
+    "revision_sha": "b55c8ee8b92937ddf5533fd90e77efc7f3699095",
+    "url": "https://huggingface.co/datasets/mbdalpha/nemotron-4b-fhe-distill",
+    "files": [
+      ".gitattributes",
+      "README.md",
+      "data/calib.jsonl",
+      "data/train.jsonl",
+      "dedup_report.json",
+      "nebius_receipt.json"
+    ]
+  }
+}

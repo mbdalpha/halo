@@ -1,0 +1,120 @@
+{
+  "provider": "Nebius Token Factory",
+  "pricing_basis": "live /v1/models list prices (USD/token); cached input billed at full prompt price, so the total is an upper bound",
+  "prices_usd_per_million": {
+    "Qwen/Qwen3-30B-A3B-Instruct-2507": {
+      "prompt": 0.1,
+      "completion": 0.3
+    },
+    "openai/gpt-oss-120b": {
+      "prompt": 0.15,
+      "completion": 0.6
+    },
+    "nvidia/nemotron-3-super-120b-a12b": {
+      "prompt": 0.3,
+      "completion": 0.9
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+      "prompt": 0.3,
+      "completion": 1.2
+    },
+    "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B": {
+      "prompt": 0.06,
+      "completion": 0.24
+    }
+  },
+  "cap_usd": 42.0,
+  "per_model": {
+    "Qwen/Qwen3-30B-A3B-Instruct-2507": {
+      "requests": 4736,
+      "prompt_tokens": 794161,
+      "cached_prompt_tokens": 283581,
+      "completion_tokens": 3492297,
+      "reasoning_tokens": 0,
+      "usd": 1.1271052000000028,
+      "stages": {
+        "author": 4736
+      }
+    },
+    "openai/gpt-oss-120b": {
+      "requests": 24285,
+      "prompt_tokens": 4113527,
+      "cached_prompt_tokens": 1894304,
+      "completion_tokens": 29473220,
+      "reasoning_tokens": 0,
+      "usd": 18.30096104999991,
+      "stages": {
+        "teacher": 13843,
+        "teacher_retry": 10442
+      }
+    },
+    "nvidia/nemotron-3-super-120b-a12b": {
+      "requests": 13387,
+      "prompt_tokens": 1511288,
+      "cached_prompt_tokens": 0,
+      "completion_tokens": 16815515,
+      "reasoning_tokens": 9052127,
+      "usd": 15.587349899999912,
+      "stages": {
+        "teacher": 13387
+      }
+    },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+      "requests": 24,
+      "prompt_tokens": 2602,
+      "cached_prompt_tokens": 0,
+      "completion_tokens": 29870,
+      "reasoning_tokens": 23875,
+      "usd": 0.03662459999999999,
+      "stages": {
+        "teacher": 24
+      }
+    },
+    "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B": {
+      "requests": 12047,
+      "prompt_tokens": 1361642,
+      "cached_prompt_tokens": 0,
+      "completion_tokens": 16377063,
+      "reasoning_tokens": 0,
+      "usd": 4.012193640000005,
+      "stages": {
+        "teacher": 12047
+      }
+    }
+  },
+  "adjustments": [
+    {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507",
+      "stage": "author",
+      "usd": 0.3,
+      "note": "full run stopped 2026-12-09 at ~600 author calls (504 seeds checkpointed + failed parses + <=64 in flight) before the ledger saved; upper bound <=1000 calls x $0.000246/call (smoke average), rounded up"
+    },
+    {
+      "model": "Qwen/Qwen3-30B-A3B-Instruct-2507",
+      "stage": "author",
+      "usd": 0.03,
+      "note": "second stop 2026-12-09 (executor-cap fix): <=49 settled-but-unsaved + <=28 in-flight author calls x $0.000246, rounded up"
+    }
+  ],
+  "totals": {
+    "requests": 54479,
+    "prompt_tokens": 7783220,
+    "cached_prompt_tokens": 2177885,
+    "completion_tokens": 66187965,
+    "reasoning_tokens": 9076002,
+    "estimated_usd": 39.3942
+  },
+  "stats": {
+    "prompts_authored": 39600,
+    "answers": 39598,
+    "rows_kept": 34277,
+    "dropped": {
+      "quality": 641,
+      "finish_length": 4680
+    },
+    "client_errors": {
+      "http_529": 610,
+      "http_429": 8
+    }
+  }
+}
