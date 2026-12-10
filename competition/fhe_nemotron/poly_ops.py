@@ -1493,6 +1493,8 @@ class FHEAttention(FHEPolyModule):
     - ``mode="bounded_poly_exp"``: calibrated per-head constant shift ``m_{l,h}`` (NO encrypted max!),
       Chebyshev ``exp`` on ``[-B, 0]``, plaintext binary causal masking, and per-head Chebyshev ``1/Z``.
     - ``mode="power_relu2"``: non-exponential quadratic / ReLU^2 kernel normalized by Chebyshev ``1/Z``.
+    - ``mode="sq_poly"``: ``g_h(u)^(2^squarings)``, never negative for any input, with ``u`` the score less the row's
+      first-key score (``shift_mode="first_key"``, so ``Z >= g_h(-m_h)^(2^squarings)``) or a static shift.
     """
 
     def __init__(
@@ -1551,6 +1553,13 @@ class FHEAttention(FHEPolyModule):
         self._register_fp32_buffer("z_slope", attn_cfg.z_slope)
         self._register_fp32_buffer("inv_sum_min", attn_cfg.inv_sum_min)
         self._register_fp32_buffer("inv_sum_max", attn_cfg.inv_sum_max)
+        self.kernel: str = str(attn_cfg.kernel)
+        self.squarings: int = int(attn_cfg.squarings)
+        self.shift_mode: str = str(attn_cfg.shift_mode)
+        self.inv_newton: int = int(attn_cfg.inv_newton)
+        self._register_fp32_buffer("g_lo", attn_cfg.g_lo)
+        self._register_fp32_buffer("g_hi", attn_cfg.g_hi)
+        self._register_fp32_buffer("g_coeffs", attn_cfg.g_coeffs)
 
         if self.learnable:
             self.exp_cheb_coeffs = nn.Parameter(torch.tensor(attn_cfg.exp_cheb_coeffs, dtype=torch.float32))
@@ -1693,61 +1702,38 @@ class FHEAttention(FHEPolyModule):
 
         attn_poly: torch.Tensor | None = None
         if self.alpha > 0.0 or self.collect_aux:
-            shift_m = self.shift_m.view(1, self.num_heads, 1, 1)
-            b_val = self.logit_range_B
-            s_shifted = scores - shift_m
-
-            s_eval = (
-                _ste_cheb_domain_clamp(s_shifted, -b_val, 0.0, self.exp_deg)
+            u, u_lo, u_hi = self._kernel_input(scores, allowed_mask)
+            u_eval = (
+                _ste_cheb_domain_clamp(u, u_lo, u_hi, self.exp_deg)
                 if (self.training and self.train_safety_clamp)
-                else s_shifted
+                else u
             )
-            if plain_q is not None:  # exact rows; keep the unselected polynomial finite (see PolyRMSNorm._inv_rms)
-                s_eval = torch.where(plain_q, torch.full_like(s_eval, -0.5 * b_val), s_eval)
-            if self.mode == "pow_exp":
-                w_unmasked = 1.0 + s_eval / self.exp_deg
-                for _ in range(self.exp_deg.bit_length() - 1):
-                    w_unmasked = w_unmasked.square()
-            else:
-                w_unmasked = eval_chebyshev_torch(s_eval, -b_val, 0.0, self.exp_cheb_coeffs, cast_back=False)
-            w = w_unmasked * mask_f  # Plaintext binary causal mask in CKKS
+            # The polynomial sees only the row's keys (a decode step has no others) and no exact prefix row; in fp32 a
+            # masked key far outside the domain would overflow to inf, and inf * 0 is NaN.
+            keep = allowed_mask if plain_q is None else allowed_mask & ~plain_q
+            u_eval = torch.where(keep, u_eval, 0.5 * (u_lo + u_hi))
+            w = self._kernel(u_eval) * mask_f  # Plaintext binary causal mask in CKKS
             z_sum = w.sum(dim=-1, keepdim=True)  # [B, H, q_len, 1]
-
-            if self.norm_mode == "static_count":
-                # 1 / E[Z | n]: a plaintext scale per head and row from the public count n of the row's keys.
-                n_keys = mask_f.sum(dim=-1, keepdim=True)
-                inv_z = 1.0 / (self.z_intercept.view(1, -1, 1, 1) + self.z_slope.view(1, -1, 1, 1) * n_keys)
-                z_lo, z_hi = 0.5 / inv_z, 2.0 / inv_z
-            else:
-                z_lo = self.inv_sum_min.view(1, self.num_heads, 1, 1)
-                z_hi = self.inv_sum_max.view(1, self.num_heads, 1, 1)
-                inv_coeffs = self.inv_cheb_coeffs.view(1, self.num_heads, 1, 1, -1)
-                z_eval = (
-                    _ste_cheb_domain_clamp(z_sum, z_lo, z_hi, self.inv_deg, positive_only=True)
-                    if (self.training and self.train_safety_clamp)
-                    else z_sum
-                )
-                inv_z = eval_chebyshev_torch(z_eval, z_lo, z_hi, inv_coeffs, cast_back=False)
+            inv_z, z_seen, z_lo, z_hi = self._inv_row_sum(z_sum, mask_f)
             attn_poly = w * inv_z * has_any_f
 
             if self.collect_aux:
                 # Weights over the encrypted query rows: allowed keys for the logits, rows with any key for Z.
                 enc_q = 1.0 if plain_q is None else (~plain_q).to(torch.float32)
-                logit_w = (mask_f * enc_q).expand_as(s_shifted)
-                z_w = (has_any_f * enc_q).expand_as(z_sum)
+                logit_w = (mask_f * enc_q).expand_as(u)
+                z_w = (has_any_f * enc_q).expand_as(z_seen)
+                width = u_hi - u_lo
                 logit_hinge = (
-                    (F.relu(s_shifted).square() + F.relu(-b_val - s_shifted).square()) / b_val**2 * logit_w
+                    ((F.relu(u - u_hi).square() + F.relu(u_lo - u).square()) / width**2) * logit_w
                 ).sum() / logit_w.sum().clamp_min(1.0)
                 mid_z = 0.5 * (z_lo + z_hi)
                 z_lo_target = torch.minimum(1.05 * z_lo, mid_z)
                 z_hi_target = torch.maximum(0.95 * z_hi, mid_z)
                 z_hinge = (
-                    (F.relu(z_sum / z_hi_target - 1.0).square() + F.relu(1.0 - z_sum / z_lo_target).square()) * z_w
+                    (F.relu(z_seen / z_hi_target - 1.0).square() + F.relu(1.0 - z_seen / z_lo_target).square()) * z_w
                 ).sum() / z_w.sum().clamp_min(1.0)
-                oor_logit = float(
-                    ((((s_shifted > 0.0) | (s_shifted < -b_val)).float() * logit_w).sum() / logit_w.sum().clamp_min(1.0))
-                )
-                oor_z = float((((z_sum > z_hi) | (z_sum < z_lo)).float() * z_w).sum() / z_w.sum().clamp_min(1.0))
+                oor_logit = float((((u > u_hi) | (u < u_lo)).float() * logit_w).sum() / logit_w.sum().clamp_min(1.0))
+                oor_z = float((((z_seen > z_hi) | (z_seen < z_lo)).float() * z_w).sum() / z_w.sum().clamp_min(1.0))
                 self._record_aux(
                     range_loss=logit_hinge + z_hinge,
                     telemetry={
@@ -1776,3 +1762,54 @@ class FHEAttention(FHEPolyModule):
         if self._return_3tuple:
             return attn_output, ret_weights, kv_cache
         return attn_output, ret_weights
+
+    def _kernel_input(self, scores: torch.Tensor, allowed_mask: torch.Tensor):
+        """``(u, lo, hi)``: the shifted scores the kernel polynomial takes and its domain (floats or ``[1, H, 1, 1]``)."""
+        shift_m = self.shift_m.view(1, self.num_heads, 1, 1)
+        if self.mode != "sq_poly":
+            return scores - shift_m, -self.logit_range_B, 0.0
+        u = scores - shift_m
+        if self.shift_mode == "first_key":
+            first = allowed_mask.float().argmax(dim=-1, keepdim=True)  # the first allowed key of each row
+            u = u - scores.gather(-1, first.expand(*scores.shape[:-1], 1))
+        return u, self.g_lo.view(1, -1, 1, 1), self.g_hi.view(1, -1, 1, 1)
+
+    def _kernel(self, u: torch.Tensor) -> torch.Tensor:
+        """Each key's unnormalized weight."""
+        if self.mode == "pow_exp":
+            w = 1.0 + u / self.exp_deg
+            for _ in range(self.exp_deg.bit_length() - 1):
+                w = w.square()
+            return w
+        if self.mode != "sq_poly":
+            return eval_chebyshev_torch(u, -self.logit_range_B, 0.0, self.exp_cheb_coeffs, cast_back=False)
+        w = eval_chebyshev_torch(
+            u, self.g_lo.view(1, -1, 1, 1), self.g_hi.view(1, -1, 1, 1),
+            self.g_coeffs.view(1, self.num_heads, 1, 1, -1), cast_back=False,
+        )
+        for _ in range(self.squarings):
+            w = w.square()
+        return w
+
+    def _inv_row_sum(self, z_sum: torch.Tensor, mask_f: torch.Tensor):
+        """``(1/Z, z, z_lo, z_hi)``: the row scale, and the value its ``1/z`` series takes with that series' domain."""
+        scale = None
+        if self.norm_mode in ("static_count", "count_inv"):
+            # 1 / E[Z | n]: a plaintext scale per head and row from the public count n of the row's keys.
+            n_keys = mask_f.sum(dim=-1, keepdim=True)
+            scale = 1.0 / (self.z_intercept.view(1, -1, 1, 1) + self.z_slope.view(1, -1, 1, 1) * n_keys)
+            if self.norm_mode == "static_count":
+                return scale, z_sum, 0.5 / scale, 2.0 / scale
+        z = z_sum if scale is None else z_sum * scale
+        z_lo = self.inv_sum_min.view(1, self.num_heads, 1, 1)
+        z_hi = self.inv_sum_max.view(1, self.num_heads, 1, 1)
+        z_eval = (
+            _ste_cheb_domain_clamp(z, z_lo, z_hi, self.inv_deg, positive_only=True)
+            if (self.training and self.train_safety_clamp)
+            else z
+        )
+        y = eval_chebyshev_torch(z_eval, z_lo, z_hi, self.inv_cheb_coeffs.view(1, self.num_heads, 1, 1, -1),
+                                 cast_back=False)
+        for _ in range(self.inv_newton):
+            y = y * (2.0 - z_eval * y)
+        return (y if scale is None else y * scale), z, z_lo, z_hi
