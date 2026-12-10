@@ -101,6 +101,23 @@ class TestSequentialCalibration(unittest.TestCase):
         self.assertTrue(torch.isfinite(alone).all())
         self.assertLess((batched[1, :18] - alone[0]).abs().max().item(), 1e-4)
 
+    def test_cached_decoding_matches_the_parallel_forward_under_a_circuit(self) -> None:
+        """eval_fhe.py decodes with the cache; perplexity and the gate decode without it. Each decoded token's logits
+        must match the parallel forward over the same tokens, under the circuit as with stock ops."""
+        ids, mask = _rows()
+        for spec in (None, "norm:soft,norm_newton:1,exact:attn+mlp+mamba_silu", "norm:soft,norm_newton:1,act:lsq,exact:attn"):
+            with self.subTest(spec=spec):
+                model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+                if spec is not None:
+                    calibrate_circuit(model, CalibrationSpec.parse(spec), ids, mask)
+                prompt = ids[:1, :12]
+                with torch.no_grad():
+                    out = model.generate(prompt, max_new_tokens=6, do_sample=False, output_logits=True,
+                                         return_dict_in_generate=True, pad_token_id=0, eos_token_id=None)
+                    cached = torch.stack(out.logits, dim=1)
+                    parallel = model(out.sequences, use_cache=False).logits[:, prompt.shape[1] - 1 : -1]
+                self.assertLess((cached - parallel).abs().max().item(), 1e-3)
+
     def test_corpus_calibration_rows_include_a_rare_domain(self) -> None:
         rows = [{"domain": "chat", "i": i} for i in range(50)] + [{"domain": "tables", "i": 0}]
         picked = domain_round_robin(rows, 6, seed=3)

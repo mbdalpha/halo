@@ -985,6 +985,18 @@ def _causal_conv1d_isolated(
 # ---------------------------------------------------------------------------
 
 
+def _linear_attention_layer(cache: Any, layer_idx: int) -> Any | None:
+    """The layer of a transformers >= 5.2x ``DynamicCache`` that holds ``layer_idx``'s Mamba states, or ``None``. Its
+    states sit in dicts keyed by state index and its ``has_previous_state`` flags flip only through the cache's
+    ``update_conv_state`` / ``update_recurrent_state``: assigning its states directly leaves every decode step looking
+    like a fresh sequence, with the conv window zeroed and the SSM state dropped."""
+    layers = getattr(cache, "layers", None)
+    if layers is None or layer_idx >= len(layers) or not hasattr(cache, "update_recurrent_state"):
+        return None
+    layer = layers[layer_idx]
+    return layer if hasattr(layer, "is_recurrent_states_initialized") else None
+
+
 def _cache_has_previous_state(cache: Any, layer_idx: int, cache_position: torch.Tensor | None) -> bool:
     if cache is None:
         return False
@@ -1002,6 +1014,9 @@ def _cache_has_previous_state(cache: Any, layer_idx: int, cache_position: torch.
 
 
 def _cache_get_conv_state(cache: Any, layer_idx: int) -> torch.Tensor | None:
+    layer = _linear_attention_layer(cache, layer_idx)
+    if layer is not None:
+        return layer.conv_states[0] if layer.is_conv_states_initialized[0] else None
     if hasattr(cache, "layers") and layer_idx < len(cache.layers):
         layer_cache = cache.layers[layer_idx]
         if hasattr(layer_cache, "conv_states"):
@@ -1018,8 +1033,18 @@ def _cache_set_conv_state(
     new_state: torch.Tensor,
     *,
     cache_init: bool,
+    kernel_size: int,
 ) -> torch.Tensor:
-    """Update conv state in either transformers 5.x or HF auto_map cache and return ``[B, C, K]``."""
+    """Update conv state in either transformers 5.x or HF auto_map cache and return the last ``kernel_size`` inputs
+    ``[B, C, K]``: ``new_state`` is every input so far ``[B, C, T]`` with ``cache_init``, else one step's ``[B, 1, C]``."""
+    if _linear_attention_layer(cache, layer_idx) is not None:
+        # This cache counts the sequence length from the inputs it is given (cache.get_seq_length, and with it the
+        # plaintext prefix at decode): a prefill passes all T of them, as the stock mixer does.
+        full = cache.update_conv_state(new_state if cache_init else new_state.transpose(1, 2), layer_idx)
+        return full[..., -kernel_size:]
+    if cache_init:
+        seen = new_state.shape[-1]
+        new_state = new_state[..., -kernel_size:] if seen >= kernel_size else F.pad(new_state, (kernel_size - seen, 0))
     # Prefer direct update on layer object or conv_states container to avoid HF auto_map bug
     # (auto_map's list.device AttributeError in HybridMambaAttentionDynamicCache).
     if hasattr(cache, "layers") and layer_idx < len(cache.layers):
@@ -1064,6 +1089,9 @@ def _cache_set_conv_state(
 
 
 def _cache_get_ssm_state(cache: Any, layer_idx: int) -> torch.Tensor | None:
+    layer = _linear_attention_layer(cache, layer_idx)
+    if layer is not None:
+        return layer.recurrent_states[0] if layer.is_recurrent_states_initialized[0] else None
     if hasattr(cache, "layers") and layer_idx < len(cache.layers):
         layer_cache = cache.layers[layer_idx]
         for attr in ("recurrent_states", "ssm_states", "recurrent_state", "ssm_state"):
@@ -1078,6 +1106,8 @@ def _cache_get_ssm_state(cache: Any, layer_idx: int) -> torch.Tensor | None:
 
 
 def _cache_set_ssm_state(cache: Any, layer_idx: int, new_state: torch.Tensor) -> torch.Tensor:
+    if _linear_attention_layer(cache, layer_idx) is not None:
+        return cache.update_recurrent_state(new_state, layer_idx)
     if hasattr(cache, "layers") and layer_idx < len(cache.layers):
         layer_cache = cache.layers[layer_idx]
         for attr in ("recurrent_states", "ssm_states", "recurrent_state", "ssm_state"):
@@ -1222,12 +1252,13 @@ class FHEMamba2Mixer(FHEPolyModule):
         groups_state_size = self.n_groups * self.ssm_state_size
 
         # 1. Conv1d state update & depthwise single-step convolution
-        if not has_previous_state:
-            x_b_c_t = x_b_c.transpose(1, 2)  # [B, conv_dim, 1]
-            init_conv = F.pad(x_b_c_t, (self.conv_kernel_size - 1, 0))
-            conv_states = _cache_set_conv_state(cache, self.layer_idx, init_conv, cache_init=True)
-        else:
-            conv_states = _cache_set_conv_state(cache, self.layer_idx, x_b_c, cache_init=False)
+        conv_states = _cache_set_conv_state(
+            cache,
+            self.layer_idx,
+            x_b_c if has_previous_state else x_b_c.transpose(1, 2),
+            cache_init=not has_previous_state,
+            kernel_size=self.conv_kernel_size,
+        )
 
         conv_states_f = conv_states.to(device=self.conv1d.weight.device, dtype=self.conv1d.weight.dtype)
         conv_out = torch.sum(conv_states_f * self.conv1d.weight.squeeze(1), dim=-1)  # [B, conv_dim]
@@ -1344,12 +1375,8 @@ class FHEMamba2Mixer(FHEPolyModule):
 
         # 2. Parallel sequence path: Causal Conv1d + PolySiLU
         if resolved_cache is not None:
-            x_b_c_t = hidden_states_B_C.transpose(1, 2)  # [B, conv_dim, T]
-            if seq_len >= self.conv_kernel_size:
-                init_conv = x_b_c_t[:, :, -self.conv_kernel_size :]
-            else:
-                init_conv = F.pad(x_b_c_t, (self.conv_kernel_size - seq_len, 0))
-            _cache_set_conv_state(resolved_cache, self.layer_idx, init_conv, cache_init=True)
+            _cache_set_conv_state(resolved_cache, self.layer_idx, hidden_states_B_C.transpose(1, 2), cache_init=True,
+                                  kernel_size=self.conv_kernel_size)
 
         conv_out = _causal_conv1d_isolated(self.conv1d, hidden_states_B_C, seq_idx)
         conv_out = self.conv_silu(conv_out)
