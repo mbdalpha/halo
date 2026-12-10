@@ -15,7 +15,8 @@ re-runs only the GPU step on fixtures an earlier campaign exported. Never
 more than one GPU container: the workspace's GPU limit is shared, so nothing here fans out.
 
 WS2's runs volume is mounted read-only at /mnt/fhe (the P1c checkpoint is
-/mnt/fhe/runs/pilot2-p1c-norms/checkpoint) and WS2's P1c and P2 circuit configs are shipped at P1C_CONFIG and P2_CONFIG.
+/mnt/fhe/runs/pilot2-p1c-norms/checkpoint) and WS2's P1c and P2 circuit configs are shipped at P1C_CONFIG and P2_CONFIG,
+the full-training circuits at /cfg/final-<p2|p2n0>-fhe-circuit-config.json.
 Only HF_TOKEN is forwarded.
 """
 
@@ -38,6 +39,7 @@ _REMOTE_PKG = "/repo/competition/fhe_nemotron"
 _EXAMPLES = "/heongpu/example/bootstrapping"
 P1C_CONFIG = "/cfg/p1c-recal-fhe-circuit-config.json"
 P2_CONFIG = "/cfg/p2-fhe-circuit-config.json"
+FINAL_CONFIGS = ("p2", "p2n0")  # /cfg/final-<name>-fhe-circuit-config.json: WS2's full-training circuits (results/full)
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.8.1-devel-ubuntu24.04", add_python="3.12")
@@ -63,6 +65,9 @@ image = (
     .add_local_file(str(_PKG / "results/gate/reports/gate-v2/p1c-recal-fhe-circuit-config.json"), P1C_CONFIG)
     .add_local_file(str(_PKG / "results/gate/reports/gate-p2/p2-fhe-circuit-config.json"), P2_CONFIG)
 )
+for _name in FINAL_CONFIGS:
+    image = image.add_local_file(str(_PKG / f"results/full/{_name}-fhe-circuit-config.json"),
+                                 f"/cfg/final-{_name}-fhe-circuit-config.json")
 hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache", create_if_missing=True)
 fixtures = modal.Volume.from_name("ws5-ckks-fixtures", create_if_missing=True)
 ws2_runs = modal.Volume.from_name("fhe-ws2-gate").read_only()

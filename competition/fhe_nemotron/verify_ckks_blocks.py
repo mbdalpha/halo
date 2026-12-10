@@ -755,6 +755,8 @@ def main() -> int:
         ex.add_argument("--baseline", required=True, help="the LABEL the speedups are relative to")
         ex.add_argument("--stack", action="append", default=[], metavar="LABEL=RECEIPT",
                         help="GPU stack receipt (a measured multi-layer run); repeat per config")
+        ex.add_argument("--commit", action="append", default=[], metavar="LABEL=SHA",
+                        help="the code commit or model revision a config's receipts came from, recorded in progression order")
         ex.add_argument("--out", type=Path, required=True)
         a = ex.parse_args()
         paths = {label: Path(path) for label, path in (c.split("=", 1) for c in a.config)}
@@ -763,6 +765,16 @@ def main() -> int:
                                {k: json.loads(p.read_text()) for k, p in stack_paths.items()}, a.baseline)
         inputs = [*paths.values(), *stack_paths.values()]
         result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
+        commits = dict(c.split("=", 1) for c in a.commit)
+        result["progression"] = [
+            {"label": label, "commit": commits.get(label), **{k: row[k] for k in (
+                "online_s_per_token", "online_s_per_token_incl_state_refresh", "speedup_vs_baseline_incl_state_refresh",
+                "bootstraps_per_token_incl_state_refresh", "per_layer_online_s")},
+             "all_passed": result["configs"][label]["all_passed"],
+             "measured_stack": {k: result.get("measured_stacks", {}).get(label, {}).get(k)
+                           for k in ("online_s", "final_layer_errors", "passed")}}
+            for label, row in result["speedup_table"].items()
+        ]
         a.out.write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result["speedup_table"], indent=1))
         return 0

@@ -1,0 +1,107 @@
+[
+  {
+    "block_name": "layer00_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 0.1376953125,
+    "reference_output_max_abs": 0.37040770053863525,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/cfg/final-p2-fhe-circuit-config.json",
+      "sha256": "4de5848ff3ae720be0d99b17e4f56594f13971653afba56902df735d3d85e8ba",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [
+        "attn"
+      ],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its shift, exp domain and 1/Z on the decode row"
+    }
+  },
+  {
+    "block_name": "layer01_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 0.38836047053337097,
+    "reference_output_max_abs": 0.40972813963890076,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 3.991924563472461
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/cfg/final-p2-fhe-circuit-config.json",
+      "sha256": "4de5848ff3ae720be0d99b17e4f56594f13971653afba56902df735d3d85e8ba",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [
+        "attn"
+      ],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its shift, exp domain and 1/Z on the decode row"
+    }
+  },
+  {
+    "block_name": "layer12_attention",
+    "block_type": "attention",
+    "input_max_abs": 10.632486343383789,
+    "reference_output_max_abs": 11.712281227111816,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.6402378505647333
+      },
+      "FHEAttention": {
+        "out_of_range_frac": 0.8845238089561462,
+        "out_of_range_act_frac": 0.8845238089561462,
+        "out_of_range_logit_frac": 0.068824402987957,
+        "out_of_range_denom_frac": 0.8845238089561462
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/cfg/final-p2-fhe-circuit-config.json",
+      "sha256": "4de5848ff3ae720be0d99b17e4f56594f13971653afba56902df735d3d85e8ba",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [
+        "attn"
+      ],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its shift, exp domain and 1/Z on the decode row"
+    },
+    "decode_row_fit": {
+      "logit_range_B": 12.0,
+      "denominator_min": 1.0772268772125244,
+      "denominator_max": 8.487066268920898,
+      "note": "attention shift, exp domain and 1/Z refit on the decode row; the telemetry above covers every prompt row, of which only the last is exported"
+    }
+  }
+]
