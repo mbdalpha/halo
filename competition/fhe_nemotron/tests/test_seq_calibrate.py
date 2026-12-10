@@ -214,6 +214,27 @@ class TestSquaredPolynomialAttention(unittest.TestCase):
         for key, value in runs[0][1].items():
             self.assertAlmostEqual(value, runs[1][1][key], places=6)
 
+    def test_staged_rows_with_one_dominant_key_stay_finite_and_normalized(self) -> None:
+        """Calibration rows are never peaked in the early stages, yet a row with a single key, or one key far above
+        the rest, makes every stage's sum of squares 1: the stage domains cover it, and the row still sums to 1."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        ctrl, _ = calibrate_circuit(model, CalibrationSpec.parse(
+            "attn:sq_poly,attn_kernel:exp,attn_deg:7,attn_sq:5,attn_norm:staged,attn_inv_deg:31,attn_newton:2,"
+            "prefix:2,exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay"), ids, mask)
+        (mod,) = [m for m in ctrl.poly_modules if type(m).__name__ == "FHEAttention"]
+        n_heads, k = mod.num_heads, 24
+        g = torch.full((1, n_heads, 2, k), 0.3)
+        g[:, :, 0, 5] = 3.0  # one key far above the rest (its weight ~ (3 / 0.3)^32 times theirs)
+        mask_f = torch.ones(1, 1, 2, k)
+        mask_f[:, :, 1, 1:] = 0.0  # a row with a single key
+        g = g * mask_f
+        with torch.no_grad():
+            w, _, _, _ = mod._staged(g, mask_f, slice(None))
+        self.assertTrue(torch.isfinite(w).all())
+        self.assertLess((w.sum(-1) - 1.0).abs().max().item(), 1e-2)
+        self.assertGreater(w[:, :, 0, 5].min().item(), 0.99)
+
     def test_kernel_is_never_negative_far_outside_its_domain(self) -> None:
         """A single squaring already makes every weight >= 0: ten domain widths past either end the kernel is
         non-negative (or +inf in fp32), never negative or NaN."""

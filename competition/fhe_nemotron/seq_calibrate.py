@@ -199,15 +199,16 @@ def soft_inverse_power(samples: torch.Tensor, power: float, deg: int, hi: float,
 
 
 def relative_inverse(samples: torch.Tensor, deg: int, *, margin: float = 2.0, grid_weight: float = 0.3,
-                     grid: int = 4096) -> tuple[float, float, list[float]]:
-    """``(lo, hi, coeffs)``: Chebyshev coefficients on ``[min / margin, max * margin]`` of ``p`` with ``x p(x) ~ 1``, by
-    least squares over the samples plus a log-uniform grid carrying ``grid_weight`` of their weight: relative accuracy
-    across every decade of the range, which a grid uniform in ``x`` (``soft_inverse_power``) leaves at its low end."""
+                     grid: int = 4096, cover_max: float = 0.0) -> tuple[float, float, list[float]]:
+    """``(lo, hi, coeffs)``: Chebyshev coefficients on ``[min / margin, max(max, cover_max) * margin]`` of ``p`` with
+    ``x p(x) ~ 1``, by least squares over the samples plus a log-uniform grid carrying ``grid_weight`` of their weight:
+    relative accuracy across every decade of the range, which a grid uniform in ``x`` (``soft_inverse_power``) leaves at
+    its low end."""
     x = samples.double().reshape(-1)
     x = x[x > 0]
     if x.numel() > LSQ_SAMPLES:
         x = x[torch.randperm(x.numel(), device=x.device)[:LSQ_SAMPLES]]
-    lo, hi = float(x.min()) / margin, float(x.max()) * margin
+    lo, hi = float(x.min()) / margin, max(float(x.max()), cover_max) * margin
     g = torch.logspace(math.log10(lo), math.log10(hi), grid, dtype=torch.float64, device=x.device)
     pts = torch.cat([x, g])
     w = torch.cat([torch.ones_like(x), torch.full_like(g, grid_weight * x.numel() / grid)]).sqrt()
@@ -515,7 +516,8 @@ class Calibration:
         fit: dict[str, list] = {f: [] for f in (*fields, "stage_lo", "stage_hi", "stage_coeffs")}
         heads: dict[str, list] = {f: [] for f in ("b", "u_lo_hi", "g_fit_rel_err", "tv_kernel", "tv_circuit",
                                                   "row_max_q01_q50_q99", "z_q001_q50_q999", "zy_q001_q50_q999",
-                                                  "stage_z_min_max", "stage_zy_q001_q50_q999")}
+                                                  "stage_z_min_max", "stage_zy_q001_q50_q999",
+                                                  "stage_domain_zy_min_max")}
         for h in range(mod.num_heads):
             scores = (q[:, h] @ k[:, h].transpose(-2, -1)) * mod.scaling  # [B, T, T]
             if s.attn_shift == "first_key":
@@ -571,20 +573,27 @@ class Calibration:
             z = z_raw * scale
             stages = []
             if staged:
-                # Each stage fits the sums its predecessors' polynomials leave (downstream of itself, like every op).
+                # Each stage fits the sums its predecessors' polynomials leave (downstream of itself, like every op). The
+                # sum of squares of a near-distribution reaches 1 on a row with one dominant key, which the flat early
+                # stages of calibration rows never show, so every domain covers 1.
                 t = w * scale[:, None].float()
                 for _ in range(s.attn_sq):
                     t = t.square()
                     z = t.sum(-1).double()
                     self._check(mod, f"head {h} stage {len(stages)} sums", z)
-                    z_lo, z_hi, c = relative_inverse(z, s.attn_inv_deg, margin=s.attn_inv_margin, grid_weight=s.soft_grid)
+                    z_lo, z_hi, c = relative_inverse(z, s.attn_inv_deg, margin=s.attn_inv_margin, grid_weight=s.soft_grid,
+                                                     cover_max=1.0)
                     y = eval_cheb(z, None, c, t=(2.0 * z - (z_hi + z_lo)) / (z_hi - z_lo))
                     for _ in range(s.attn_newton):
                         y = y * (2.0 - z * y)
                     t = t * y[:, None].float()
                     zy = z * y
+                    # z p(z) over the whole domain before Newton: Newton converges where it lies in (0, 2).
+                    span = torch.logspace(math.log10(z_lo), math.log10(z_hi), 4097, dtype=torch.float64, device=z.device)
+                    span_zy = span * eval_cheb(span, None, c, t=(2.0 * span - (z_hi + z_lo)) / (z_hi - z_lo))
                     stages.append((z_lo, z_hi, c, [float(z.min()), float(z.max())],
-                                   [float(zy.quantile(q_)) for q_ in (0.001, 0.5, 0.999)]))
+                                   [float(zy.quantile(q_)) for q_ in (0.001, 0.5, 0.999)],
+                                   [float(span_zy.min()), float(span_zy.max())]))
                 inv, p_circuit = [], t[sub]
                 del t
             elif s.attn_norm == "static_count":
@@ -611,6 +620,7 @@ class Calibration:
             heads["zy_q001_q50_q999"].append([float(zy.quantile(q_)) for q_ in (0.001, 0.5, 0.999)])
             heads["stage_z_min_max"].append([st[3] for st in stages])
             heads["stage_zy_q001_q50_q999"].append([st[4] for st in stages])
+            heads["stage_domain_zy_min_max"].append([st[5] for st in stages])
             for f, v in zip(fields, (m, lo, hi, coeffs, a_c, b_c, z_lo, z_hi, inv)):
                 fit[f].append(v)
             for f, v in zip(("stage_lo", "stage_hi", "stage_coeffs"), zip(*stages) if stages else ((), (), ())):
