@@ -1,6 +1,6 @@
 # FHE-Adapted Nemotron-3-Nano-4B — Status & Agent Handoff
 
-> **Last Updated:** 2026-12-10 00:30 UTC  
+> **Last Updated:** 2026-12-10 00:49 UTC  
 > **Competition:** White Circle Halo Competition (`ft-nemotron` track + stackable Best-Use & Overall Top 3)  
 > **Hard Cutoff:** **2026-12-13 23:59 PT (2026-12-14 07:59 UTC)**  
 > **Target Model:** `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` (pinned rev `dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f`, 3.97B dense, 42 layers: 21 Mamba-2 + 17 `ReLU^2` MLP + 4 NoPE Attention)  
@@ -32,7 +32,7 @@ Remotes: `origin` (`mbdalpha/halo-private`, private), `public` (`mbdalpha/halo`,
 | **Main Integration** | `work` | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | Active | Halo 1.3.1 + Wave-1 scaffolding + `fresh_eval_v1.jsonl` (sha256 `a6515273`). WS2/4/5 not merged yet. |
 | **WS2: Stability & Gate** | `fhe/ws2-gate` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws2-gate` | **P1 + P1.5 + P2 PASSED (`8866ffe8`)** | P1c weights (`f7aa0d77`, `$15.19`) + P2 stretch (`8866ffe8`, `$6.39`): **P1** `13.48 / 79.0% / 82.8%` (`689` lvls), **P1.5 (+poly ReLU^2)** `13.49 / 78.0% / 84.4%` (`808` lvls), **P2 (+poly ReLU^2 & SiLU — all 42 layers except 4 Attn softmaxes!)** `13.49 / 77.5% / 87.5%` (`955` lvls, 0 NaN!). Plaintext `12.84 / 83.5% / 76.2%` (`<=1.1 pp` drift). |
 | **WS4: Eval & Pareto** | `fhe/ws4-eval` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws4-eval` | **DONE** | `eval_fhe.py` + `pareto_sweep.py` verified on H100 (base seed 0). Ready to merge. |
-| **WS5: HEonGPU CKKS** | `fhe/ws5-ckks` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws5-ckks` | **PASSED (`58d716cd`)** | All 3 blocks + 4-layer stack verified on 1x H100 (`$0.61` Modal): Mamba-2 `1.7e-6` (`2.76s` online), MLP `3.3e-7` (`0.45s`), Attention `1.8e-6` (`0.77s`), 4-layer stack `3.5e-5` (`8.89s`, 22 bootstraps). 42-layer sum: `68.6s/tok` (`~123s/tok` w/ SSM refresh). |
+| **WS5: HEonGPU CKKS** | `fhe/ws5-ckks` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws5-ckks` | **STATE-MAJOR DONE (`080b3252`) → TIER 1+2 IN PROGRESS** | State-Major Mamba-2 (`080b3252`, `$1.40`): Mamba rot `3116→657`, online `2.76s→1.16s` (`2.4x`), SSM cts `128→30`, 42-layer sum `129.3s→49.7s/tok` (`2.60x`, `35.2s` w/o refresh), parity `1.9e-6` Mamba / `3.1e-5` 4-layer stack. Now building Tier 1+2 (`slim(14)` + selective corrections + 2-lvl Newton + OpenMP/replicated packing + gain fold). |
 | **WS3: Distill Corpus** | `fhe/ws3-data` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws3-data` | **DONE (`ceaa3995`)** | `86,974` rows (`85,036` train + `1,938` calib; `33,306` Nebius + HF replay), **0 eval overlaps** (exact/13-gram/Jaccard), `$39.39` Nebius spend, uploaded private to `mbdalpha/nemotron-4b-fhe-distill` @ `b55c8ee8`. |
 | **WS6: White Circle** | (on `work`) | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | **CUT** | Cut from active scope to focus on core FHE (remove `white-circle` from `submission.yaml` unless reinstated). |
 | **WS7: Audit & Writeup** | (on `work`) | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | Scaffolding Done | `audit_submission.py` (10/10 pre-final PASS), dashboard builder & draft ready for real JSONs. |
