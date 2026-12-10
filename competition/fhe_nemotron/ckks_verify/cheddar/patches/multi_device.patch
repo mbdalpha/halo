@@ -1,0 +1,300 @@
+diff --git a/include/Random.h b/include/Random.h
+index 9367ae7..bfd1ff1 100644
+--- a/include/Random.h
++++ b/include/Random.h
+@@ -5,6 +5,7 @@
+ #include <sys/random.h>
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cmath>
+ #include <cstdint>
+ #include <cstdio>
+@@ -150,7 +151,9 @@ class ChaCha20Generator {
+  * @brief Random sampling front end for key generation, errors and test
+  * messages. The bit source is a ChaCha20 generator seeded from the OS
+  * (getrandom(2)); the sampling algorithms are unchanged. All methods are
+- * thread-safe (one process-wide generator protected by a mutex).
++ * thread-safe: each thread draws from its own generator, so threads building
++ * keys for different devices at once do not wait on each other. A fork makes
++ * every generator in the child reseed before its next use.
+  */
+ class Random {
+  public:
+@@ -162,8 +165,7 @@ class Random {
+   static void SampleUniformWord(word *ptr, int length, word range_min,
+                                 word range_max) {
+     std::uniform_int_distribution<word> dist(range_min, range_max);
+-    std::lock_guard<std::mutex> lock(Shared().mutex);
+-    auto &gen = Shared().gen;
++    auto &gen = Gen();
+     std::generate(ptr, ptr + length, [&]() { return dist(gen); });
+   }
+ 
+@@ -176,10 +178,7 @@ class Random {
+     }
+     std::vector<int> values(range_max - range_min + 1);
+     std::iota(values.begin(), values.end(), range_min);
+-    {
+-      std::lock_guard<std::mutex> lock(Shared().mutex);
+-      std::shuffle(values.begin(), values.end(), Shared().gen);
+-    }
++    std::shuffle(values.begin(), values.end(), Gen());
+     std::copy(values.begin(), values.begin() + length, ptr);
+   }
+ 
+@@ -187,8 +186,7 @@ class Random {
+   static void SampleUniformReal(T *ptr, int length, double range_min,
+                                 double range_max) {
+     std::uniform_real_distribution<double> dist(range_min, range_max);
+-    std::lock_guard<std::mutex> lock(Shared().mutex);
+-    auto &gen = Shared().gen;
++    auto &gen = Gen();
+     std::generate(ptr, ptr + length,
+                   [&]() { return static_cast<T>(dist(gen)); });
+   }
+@@ -197,8 +195,7 @@ class Random {
+   static void SampleUniformComplex(T *ptr, int length, double range_min,
+                                    double range_max) {
+     std::uniform_real_distribution<double> dist(range_min, range_max);
+-    std::lock_guard<std::mutex> lock(Shared().mutex);
+-    auto &gen = Shared().gen;
++    auto &gen = Gen();
+     std::generate(ptr, ptr + length, [&]() {
+       double re = dist(gen);  // fixed evaluation order
+       double im = dist(gen);
+@@ -210,8 +207,7 @@ class Random {
+   static void SampleDiscreteNormal(T *ptr, int length, double mean,
+                                    double stddev, double max_sigma = 6) {
+     std::normal_distribution<double> dist(0, stddev);
+-    std::lock_guard<std::mutex> lock(Shared().mutex);
+-    auto &gen = Shared().gen;
++    auto &gen = Gen();
+     std::generate(ptr, ptr + length, [&]() {
+       double val = dist(gen);
+       if (val > max_sigma * stddev) {
+@@ -225,27 +221,32 @@ class Random {
+   }
+ 
+  private:
+-  struct SharedState {
++  // Bumped in a forked child: a thread's generator that predates it reseeds.
++  static std::atomic<unsigned> &ForkEpoch() {
++    static std::atomic<unsigned> epoch{0};
++    return epoch;
++  }
++  struct ThreadState {
+     ChaCha20Generator gen;
+-    std::mutex mutex;
+-    SharedState() {
+-      // A forked child must not continue the parent's keystream.
+-      int error = pthread_atfork([] { Shared().mutex.lock(); },
+-                                 [] { Shared().mutex.unlock(); },
+-                                 [] {
+-                                   Shared().gen.Reseed();
+-                                   Shared().mutex.unlock();
+-                                 });
++    unsigned epoch = ForkEpoch().load();
++  };
++  static ChaCha20Generator &Gen() {
++    static const int registered = [] {
++      int error = pthread_atfork(nullptr, nullptr, [] { ForkEpoch()++; });
+       if (error != 0) {
+         std::cerr << "Random: cannot register fork handlers: "
+                   << std::strerror(error) << "; aborting" << std::endl;
+         std::abort();
+       }
++      return 0;
++    }();
++    (void)registered;
++    thread_local ThreadState state;
++    if (state.epoch != ForkEpoch().load()) {
++      state.gen.Reseed();
++      state.epoch = ForkEpoch().load();
+     }
+-  };
+-  static SharedState &Shared() {
+-    static SharedState state;  // thread-safe initialization
+-    return state;
++    return state.gen;
+   }
+ };
+ 
+diff --git a/include/UserInterface.h b/include/UserInterface.h
+index 2ff294d..7467316 100644
+--- a/include/UserInterface.h
++++ b/include/UserInterface.h
+@@ -27,7 +27,7 @@ class UserInterface {
+   using Pt = Plaintext<word>;
+   using Evk = EvaluationKey<word>;
+ 
+-  static inline bool cm_populated_ = false;
++  static inline thread_local bool cm_populated_ = false;
+ 
+  public:
+   /**
+@@ -39,6 +39,17 @@ class UserInterface {
+    */
+   explicit UserInterface(ContextPtr<word> context);
+ 
++  /**
++   * @brief Construct a UserInterface on the calling thread's device that holds
++   * the secrets of `secrets_of` (a UserInterface on another device under the
++   * same parameters) and prepares its own basic evaluation keys for them, so
++   * ciphertexts move between the two devices' contexts (multi-GPU).
++   *
++   * @param context CKKS context on the calling thread's device
++   * @param secrets_of UserInterface whose secrets are copied
++   */
++  UserInterface(ContextPtr<word> context, const UserInterface &secrets_of);
++
+   /**
+    * @brief Encrypt a plaintext into a ciphertext.
+    *
+diff --git a/include/core/Container.h b/include/core/Container.h
+index 44b6ff1..b27ace4 100644
+--- a/include/core/Container.h
++++ b/include/core/Container.h
+@@ -14,7 +14,7 @@ namespace cheddar {
+ template <typename word>
+ class Container {
+  protected:
+-  static inline int degree_ = 0;
++  static inline thread_local int degree_ = 0;
+   double scale_ = 1.0;
+   NPInfo num_primes_;
+ 
+diff --git a/include/core/ElementWise.h b/include/core/ElementWise.h
+index 04ed5ce..81e4e37 100644
+--- a/include/core/ElementWise.h
++++ b/include/core/ElementWise.h
+@@ -22,7 +22,7 @@ class ElementWiseHandler {
+   static constexpr int kernel_block_dim_ = 256;
+   static constexpr int max_num_poly_ = 3;
+   static constexpr int max_num_accum_ = 8;
+-  static inline bool cm_populated_ = false;
++  static inline thread_local bool cm_populated_ = false;
+ 
+   uint32_t PermuteAmountToGaloisFactor(int permute_amount) const;
+   void AssertNPMatch(std::vector<DvView<word>> &dst, const NPInfo &np) const;
+diff --git a/include/core/ModSwitch.h b/include/core/ModSwitch.h
+index 646bcfa..82bf479 100644
+--- a/include/core/ModSwitch.h
++++ b/include/core/ModSwitch.h
+@@ -78,7 +78,7 @@ class ModSwitchHandler {
+ 
+   // heuristic CUDA kernel block number;
+   static constexpr int block_dim_ = 256;
+-  static inline bool cm_populated_ = false;
++  static inline thread_local bool cm_populated_ = false;
+ 
+   bool PopulateModSwitchConstants(Dv &const1,
+                                   DeviceVector<make_signed_t<word>> &const2,
+diff --git a/include/core/MultiLevelCiphertext.h b/include/core/MultiLevelCiphertext.h
+index 8023f8e..f94b52b 100644
+--- a/include/core/MultiLevelCiphertext.h
++++ b/include/core/MultiLevelCiphertext.h
+@@ -21,10 +21,10 @@ class MultiLevelCiphertext {
+ 
+   std::map<int, Ct> level_map_;
+ 
+-  static inline const Parameter<word> *param_ = nullptr;
++  static inline thread_local const Parameter<word> *param_ = nullptr;
+ 
+   // different from the one in Context
+-  static inline std::vector<Constant<word>> level_down_consts_{};
++  static inline thread_local std::vector<Constant<word>> level_down_consts_{};
+ 
+  public:
+   static void StaticInit(const Parameter<word> &param,
+diff --git a/include/core/NTT.h b/include/core/NTT.h
+index 5e9eeb0..c5a68c5 100644
+--- a/include/core/NTT.h
++++ b/include/core/NTT.h
+@@ -23,7 +23,7 @@ class NTTHandler {
+   using Dv = DeviceVector<word>;
+   using Hv = HostVector<word>;
+ 
+-  static inline bool cm_populated_ = false;
++  static inline thread_local bool cm_populated_ = false;
+ 
+   const Parameter<word> &param_;
+ 
+diff --git a/include/extension/EvalPoly.h b/include/extension/EvalPoly.h
+index bc46a01..f69de20 100644
+--- a/include/extension/EvalPoly.h
++++ b/include/extension/EvalPoly.h
+@@ -182,7 +182,7 @@ class EvalPoly {
+   using Dv = DeviceVector<word>;
+ 
+   // Chebyshev polynomials expressed in the normal basis
+-  static inline std::vector<std::vector<double>> plain_chebyshev_basis_{};
++  static inline thread_local std::vector<std::vector<double>> plain_chebyshev_basis_{};
+ 
+   std::vector<double> coefficients_;
+   EvalPolyType type_;
+diff --git a/include/extension/Hoist.h b/include/extension/Hoist.h
+index 5264056..0bc94d6 100644
+--- a/include/extension/Hoist.h
++++ b/include/extension/Hoist.h
+@@ -41,7 +41,7 @@ class HoistHandler {
+   std::set<int> bs_indices_;
+   std::vector<int> gs_indices_;
+ 
+-  static inline bool cm_populated_ = false;
++  static inline thread_local bool cm_populated_ = false;
+ 
+   static constexpr int max_fused_bs_ = 128;
+ 
+diff --git a/src/UserInterface.cu b/src/UserInterface.cu
+index 6256ec6..a6b75b4 100644
+--- a/src/UserInterface.cu
++++ b/src/UserInterface.cu
+@@ -129,6 +129,47 @@ UserInterface<word>::UserInterface(ContextPtr<word> context)
+   PrepareBasicEvks();
+ }
+ 
++template <typename word>
++UserInterface<word>::UserInterface(ContextPtr<word> context,
++                                   const UserInterface &secrets_of)
++    : context_{std::move(context)} {
++  const auto &param = context_->param_;
++  all_primes_ =
++      param.GetPrimeVector(param.LevelToNP(param.max_level_, param.alpha_));
++
++  if (!cm_populated_) {
++    PopulateConstantMemory(context_->param_);
++    cm_populated_ = true;
++  }
++
++  // Through the host: the source lives in the other device's stream-ordered
++  // pool, which this device may not be allowed to read.
++  auto copy = [](Dv &dst, const Dv &src) {
++    dst.resize(src.size());
++    if (src.size() == 0) return;
++    int here = 0;
++    cudaPointerAttributes attr{};
++    cudaError_t error = cudaGetDevice(&here);
++    if (error == cudaSuccess) error = cudaPointerGetAttributes(&attr, src.data());
++    std::vector<word> staged(src.size());
++    if (error == cudaSuccess) error = cudaSetDevice(attr.device);
++    if (error == cudaSuccess) error = cudaDeviceSynchronize();
++    if (error == cudaSuccess)
++      error = cudaMemcpy(staged.data(), src.data(), src.size() * sizeof(word),
++                         cudaMemcpyDeviceToHost);
++    cudaSetDevice(here);
++    if (error == cudaSuccess)
++      error = cudaMemcpy(dst.data(), staged.data(), src.size() * sizeof(word),
++                         cudaMemcpyHostToDevice);
++    AssertTrue(error == cudaSuccess,
++               std::string("UserInterface: secret copy failed: ") +
++                   cudaGetErrorString(error));
++  };
++  copy(main_secret_, secrets_of.main_secret_);
++  copy(sparse_secret_, secrets_of.sparse_secret_);
++  PrepareBasicEvks();
++}
++
+ template <typename word>
+ void UserInterface<word>::Encrypt(Ct &ctxt, const Pt &ptxt) const {
+   NPInfo np = ptxt.GetNP();

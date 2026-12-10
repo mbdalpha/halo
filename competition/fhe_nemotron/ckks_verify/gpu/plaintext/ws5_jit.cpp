@@ -3,6 +3,7 @@
 // encoding and rescale noise apply per diagonal, as on the GPU).
 #include "../ws5_jit.hpp"
 
+#include <cstdlib>
 #include <stdexcept>
 
 namespace ws5
@@ -90,5 +91,35 @@ CheckResult Jit::check(const Matrix&, const void*, Dtype, long, const SlotMaps&,
 Timing Jit::drain_timing() { return {}; }
 
 std::size_t Jit::scratch_bytes() const { return 0; }
+
+// Peers of the stand-in are sessions on more CPU threads: a ciphertext is its slots, so adopt copies it as it is. The
+// device count is WS5_PLAINTEXT_DEVICES (default 8), so the multi-GPU paths run on a CPU.
+int device_count()
+{
+    const char* n = std::getenv("WS5_PLAINTEXT_DEVICES");
+    return n && *n ? std::atoi(n) : 8;
+}
+
+void use_device(int device) { heongpu::current_device() = device; }
+
+std::unique_ptr<Session> peer_session(const heongpu::CKKSBootstrappingPreset& preset, const Session&, int)
+{
+    return std::make_unique<Session>(preset);
+}
+
+CT adopt(const Session&, const CT& c, Copied& stats)
+{
+    stats.bytes = static_cast<double>(c.values().size() * sizeof(double));
+    return c.adopted();
+}
+
+PeerLinks enable_peer_links(const Session&, int devices)
+{
+    PeerLinks l;
+    l.can_access.assign(devices, std::vector<int>(devices, 0));
+    l.gbps_from_0.assign(devices, 0.0);
+    l.gbps_to_0.assign(devices, 0.0);
+    return l;
+}
 
 } // namespace ws5

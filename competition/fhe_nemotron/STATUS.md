@@ -1,6 +1,6 @@
 # FHE-Adapted Nemotron-3-Nano-4B — Status & Agent Handoff
 
-> **Last Updated:** 2026-12-10 05:08 UTC  
+> **Last Updated:** 2026-12-10 19:50 UTC  
 > **Competition:** White Circle Halo Competition (`ft-nemotron` track + stackable Best-Use & Overall Top 3)  
 > **Hard Cutoff:** **2026-12-13 23:59 PT (2026-12-14 07:59 UTC)**  
 > **Target Model:** `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` (pinned rev `dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f`, 3.97B dense, 42 layers: 21 Mamba-2 + 17 `ReLU^2` MLP + 4 NoPE Attention)  
@@ -76,3 +76,12 @@ Always read `competition/fhe_nemotron/docs/SPEC_ERRATA.md` (local git-excluded) 
 - [ ] **Obj C2:** Run 3-seed `eval_fhe.py` + `pareto_sweep.py` on final checkpoint + end-to-end HEonGPU H100 receipts on the final trained weights.
 - [ ] **Obj C3:** Run clean-clone reproducibility check on **NVIDIA Brev** (`whitehalo` / stock Halo 1.3.1).
 - [ ] **Obj C4 (Only on User Approval):** Populate dashboard & writeup with real JSONs, scrub secrets (`trufflehog`), pass `audit_submission.py --final`, flip HF repos public, publish writeup & X post, push `work` to `mbdalpha/halo` before **Dec 13 23:59 PT**.
+
+### Phase D — WS5 Speed Levers & P3 Evals (merged on `work`)
+Combined Modal spend `$19.70` (`1.94 + 2.88 + 4.98 + 1.16 + 8.74`).
+- [x] **Lever #2 — Cheddar (`f5365e76`, `results/ckks/CHEDDAR_H100.md`, `$1.94`):** Cheddar hoisted + `PAccum`. `12.70 s` P2 / `13.01 s` P3 per-layer sum; real 42-layer P3 token **`23.17 s`** on 1× H100.
+- [x] **P3 3-seed eval (`5dc3df78`, `results/final/SUMMARY.md`, `$2.88`):** Trained P3 composite **`67.2 ± 1.5`** (`-0.1 ± 0.2` vs P2), PPL `14.34 ± 0.19`, `+27.8` vs Base P3. `circuits/p3.json` uploaded to private HF @ `03f0150c`.
+- [x] **Lever #3 — Low-degree activations (`2fc674ee`, `results/final/LOWDEG_ACT_PROBE.md`, `$4.98`):** Zero-shot exact power-of-two neuron rescaling gives deg-31 `ReLU^2` on all 17 MLPs and deg-31 `SiLU` on 13/21 Mamba layers. PPL `13.777`, ARC-C `78.5`, GSM8K `78.1`. `1.16x` projected matmul savings, but **0 bootstraps saved** on the H100 circuit (11 levels per refresh on `slim(14)`).
+- [x] **Lever #4 — Batched slots (`61f13d4b`, `results/ckks/BATCHED_SLOTS_H100.md`, `$1.16`):** `--lanes B` packs `B=1/2/4/8` users per ciphertext. 90/90 lane outputs pass (`<1e-4`). JIT: `1.52x` (`13.34 s/tok` amortized at `B=8`). Pre-encoded: `1.12x` (`11.77 s/tok` at `B=2`).
+- [x] **Lever #1 — Multi-GPU (`54263212`, `results/ckks/MULTIGPU_H100.md`, `$8.74`):** `--gpus G` shards matvec giant steps and SSM state. `4x H100`: `15.37 s` real 42L P3 (`10.14 s` P2 sum). `8x H100`: **`13.76 s`** real 42L P3 (`13.95 s` with refresh), **`9.4x` vs Day-1 `129.3 s`**. `4x H200`: `12.81 s`.
+- [x] **Merge of Levers #4 + #1 (`work`):** `ws5_gpu_verify.cpp` has one matvec core (`Ops::run_matvec`). It shards giant steps over the fleet for single, chunk-sum (MLP `down_proj`) and per-user (`matvec_users`) jobs, so `--lanes` and `--gpus` compose. Mamba's per-user state holds GPU-placed `Held` SSM ciphertexts. CPU plaintext stand-in: P3 stack (Mamba + MLP + staged attention) at `G/B = 1/1, 4/1, 1/2, 1/4, 1/8, 4/2, 8/8`. Every lane matches `G=1 B=1` within `4.3e-14`, `shard_check` `6.7e-16`, and `G=1 B=1` is bit-identical to pre-merge `fhe/ws5-multigpu`. **Combined `--lanes` + `--gpus` not yet run on H100.**

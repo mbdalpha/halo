@@ -494,4 +494,29 @@ std::size_t Jit::scratch_bytes() const
     return I.table_bytes + I.cbuf_diagonals * I.slots * sizeof(Complex64) + I.pbuf_words * sizeof(Data64);
 }
 
+// HEonGPU runs on one GPU: the verifier's peer sessions are Cheddar's (cheddar/session/ws5_jit.cu).
+int device_count() { return 1; }
+
+void use_device(int device)
+{
+    if (device != 0)
+        throw std::runtime_error("the HEonGPU verifier runs on one GPU");
+}
+
+std::unique_ptr<Session> peer_session(const heongpu::CKKSBootstrappingPreset&, const Session&, int)
+{
+    throw std::runtime_error("the HEonGPU verifier runs on one GPU");
+}
+
+CT adopt(const Session&, const CT&, Copied&) { throw std::runtime_error("the HEonGPU verifier runs on one GPU"); }
+
+PeerLinks enable_peer_links(const Session&, int devices)
+{
+    PeerLinks l;
+    l.can_access.assign(devices, std::vector<int>(devices, 0));
+    l.gbps_from_0.assign(devices, 0.0);
+    l.gbps_to_0.assign(devices, 0.0);
+    return l;
+}
+
 } // namespace ws5

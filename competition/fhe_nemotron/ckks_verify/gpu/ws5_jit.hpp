@@ -162,4 +162,35 @@ class Jit
     std::unique_ptr<Impl> impl_;
 };
 
+// Several GPUs of one node. A peer session lives on another device, bound to the thread that builds it with
+// use_device, under the primary session's secret key and with its own evaluation keys, so a ciphertext copied between
+// sessions (adopt) decrypts and evaluates on either. Each backend file implements these; HEonGPU's has one device and
+// throws.
+int device_count();
+void use_device(int device);
+// peer_session builds a session on the calling thread's device under primary's secret, and lets the first `devices`
+// devices read its memory.
+std::unique_ptr<Session> peer_session(const heongpu::CKKSBootstrappingPreset& preset, const Session& primary,
+                                      int devices);
+
+// Copied is one adopt's device time and size.
+struct Copied
+{
+    double ms = 0, bytes = 0;
+};
+
+// adopt returns c, a settled ciphertext of another session that no thread still writes, copied into `to` (the calling
+// thread's device); the copy is complete on return.
+CT adopt(const Session& to, const CT& c, Copied& stats);
+
+// PeerLinks: which device pairs reach each other directly (peer access enabled where they do, and the primary's
+// memory opened to the others) and the measured bandwidth of a copy from device 0 to each device and back.
+struct PeerLinks
+{
+    std::vector<std::vector<int>> can_access;
+    std::vector<double> gbps_from_0, gbps_to_0;
+    double probe_bytes = 0;
+};
+PeerLinks enable_peer_links(const Session& primary, int devices);
+
 } // namespace ws5

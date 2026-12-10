@@ -16,6 +16,10 @@
 // without noise, plus noise with sigma 4e-8 (the H100's residual after fitting gain and cubic per input level has max
 // 1.6-2.2e-7 over 32768 slots). HEonGPU's level-dependent gain is not modelled. It is a model for comparing how circuits
 // amplify noise, not a substitute for the GPU run. WS5_PLAINTEXT_SEED sets the noise seed.
+//
+// Several devices (the verifier's peers) are CPU threads: ws5::use_device tags a thread, a ciphertext is tagged with
+// the thread that made it, and using one on another thread, or releasing it there, fails here as it would on the GPUs
+// (Cheddar binds a device to a thread and frees memory into its own device's pool).
 #pragma once
 
 #include <algorithm>
@@ -23,8 +27,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -51,6 +57,13 @@ inline int cudaMemGetInfo(std::size_t* free_bytes, std::size_t* total_bytes)
 namespace heongpu
 {
 
+// current_device is the calling thread's device (ws5::use_device sets it).
+inline int& current_device()
+{
+    static thread_local int device = 0;
+    return device;
+}
+
 struct Noise
 {
     double factor = 0;
@@ -58,14 +71,15 @@ struct Noise
 
     static Noise& get()
     {
-        static Noise n = [] {
-            Noise m;
+        static Noise n;
+        static const bool configured = [] {
             if (const char* f = std::getenv("WS5_PLAINTEXT_NOISE"))
-                m.factor = std::atof(f);
+                n.factor = std::atof(f);
             if (const char* seed = std::getenv("WS5_PLAINTEXT_SEED"))
-                m.rng.seed(std::strtoull(seed, nullptr, 10));
-            return m;
+                n.rng.seed(std::strtoull(seed, nullptr, 10));
+            return true;
         }();
+        (void) configured;
         return n;
     }
 
@@ -75,10 +89,14 @@ struct Noise
     // A slim session's message ratio: its bootstrap applies the sine.
     double sine_ratio = 0;
 
+    std::mutex mutex;
+
     void add(std::vector<double>& v, double sigma)
     {
         if (factor == 0)
             return;
+        // Peer sessions run on other threads (multi-GPU paths on a CPU) and share this generator.
+        std::lock_guard<std::mutex> lock(mutex);
         std::normal_distribution<double> d(0.0, sigma * factor);
         for (double& x : v)
             x += d(rng);
@@ -146,12 +164,20 @@ struct MemoryPool
     std::size_t get_free_device_pool_memory() const { return 0; }
 };
 
-// Raw is the ciphertext the operator API passes around: slots at a depth (levels consumed).
+// Raw is the ciphertext the operator API passes around: slots at a depth (levels consumed), on a device.
 struct Raw
 {
     std::vector<double> v;
     int depth = 0;
+    int device = current_device();
     bool rescale_required() const { return false; }
+
+    void here() const
+    {
+        if (device != current_device())
+            throw std::runtime_error("plaintext stand-in: a ciphertext of device " + std::to_string(device) +
+                                     " used on device " + std::to_string(current_device()) + "'s thread");
+    }
 };
 
 template <Scheme> struct Plaintext
@@ -170,6 +196,35 @@ template <Scheme S> class SessionCiphertext
         if (levels_left() < 0)
             throw std::runtime_error("plaintext stand-in: a product with no level left");
     }
+    SessionCiphertext(const SessionCiphertext&) = default;
+    SessionCiphertext(SessionCiphertext&&) = default;
+    SessionCiphertext& operator=(const SessionCiphertext& o)
+    {
+        if (this != &o)
+        {
+            released();
+            raw_ = o.raw_;
+            usable_ = o.usable_;
+        }
+        return *this;
+    }
+    SessionCiphertext& operator=(SessionCiphertext&& o)
+    {
+        released();
+        raw_ = std::move(o.raw_);
+        o.raw_.v.clear();
+        usable_ = o.usable_;
+        return *this;
+    }
+    ~SessionCiphertext() { released(); }
+
+    // adopted returns a copy on the calling thread's device (ws5::adopt).
+    SessionCiphertext adopted() const
+    {
+        SessionCiphertext c(*this);
+        c.raw_.device = current_device();
+        return c;
+    }
 
     int levels_left() const { return usable_ - raw_.depth; }
     int depth() const { return raw_.depth; }
@@ -179,6 +234,7 @@ template <Scheme S> class SessionCiphertext
 
     SessionCiphertext rotate(int k) const
     {
+        raw_.here();
         const int n = static_cast<int>(raw_.v.size());
         k = ((k % n) + n) % n;
         std::vector<double> out(n);
@@ -198,6 +254,7 @@ template <Scheme S> class SessionCiphertext
 
     SessionCiphertext bootstrap() const
     {
+        raw_.here();
         for (double x : raw_.v)
             if (!(std::abs(x) <= 1.0))
                 throw std::runtime_error("plaintext stand-in: bootstrap input outside [-1, 1]: " + std::to_string(x));
@@ -212,6 +269,7 @@ template <Scheme S> class SessionCiphertext
     // zip applies op slot-wise; noise is the sigma added to the result (a product's rescale).
     template <class F> SessionCiphertext zip(const std::vector<double>& b, int depth, F op, double noise = 0) const
     {
+        raw_.here();
         if (b.size() != raw_.v.size())
             throw std::runtime_error("plaintext stand-in: slot count mismatch");
         std::vector<double> out(raw_.v.size());
@@ -223,6 +281,7 @@ template <Scheme S> class SessionCiphertext
 
     SessionCiphertext operator*(const SessionCiphertext& b) const
     {
+        b.raw_.here();
         return zip(b.raw_.v, std::max(raw_.depth, b.raw_.depth) + 1, [](double x, double y) { return x * y; },
                    Noise::rescale);
     }
@@ -237,10 +296,12 @@ template <Scheme S> class SessionCiphertext
     }
     SessionCiphertext operator+(const SessionCiphertext& b) const
     {
+        b.raw_.here();
         return zip(b.raw_.v, std::max(raw_.depth, b.raw_.depth), [](double x, double y) { return x + y; });
     }
     SessionCiphertext operator-(const SessionCiphertext& b) const
     {
+        b.raw_.here();
         return zip(b.raw_.v, std::max(raw_.depth, b.raw_.depth), [](double x, double y) { return x - y; });
     }
     SessionCiphertext operator+(const std::vector<double>& b) const
@@ -254,6 +315,17 @@ template <Scheme S> class SessionCiphertext
     SessionCiphertext operator-(double c) const { return *this + (-c); }
 
   private:
+    // released checks that a ciphertext with slots is let go on its own device's thread.
+    void released() const
+    {
+        if (!raw_.v.empty() && raw_.device != current_device())
+        {
+            std::fprintf(stderr, "plaintext stand-in: a ciphertext of device %d released on device %d's thread\n",
+                         raw_.device, current_device());
+            std::abort();
+        }
+    }
+
     Raw raw_;
     int usable_ = 0;
 };
@@ -273,6 +345,7 @@ template <Scheme S> class HESession
         int usable;
         Raw multiply_plain(const Raw& c, const Plaintext<S>& p) const
         {
+            c.here();
             if (p.depth != c.depth)
                 throw std::runtime_error("plaintext stand-in: diagonal encoded at depth " + std::to_string(p.depth) +
                                          ", ciphertext at " + std::to_string(c.depth));
@@ -308,8 +381,16 @@ template <Scheme S> class HESession
         Noise::get().add(s, Noise::fresh);
         return {std::move(s), 0, usable_};
     }
-    std::vector<double> decrypt(const CT& c) const { return c.values(); }
-    CT wrap(const Raw& r) const { return {r.v, r.depth, usable_}; }
+    std::vector<double> decrypt(const CT& c) const
+    {
+        c.ciphertext().here();
+        return c.values();
+    }
+    CT wrap(const Raw& r) const
+    {
+        r.here();
+        return {r.v, r.depth, usable_};
+    }
 
   private:
     int slots_, usable_;
