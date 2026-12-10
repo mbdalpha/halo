@@ -29,9 +29,6 @@ import numpy as np
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from competition.fhe_nemotron.export_ckks_blocks import DEFAULT_PROMPT, export_blocks
-from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION
-
 _PKG = Path(__file__).resolve().parent
 _GO_DIR = _PKG / "ckks_verify"
 
@@ -92,16 +89,21 @@ def _ckks_params(spec: dict[str, Any], go: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _layer_errors(fixture_path: Path, decrypted_dir: Path, name: str) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def _layer_errors(fixture_path: Path, decrypted_dir: Path, name: str
+                  ) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]:
+    """Errors of the decrypted output, the new SSM state and (when the verifier refreshed it) the refreshed state."""
     fixture = json.loads(fixture_path.read_text())
     bin_path = fixture_path.with_name(fixture["weights_file"])
     expected = _load_tensor(fixture, bin_path, "expected_output").reshape(-1)
     errors = _errors(np.fromfile(decrypted_dir / f"{name}.output.f64", dtype="<f8"), expected)
-    state_errors = None
+    state_errors = refreshed_errors = None
     if "expected_ssm_state" in fixture["tensors"]:
         exp_state = _load_tensor(fixture, bin_path, "expected_ssm_state").reshape(-1)
         state_errors = _errors(np.fromfile(decrypted_dir / f"{name}.ssm_state.f64", dtype="<f8"), exp_state)
-    return errors, state_errors
+        refreshed = decrypted_dir / f"{name}.ssm_state_refreshed.f64"
+        if refreshed.exists():
+            refreshed_errors = _errors(np.fromfile(refreshed, dtype="<f8"), exp_state)
+    return errors, state_errors, refreshed_errors
 
 
 def _dims(fixture: dict[str, Any]) -> dict[str, Any]:
@@ -114,7 +116,7 @@ def _block_entry(record: dict[str, Any], go_block: dict[str, Any], decrypted_dir
     fixture_path = Path(record["fixture"])
     fixture = json.loads(fixture_path.read_text())
     name = fixture["block_name"]
-    errors, state_errors = _layer_errors(fixture_path, decrypted_dir, name)
+    errors, state_errors, _ = _layer_errors(fixture_path, decrypted_dir, name)
     passed = errors["max_abs_error"] < tol and (state_errors is None or state_errors["max_abs_error"] < tol)
     return {
         "block_name": name,
@@ -154,7 +156,7 @@ def _stack_entry(records: list[dict[str, Any]], go_stack: dict[str, Any], decryp
     layers = []
     for record, go_layer in zip(records, go_stack["layers"], strict=True):
         name = go_layer["block_name"]
-        errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, f"stack_{name}")
+        errors, state_errors, _ = _layer_errors(Path(record["fixture"]), decrypted_dir, f"stack_{name}")
         layers.append({
             "block_name": name,
             "layer_index": go_layer["layer_index"],
@@ -334,7 +336,10 @@ def _gpu_layer(block: dict[str, Any]) -> dict[str, Any]:
         "block_name": block["block_name"],
         "layer_index": block["layer_index"],
         "online_s": online["eval_ms"] / 1000,
+        "online_repeats_s": [ms / 1000 for ms in g.get("online_repeats", {}).get("eval_ms", [])],
         "on_the_fly_s": fly["eval_ms"] / 1000,
+        "rotations": online["ops"]["rotations"],
+        "ct_muls": online["ops"]["ct_muls"],
         "bootstraps": online["ops"]["bootstraps"],
         "bootstrap_s": online["ops"]["bootstrap_ms"] / 1000,
         "online_diagonal_encodes": online["ops"]["diagonal_encodes"],
@@ -346,7 +351,7 @@ def _gpu_layer(block: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def summarize_gpu(configs: dict[str, dict[str, Any]], stack: dict[str, Any] | None, baseline: str) -> dict[str, Any]:
+def summarize_gpu(configs: dict[str, dict[str, Any]], stacks: dict[str, dict[str, Any]], baseline: str) -> dict[str, Any]:
     """Per-layer-type H100 latency and bootstraps of each circuit config (a per-block GPU receipt with one Mamba, one
     MLP and one decode attention block), their 42-layer per-token sums, and the speedup of each config over
     ``baseline``."""
@@ -361,21 +366,14 @@ def summarize_gpu(configs: dict[str, dict[str, Any]], stack: dict[str, Any] | No
         attn = per["attention"]["phases"]
         if not by_type["attention"]["dims"].get("decode"):
             raise SystemExit(f"config {label}: the attention block is not a decode step")
-        mamba = by_type["mamba"]
-        d_state = mamba["dims"]["ssm_state_size"]
-        refreshes = [r for b in by_type.values() for r in b["gpu"]["online"]["refreshes"]]
-        t_refresh = float(np.mean([r["ms"] for r in refreshes])) / 1000
-        state_levels = mamba["gpu"]["online"]["phases"]["ssm_state_levels_left"]
-        # Each step multiplies the carried state once (by dA) and contracts it once (with C): a state that leaves a
-        # step with L levels serves L - 1 more steps before its d_state ciphertexts need a refresh.
-        tokens_per_state_refresh = max(state_levels - 1, 1)
-        state_refresh_s = d_state * t_refresh / tokens_per_state_refresh
+        state = _state_refresh(by_type)
+        state_refresh_s = state["per_layer_per_token_s"]
         sums = {}
         for key in ("online_s", "on_the_fly_s"):
             sums[key] = sum(n[k] * per[k][key] for k in n)
         out[label] = {
             "preset": by_type["mlp"]["preset"],
-            "mean_refresh_s": t_refresh,
+            "mean_refresh_s": state["mean_refresh_s"],
             "norm": by_type["mlp"]["norm"],
             "per_layer": per,
             "attention_context_tokens": attn["context"],
@@ -388,17 +386,20 @@ def summarize_gpu(configs: dict[str, dict[str, Any]], stack: dict[str, Any] | No
                 "bootstraps_per_token": sum(n[k] * per[k]["bootstraps"] for k in n),
                 "mamba_state_refresh_s_per_token": n["mamba"] * state_refresh_s,
                 "online_s_per_token_incl_state_refresh": sums["online_s"] + n["mamba"] * state_refresh_s,
-                "mamba_state_refresh_note": (
-                    f"DERIVED, not executed: a step leaves the {d_state} SSM-state ciphertexts {state_levels} levels "
-                    f"and the next step uses 1 of them, so each Mamba layer refreshes its {d_state} state ciphertexts "
-                    f"every {tokens_per_state_refresh} tokens, amortized at the measured mean refresh time"),
+                "bootstraps_per_token_incl_state_refresh": (sum(n[k] * per[k]["bootstraps"] for k in n)
+                                                            + n["mamba"] * state["bootstraps_per_layer_per_token"]),
             },
+            "mamba_state_refresh": state,
         }
     base = out[baseline]
     speedup = {
         label: {
             "online_s_per_token": c["sum_42_layers"]["online_s_per_token"],
             "speedup_vs_baseline": base["sum_42_layers"]["online_s_per_token"] / c["sum_42_layers"]["online_s_per_token"],
+            "online_s_per_token_incl_state_refresh": c["sum_42_layers"]["online_s_per_token_incl_state_refresh"],
+            "speedup_vs_baseline_incl_state_refresh": (base["sum_42_layers"]["online_s_per_token_incl_state_refresh"]
+                                                       / c["sum_42_layers"]["online_s_per_token_incl_state_refresh"]),
+            "mamba_rotations": c["per_layer"]["mamba"]["rotations"],
             "bootstraps_per_token": c["sum_42_layers"]["bootstraps_per_token"],
             "per_layer_online_s": {k: c["per_layer"][k]["online_s"] for k in n},
             "per_layer_bootstraps": {k: c["per_layer"][k]["bootstraps"] for k in n},
@@ -406,18 +407,57 @@ def summarize_gpu(configs: dict[str, dict[str, Any]], stack: dict[str, Any] | No
         for label, c in out.items()
     }
     result = {"baseline": baseline, "layer_counts": n, "configs": out, "speedup_table": speedup}
-    if stack is not None:
-        st = stack["stack"]
-        result["measured_stack"] = {
-            "label": "MEASURED: one encrypted token through consecutive layers, never decrypted between them",
-            "layers_run": st["layers_run"],
-            "online_s": st["online_total_s"],
-            "on_the_fly_s": st["on_the_fly_total_s"],
-            "bootstraps": st["bootstraps"],
-            "passed": st["passed"],
-            "per_layer": [_gpu_layer(layer) for layer in st["layers"]],
+    if stacks:
+        result["measured_stacks"] = {
+            label: {
+                "label": "MEASURED: one encrypted token through consecutive layers, never decrypted between them",
+                "layers_run": st["stack"]["layers_run"],
+                "online_s": st["stack"]["online_total_s"],
+                "on_the_fly_s": st["stack"]["on_the_fly_total_s"],
+                "bootstraps": st["stack"]["bootstraps"],
+                "online_diagonal_encodes": sum(l["gpu"]["online"]["ops"]["diagonal_encodes"] for l in st["stack"]["layers"]),
+                "passed": st["stack"]["passed"],
+                "per_layer": [_gpu_layer(layer) for layer in st["stack"]["layers"]],
+            }
+            for label, st in stacks.items()
         }
     return result
+
+
+def _state_refresh(by_type: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """Per-token cost of refreshing one Mamba layer's carried SSM state, from a per-block GPU receipt.
+
+    The state loses a level per step (its decay product) from the level a step leaves it at. The gated refresh is the
+    last operation the state feeds and ran at G levels left on the measured step; a bootstrap at 0 levels left works
+    (the P1c stack receipt holds one), so a refreshed state serves G + 1 steps. The refresh itself is measured when the
+    receipt has it (every state ciphertext refreshed after the online eval), else derived as state ciphertexts x the
+    mean measured refresh time. The 2026-12-09 summary used L - 1 steps (L = the state's levels), which ignored the
+    levels the contraction, the gate and the refresh's own pre-scale take below the state."""
+    mamba = by_type["mamba"]["gpu"]["online"]
+    refreshes = [r for b in by_type.values() for r in b["gpu"]["online"]["refreshes"]]
+    t_refresh = float(np.mean([r["ms"] for r in refreshes])) / 1000
+    cts = mamba["phases"].get("ssm_state_ciphertexts", by_type["mamba"]["dims"]["ssm_state_size"])
+    gated = next(r for r in mamba["refreshes"] if r["site"].endswith(":gated"))
+    tokens = gated["levels_left_before"] + 1
+    measured = mamba.get("state_refresh")
+    derived_s = cts * t_refresh
+    event_s = measured["ms"] / 1000 if measured else derived_s
+    boots = measured["ops"]["bootstraps"] if measured else cts * (2 if refreshes[0]["corrected"] else 1)
+    return {
+        "mean_refresh_s": t_refresh,
+        "state_ciphertexts": cts,
+        "refresh_event_s": event_s,
+        "refresh_event_source": "MEASURED on the GPU after the online eval" if measured else
+                                "DERIVED: state ciphertexts x mean measured refresh time",
+        "derived_refresh_event_s": derived_s,
+        "bootstraps_per_event": boots,
+        "state_levels_left_after_step": mamba["phases"]["ssm_state_levels_left"],
+        "gated_refresh_levels_left_before": gated["levels_left_before"],
+        "tokens_per_refresh": tokens,
+        "per_layer_per_token_s": event_s / tokens,
+        "bootstraps_per_layer_per_token": boots / tokens,
+        "previous_rule_tokens_per_refresh": max(mamba["phases"]["ssm_state_levels_left"] - 1, 1),
+    }
 
 
 def _execution(profile: str, stack: bool) -> dict[str, Any]:
@@ -502,9 +542,13 @@ def _passed(errors: dict[str, float] | None, tol: float) -> bool:
 
 
 def _gpu_entry(layer: dict[str, Any], fly: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
-    keys = ("eval_ms", "ops", "refreshes", "min_levels_left", "output_levels_left", "phases")
+    keys = ("eval_ms", "ops", "refreshes", "min_levels_left", "output_levels_left", "phases", "state_refresh")
+    repeats = [next(l for l in rep["layers"] if l["block_name"] == layer["block_name"])
+               for rep in run.get("online_repeats", [])]
     return {
-        "online": {k: layer[k] for k in keys},
+        "online": {k: layer[k] for k in keys if k in layer},
+        "online_repeats": {"eval_ms": [r["eval_ms"] for r in repeats],
+                           "state_refresh_ms": [r["state_refresh_ms"] for r in repeats]},
         "on_the_fly": {k: fly[k] for k in ("eval_ms", "ops")},
         "prime_ms": run["prime"]["ms"],
         "setup": run["setup"],
@@ -521,7 +565,7 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
     cmd = [str(args.gpu_binary), "--mode", "stack" if args.stack else "blocks",
            "--fixtures", ",".join(r["fixture"] for r in records), "--out", str(report_path),
            "--decrypted-dir", str(decrypted_dir), "--reserve-gb", str(args.reserve_gb),
-           "--precise-refresh", "1" if args.precise_refresh else "0"]
+           "--precise-refresh", "1" if args.precise_refresh else "0", "--online-repeats", str(args.online_repeats)]
     t0 = time.time()
     with log_path.open("w") as log:
         proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -549,14 +593,17 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
             "phases": "prime: one pass on an all-zero token (Galois keys, diagonal depths); on_the_fly: timed pass on "
                       "the real token building and GPU-encoding every weight diagonal as it is used (the old eval time "
                       "without key generation); setup (offline, per run): every diagonal built on the host, GPU-encoded "
-                      "shallowest first while the GPU memory budget lasts; online: timed pass on the real token with "
-                      "those pre-encoded diagonals, whose decrypted outputs are compared; diagonals past the GPU budget are "
-                      "GPU-encoded during it (online.ops.diagonal_encodes counts them). Small constants (gains, masks, "
-                      "Chebyshev coefficients, biases) are still encoded online in both passes",
+                      "shallowest first while the GPU memory budget lasts; online: timed passes on the real token with "
+                      "those pre-encoded diagonals (online_repeats; the last one is recorded), whose decrypted outputs are "
+                      "compared; diagonals past the GPU budget are GPU-encoded during it (online.ops.diagonal_encodes "
+                      "counts them). After each online Mamba eval, every SSM-state ciphertext gets a precise refresh, "
+                      "timed apart from the eval (online.state_refresh); the refreshed state is decrypted and compared "
+                      "too. Small constants (gains, masks, Chebyshev coefficients, biases) are still encoded online in "
+                      "both passes",
             "simulated": [],
             "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
-            "pass_rule": "a block passes when its output (and its new SSM state) has max_abs_error < tol or "
-                         "relative_l2_error < tol",
+            "pass_rule": "a block passes when its output (and its new and refreshed SSM state) has max_abs_error < "
+                         "tol or relative_l2_error < tol",
         },
         "backend": report["backend"],
         "self_check": report["self_check"],
@@ -572,7 +619,7 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
     for record, (layer, fly, run) in zip(records, entries, strict=True):
         fixture = json.loads(Path(record["fixture"]).read_text())
         stem = f"stack_{layer['block_name']}" if args.stack else layer["block_name"]
-        errors, state_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, stem)
+        errors, state_errors, refreshed_errors = _layer_errors(Path(record["fixture"]), decrypted_dir, stem)
         blocks.append({
             "block_name": layer["block_name"], "layer_index": fixture["layer_index"], "block_type": fixture["block_type"],
             "mode": layer["mode"], "preset": fixture["preset"], "norm": {k: fixture["norm"][k] for k in ("deg", "newton_steps")},
@@ -584,8 +631,9 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
             "latency_s": {"online": layer["eval_ms"] / 1000, "on_the_fly": fly["eval_ms"] / 1000,
                           "speedup_from_pre_encoding": fly["eval_ms"] / layer["eval_ms"]},
             "errors_vs_pytorch_student": errors, "ssm_state_errors_vs_pytorch_student": state_errors,
+            "ssm_state_refreshed_errors_vs_pytorch_student": refreshed_errors,
             "fixture_sha256": _fixture_sha(Path(record["fixture"])), "tolerance": args.tol,
-            "passed": _passed(errors, args.tol) and _passed(state_errors, args.tol),
+            "passed": _passed(errors, args.tol) and _passed(state_errors, args.tol) and _passed(refreshed_errors, args.tol),
         })
     for b in blocks:
         e = b["errors_vs_pytorch_student"]
@@ -616,6 +664,8 @@ def _fixture_sha(path: Path) -> str:
 
 def _export(args: argparse.Namespace, fixtures_dir: Path) -> list[dict[str, Any]]:
     """Export the fixtures and write their provenance records next to them (``--fixtures-from`` reads them)."""
+    from competition.fhe_nemotron.export_ckks_blocks import export_blocks  # noqa: PLC0415 (torch)
+
     records = export_blocks(
         out_dir=fixtures_dir,
         layers=[int(v) for v in args.layers.split(",") if v.strip()],
@@ -657,17 +707,23 @@ def main() -> int:
         ex.add_argument("--config", action="append", required=True, metavar="LABEL=RECEIPT",
                         help="a per-block GPU receipt with Mamba, MLP and decode attention blocks; repeat per config")
         ex.add_argument("--baseline", required=True, help="the LABEL the speedups are relative to")
-        ex.add_argument("--stack", type=Path, default=None, help="GPU stack receipt (the measured multi-layer run)")
+        ex.add_argument("--stack", action="append", default=[], metavar="LABEL=RECEIPT",
+                        help="GPU stack receipt (a measured multi-layer run); repeat per config")
         ex.add_argument("--out", type=Path, required=True)
         a = ex.parse_args()
         paths = {label: Path(path) for label, path in (c.split("=", 1) for c in a.config)}
+        stack_paths = {label: Path(path) for label, path in (c.split("=", 1) for c in a.stack)}
         result = summarize_gpu({k: json.loads(p.read_text()) for k, p in paths.items()},
-                               json.loads(a.stack.read_text()) if a.stack else None, a.baseline)
-        inputs = [*paths.values(), *([a.stack] if a.stack else [])]
+                               {k: json.loads(p.read_text()) for k, p in stack_paths.items()}, a.baseline)
+        inputs = [*paths.values(), *stack_paths.values()]
         result["inputs"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs}
         a.out.write_text(json.dumps(result, indent=2) + "\n")
         print(json.dumps(result["speedup_table"], indent=1))
         return 0
+    # The receipt summaries above are JSON arithmetic; only exporting and evaluating need torch.
+    from competition.fhe_nemotron.export_ckks_blocks import DEFAULT_PROMPT  # noqa: PLC0415
+    from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION  # noqa: PLC0415
+
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--layers", default="0,1,12")
     parser.add_argument("--work-dir", type=Path, required=True, help="fixtures, binary and decrypted outputs (large; keep out of git)")
@@ -690,6 +746,8 @@ def main() -> int:
                         help="heongpu: GPU memory left free when pre-encoding weight diagonals")
     parser.add_argument("--precise-refresh", type=int, default=1, choices=[0, 1],
                         help="heongpu: correct each bootstrap with a second bootstrap of its residual (scaled by doubling, no level)")
+    parser.add_argument("--online-repeats", type=int, default=1,
+                        help="heongpu: timed online passes; the last one is recorded and decrypted, all are timed")
     parser.add_argument("--export-only", action="store_true",
                         help="write the fixtures and a summary of the PyTorch reference, run no CKKS")
     parser.add_argument("--fixtures-from", type=Path, default=None,

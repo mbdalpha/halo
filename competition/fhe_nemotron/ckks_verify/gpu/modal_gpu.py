@@ -3,13 +3,15 @@
     modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::bench
     modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::export_check --args "--layers 0,1,12 --attn-decode"
     modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::campaign --runs "<args>;<args>"
+    modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::verify --spec "<args> --fixtures-from /fix/<tag>/fixtures_<tag>"
     modal run competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py::tests
 
 ``bench`` times single CKKS primitives (heongpu_bench.cpp). ``export_check`` exports fixtures on a
 CPU container and reports the PyTorch reference (no CKKS). ``campaign`` runs verify_ckks_blocks
 once per ``;``-separated argument string, strictly one container at a time: it exports the fixtures
 on a CPU container, then runs ws5_gpu_verify on one GPU, compares the decrypted outputs with the
-PyTorch student and copies the receipts back under competition/fhe_nemotron/results/ckks/. Never
+PyTorch student and copies the receipts back under competition/fhe_nemotron/results/ckks/. ``verify``
+re-runs only the GPU step on fixtures an earlier campaign exported. Never
 more than one GPU container: the workspace's GPU limit is shared, so nothing here fans out.
 
 WS2's runs volume is mounted read-only at /mnt/fhe (the P1c checkpoint is
@@ -156,6 +158,18 @@ def campaign(runs: str, dest: str = str(_PKG / "results" / "ckks"), gpu: str = "
         result = run_verify.with_options(gpu=gpu).remote(f"{spec} --fixtures-from {fixture_dir}")
         print(f"[ledger] verify {_tag(spec)}: {gpu} container {time.time() - t0:.0f} s")
         _save(result, Path(dest), f"gpu={gpu}")
+
+
+@app.local_entrypoint()
+def verify(spec: str, dest: str = str(_PKG / "results" / "ckks"), gpu: str = "H100") -> None:
+    """Evaluate fixtures an earlier campaign exported (``spec`` names them with --fixtures-from) on one GPU, without
+    exporting again."""
+    if "--fixtures-from" not in shlex.split(spec):
+        raise SystemExit("verify needs --fixtures-from <directory on the fixtures volume>")
+    t0 = time.time()
+    result = run_verify.with_options(gpu=gpu).remote(spec)
+    print(f"[ledger] verify {_tag(spec)}: {gpu} container {time.time() - t0:.0f} s")
+    _save(result, Path(dest), f"gpu={gpu}")
 
 
 @app.local_entrypoint()

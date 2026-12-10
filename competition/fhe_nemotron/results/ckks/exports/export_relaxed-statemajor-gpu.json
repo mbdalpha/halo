@@ -1,0 +1,40 @@
+[
+  {
+    "block_name": "layer00_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 0.134765625,
+    "reference_output_max_abs": 30.040119171142578,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "WS5 in-sample fit on the fixture prompt (not WS2's calibration)",
+      "method": "calibrate_ckks.build_calibrated_config(coverage='0' (min/max), margin=0.1) on the model's per-op input min/max over the prompt, then per requested layer widened to the student block's own op inputs on that layer's fixture input until a pass widens nothing; attention 1/Z refit on the student's polynomial denominators",
+      "passes_per_layer": {
+        "0": 3
+      },
+      "preset": "relaxed"
+    }
+  }
+]

@@ -643,8 +643,10 @@ def _export_mamba(layer: nn.Module, x: torch.Tensor, layer_idx: int) -> Export:
         out = token + mixer(normed, cache=cache)[0, 0]
     gate_hook.remove()
     gated_groups = torch.stack(gated).amax(0)
+    ssm_after = cache.ssm_states[layer_idx]
     bounds = {"input": float(token.abs().max()), "gated": float(gated_groups.max()),
-              "gated_groups": gated_groups.tolist(), **probe.close()}
+              "gated_groups": gated_groups.tolist(),
+              "ssm_state": float(torch.maximum(ssm_before.abs().max(), ssm_after.abs().max())), **probe.close()}
     tel = _telemetry([norm, mixer])
     _set_collect([norm, mixer], False)
 
