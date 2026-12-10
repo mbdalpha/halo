@@ -116,10 +116,13 @@ def distill_rows(tokenizer, *, total_tokens: int, max_length: int, seed: int) ->
     return rows
 
 
-def corpus_rows(tokenizer, corpus: str, *, n: int, max_length: int, seed: int) -> list[list[int]]:
-    """``n`` conversations of the corpus's train split in a seeded order, one per row, cut at ``max_length``."""
+def corpus_rows(tokenizer, corpus: str, *, n: int, max_length: int, seed: int, skip: int = 0,
+                domains: tuple[str, ...] = ()) -> list[list[int]]:
+    """``n`` conversations of the corpus's train split in a seeded order, one per row, cut at ``max_length``: past the
+    first ``skip`` of that order (rows an earlier run with the same seed trained on), and only ``domains`` if given."""
     chats = corpus_chats(corpus, "train")
     random.Random(seed).shuffle(chats)
+    chats = [c for c in chats[skip:] if not domains or c["domain"] in domains]
     return [_chat(tokenizer, c["messages"])[:max_length] for c in chats[:n]]
 
 
@@ -187,17 +190,20 @@ def pilot(args: argparse.Namespace) -> None:
         raise SystemExit("pass exactly one of --fhe-config and --calibrate")
     if args.recalibrate_at and not args.calibrate:
         raise SystemExit("--recalibrate-at needs --calibrate")
+    if args.anchor_every and args.circuit_every:
+        raise SystemExit("pass at most one of --anchor-every and --circuit-every")
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
 
-    def load():
+    def load(path: str | None = None):
         return AutoModelForCausalLM.from_pretrained(
-            args.model, revision=args.revision, dtype=torch.bfloat16, attn_implementation="sdpa"
+            path or args.model, revision=None if path else args.revision, dtype=torch.bfloat16,
+            attn_implementation="sdpa",
         ).to("cuda")
 
     teacher = load().eval().requires_grad_(False)
-    student = load()
+    student = load(args.init)
     circuit = Circuit(args, student, tokenizer, out_dir)
     student.train()
     if args.gradient_checkpointing:
@@ -206,7 +212,7 @@ def pilot(args: argparse.Namespace) -> None:
     tokens_per_step = args.grad_accum * args.max_length
     if args.corpus:
         rows = corpus_rows(tokenizer, args.corpus, n=args.steps * args.grad_accum, max_length=args.max_length,
-                           seed=args.seed)
+                           seed=args.seed, skip=args.skip_rows, domains=tuple(args.domains))
     else:
         rows = distill_rows(tokenizer, total_tokens=args.steps * tokens_per_step, max_length=args.max_length,
                             seed=args.seed)
@@ -239,7 +245,10 @@ def pilot(args: argparse.Namespace) -> None:
             sums: dict[str, float] = {}
             counts: dict[str, int] = {}
             for micro in range(args.grad_accum):
-                anchor = args.anchor_every > 0 and micro % args.anchor_every == args.anchor_every - 1
+                if args.circuit_every:
+                    anchor = micro % args.circuit_every != args.circuit_every - 1
+                else:
+                    anchor = args.anchor_every > 0 and micro % args.anchor_every == args.anchor_every - 1
                 ids = torch.tensor([rows[step * args.grad_accum + micro]], device="cuda")
                 with torch.no_grad():
                     t_logits = teacher(input_ids=ids, use_cache=False).logits
@@ -320,7 +329,13 @@ def main() -> None:
     p.add_argument("--exact-ops", nargs="*", default=[], help="with --fhe-config: op families held exact")
     p.add_argument("--train-clamp", action="store_true", help="straight-through clamps and exact out-of-domain norms")
     p.add_argument("--anchor-every", type=int, default=0, help="every k-th micro-batch runs stock ops (0: never)")
+    p.add_argument("--circuit-every", type=int, default=0,
+                   help="every k-th micro-batch runs the circuit and the others stock ops (instead of --anchor-every)")
     p.add_argument("--anchor-weight", type=float, default=1.0)
+    p.add_argument("--init", help="start the student from this local checkpoint; the teacher stays --model")
+    p.add_argument("--domains", nargs="*", default=[], help="with --corpus: train only on rows of these domains")
+    p.add_argument("--skip-rows", type=int, default=0,
+                   help="with --corpus: skip this many rows of the seeded order (an earlier run's rows)")
     p.add_argument("--recalibrate-at", type=float, nargs="*", default=[],
                    help="fractions of the run at which to recalibrate the circuit on the student (needs --calibrate)")
     p.add_argument("--max-auto-recalibrations", type=int, default=0,

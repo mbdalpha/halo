@@ -1,0 +1,43 @@
+{
+ "args": {
+  "mode": "pilot",
+  "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+  "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f",
+  "fhe_config": null,
+  "calibrate": "norm:soft,norm_margin:3,group_margin:15,norm_deg:15,norm_newton:1,exact:attn+mlp+mamba_silu",
+  "out": "/mnt/fhe/runs/ifeval-rec-train",
+  "corpus": "mbdalpha/nemotron-4b-fhe-distill@b55c8ee8b92937ddf5533fd90e77efc7f3699095",
+  "calib_rows": 64,
+  "save_every": 0,
+  "exact_ops": [],
+  "train_clamp": false,
+  "anchor_every": 0,
+  "circuit_every": 4,
+  "anchor_weight": 1.0,
+  "init": "/mnt/fhe/runs/full-p1/checkpoint",
+  "domains": [
+   "instruction_following"
+  ],
+  "skip_rows": 32000,
+  "recalibrate_at": [],
+  "max_auto_recalibrations": 8,
+  "steps": 200,
+  "minutes": 20.0,
+  "grad_accum": 16,
+  "max_length": 1024,
+  "lr": 1e-05,
+  "warmup_frac": 0.05,
+  "homotopy_frac": 0.0,
+  "max_grad_norm": 1.0,
+  "var_weight": 0.2,
+  "range_weight": 0.02,
+  "stab_weight": 0.1,
+  "gradient_checkpointing": false,
+  "log_every": 10,
+  "seed": 0
+ },
+ "steps_planned": 200,
+ "rows": 3200,
+ "tokens_per_step": 16384,
+ "row_tokens": 1041353
+}
