@@ -16,3 +16,11 @@ target_link_libraries(cheddar_bench PRIVATE ws5_cheddar_session)
 add_executable(cheddar_verify ../gpu/ws5_gpu_verify.cpp session/ws5_jit.cu)
 target_include_directories(cheddar_verify PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../gpu)
 target_link_libraries(cheddar_verify PRIVATE ws5_cheddar_session OpenMP::OpenMP_CXX)
+
+# The verifier at an earlier commit, against the same session, for before/after runs in one container: built when
+# modal_cheddar.py copies its source to <cheddar>/ws5/base (WS5_BASE_SOURCE).
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../base/ws5_gpu_verify.cpp)
+  add_executable(cheddar_verify_base ../base/ws5_gpu_verify.cpp session/ws5_jit.cu)
+  target_include_directories(cheddar_verify_base PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../gpu)
+  target_link_libraries(cheddar_verify_base PRIVATE ws5_cheddar_session OpenMP::OpenMP_CXX)
+endif()

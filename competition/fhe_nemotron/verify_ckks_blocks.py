@@ -673,7 +673,7 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
            "--decrypted-dir", str(decrypted_dir), "--reserve-gb", str(args.reserve_gb), "--preset", args.boot_preset,
            "--correct-sites", corrections, "--online-repeats", str(args.online_repeats),
            *(["--cache-gb", str(args.cache_gb)] if args.cache_gb is not None else []),
-           *(["--gpus", str(args.gpus)] if args.gpus else [])]
+           *(["--gpus", str(args.gpus)] if args.gpus else []), *args.verifier_args.split()]
     t0 = time.time()
     with log_path.open("w") as log:
         proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -688,8 +688,9 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
             "scheme": f"CKKS, {report['backend'].get('library', 'HEonGPU')} (CUDA) automatic rescale, "
                       f"{args.boot_preset} bootstrapping, "
                       + ("all on one NVIDIA GPU" if gpus == 1 else
-                         f"on {gpus} NVIDIA GPUs of one node: matvec giant steps, the Mamba scan and the SSM state "
-                         "refresh split over them, everything else on GPU 0 (see multi_gpu)"),
+                         f"on {gpus} NVIDIA GPUs of one node: matvec giant steps, the Mamba scan, the SSM state "
+                         "refresh and long Chebyshev series' subtrees split over them, everything else on GPU 0 (see "
+                         "multi_gpu)"),
             "encrypted": "block inputs, Mamba conv and SSM states, the attention key/value cache"
                          + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
             "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
@@ -720,7 +721,10 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
                       "layer. online.ops.diagonal_encodes counts the diagonals encoded just in time. After the last "
                       "online pass, every Mamba layer's new SSM state gets a precise refresh, timed apart "
                       "(state_refresh); the refreshed state is decrypted and compared too. Small constants (gains, "
-                      "masks, Chebyshev coefficients, biases) are encoded online",
+                      "masks, Chebyshev coefficients, biases) are built once per block; each device encodes one the "
+                      "first time it meets it at a level and keeps the plaintext (constants; a uniform one is a scalar "
+                      "product), so with --cold-first 1 the first online pass encodes them as a first token would and "
+                      "later passes reuse them",
             "simulated": [],
             "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
             "pass_rule": "a block passes when its output (and its new and refreshed SSM state) has max_abs_error < "
@@ -778,6 +782,8 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
             "layers_run": [b["layer_index"] for b in blocks], "coefficients": records[0]["coefficients"],
             "online_total_s": run["online"]["total_ms"] / 1000,
             "online_repeats_total_s": [r["total_ms"] / 1000 for r in run["online_repeats"]],
+            "online_repeats": [{k: v for k, v in r.items() if k != "layers"} for r in run["online_repeats"]],
+            "constants": run.get("constants"),
             "encrypt_state_s": run["online"]["encrypt_state_ms"] / 1000,
             "bootstraps": sum(b["gpu"]["online"]["ops"]["bootstraps"] for b in blocks),
             "online_diagonal_encodes": sum(b["gpu"]["online"]["ops"]["diagonal_encodes"] for b in blocks),
@@ -917,6 +923,7 @@ def main() -> int:
                         help="heongpu: bootstrapping preset (slim: SlotToCoeff first, real slots only)")
     parser.add_argument("--online-repeats", type=int, default=1,
                         help="heongpu: timed online passes; the last one is recorded and decrypted, all are timed")
+    parser.add_argument("--verifier-args", default="", help="more ws5_gpu_verify flags, passed through")
     parser.add_argument("--gpus", type=int, default=None,
                         help="heongpu backend (Cheddar build): GPUs of the node to split matvecs, the Mamba scan and "
                              "the state refresh over")

@@ -42,6 +42,10 @@ _REMOTE_PKG = "/repo/competition/fhe_nemotron"
 PARAM_DIR = "/cheddar-params"
 DEFAULT_PARAMS = "bootparam_40_l18_stc_first.json,bootparam_40_stc_first.json,bootparam_35_stc_first.json,bootparam_40.json"
 
+# WS5_BASE_SOURCE: a ws5_gpu_verify.cpp from an earlier commit, built beside the current one as cheddar_verify_base
+# (same session and Cheddar) for before/after runs in one container (``suite`` steps with "binary": "base").
+BASE_SOURCE = os.environ.get("WS5_BASE_SOURCE", "")
+
 image = (
     modal.Image.from_registry(CUDA_IMAGE, add_python="3.12")
     .apt_install("git", "build-essential", "libgmp-dev", "wget")
@@ -61,11 +65,15 @@ image = (
     .add_local_dir(str(_HERE), "/cheddar/ws5/cheddar", copy=True, ignore=["**/__pycache__/**"])
     .add_local_file(str(_HERE.parent / "gpu" / "ws5_gpu_verify.cpp"), "/cheddar/ws5/gpu/ws5_gpu_verify.cpp", copy=True)
     .add_local_file(str(_HERE.parent / "gpu" / "ws5_jit.hpp"), "/cheddar/ws5/gpu/ws5_jit.hpp", copy=True)
-    .run_commands(
+)
+if BASE_SOURCE:
+    image = image.add_local_file(BASE_SOURCE, "/cheddar/ws5/base/ws5_gpu_verify.cpp", copy=True)
+image = (
+    image.run_commands(
         f"cp /cheddar/ws5/cheddar/params/*.json {PARAM_DIR}/",
         "echo 'add_subdirectory(ws5/cheddar)' >> /cheddar/CMakeLists.txt",
         "cd /cheddar && cmake -S . -B build -D WS5_JSON_DIR=/ws5json && "
-        "cmake --build build --target cheddar_bench cheddar_verify -j 16",
+        f"cmake --build build --target cheddar_bench cheddar_verify{' cheddar_verify_base' if BASE_SOURCE else ''} -j 16",
     )
     .add_local_dir(str(_PKG), _REMOTE_PKG, ignore=["results/**", "writeup/**", "eval_data_prereg/**", "**/__pycache__/**"])
 )
@@ -229,6 +237,77 @@ def verify(spec: str, params: str = "", variants: str = "", dest: str = str(_PKG
         print(f"wrote {dest_path / name}")
     for tag, _, _ in runs:
         print(files[f"modal_{tag}.log"][-5000:])
+
+
+BINARIES = {"current": "/cheddar/build/ws5/cheddar/cheddar_verify", "base": "/cheddar/build/ws5/cheddar/cheddar_verify_base"}
+# ckks_verify/batched_modal.py::export_stack: user k's 42-layer P3 stack (user 0 in full, the others lane fixtures).
+STACK_USERS = [f"/fix/b42-u{k}/fixtures_b42-u{k}" for k in range(8)]
+
+
+@app.function(gpu="H100", cpu=8, memory=98304, timeout=3600, volumes={"/fix": fixtures})
+def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str, str]:
+    """Several runs one after another in this container, so they share its GPUs and host. A step is {"kind": "verify"
+    (verify_ckks_blocks.py) or "batched" (batched_verify.py), "args": its arguments (with --tag), "binary": "current"
+    or "base", "env": extra environment}; "batched" steps name users by count ("users": B takes STACK_USERS[:B])."""
+    if expect_gpu and expect_gpu not in _smi():
+        raise RuntimeError(f"asked for {expect_gpu} GPUs, got {_smi()}")
+    out_dir = Path("/tmp/ckks_out")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stop = threading.Event()
+    threading.Thread(target=_tail_progress, args=(out_dir, stop), daemon=True).start()
+    logs = {}
+    for step in steps:
+        binary = BINARIES[step.get("binary", "current")]
+        args = shlex.split(step["args"])
+        tag = args[args.index("--tag") + 1]
+        if step["kind"] == "verify":
+            cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary", binary,
+                   "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir), *args]
+        else:
+            cmd = ["python", f"{_REMOTE_PKG}/ckks_verify/batched_verify.py", "--gpu-binary", binary, "--work-dir",
+                   "/tmp/ckks_work", "--out-dir", str(out_dir), *args,
+                   *[a for d in STACK_USERS[:step["users"]] for a in ("--fixtures-from", d)]]
+        env = {**os.environ, **ENV, "PYTHONPATH": "/repo", **({"CHEDDAR_PARAMS": params} if params else {}),
+               **step.get("env", {})}
+        t0 = time.time()
+        proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env=env)
+        logs[f"modal_{tag}.log"] = (
+            f"$ {shlex.join(cmd)}\nCHEDDAR_PARAMS={params or '(preset default)'} {step.get('env', {})}\n"
+            f"exit={proc.returncode} ({time.time() - t0:.0f} s)\n--- stdout ---\n{proc.stdout[-20000:]}\n"
+            f"--- stderr ---\n{proc.stderr[-20000:]}")
+        print(f"[suite] {tag}: exit={proc.returncode} ({time.time() - t0:.0f} s)\n{proc.stdout[-1500:]}", flush=True)
+    stop.set()
+    files = {p.name: p.read_text() for p in out_dir.glob("*") if p.is_file()}
+    files.update(logs)
+    files["nvidia_smi"] = _smi()
+    return files
+
+
+@app.local_entrypoint()
+def suite(plan: str, params: str = "bootparam_40_l18_stc_first_h192.json", dest: str = str(_PKG / "results" / "ckks"),
+          logs: str = "/tmp/ws5turbo/gpu", gpus: int = 1, timeout: int = 3600, memory_gb: int = 96) -> None:
+    """One container (``gpus`` H100s of one node) running the steps of ``plan`` (a JSON list, see run_suite) one after
+    another. Receipts go to ``dest``, verifier logs to ``logs`` (outside the repo)."""
+    steps = json.loads(Path(plan).read_text())
+    fn = run_suite.with_options(gpu=f"H100!:{gpus}" if gpus > 1 else "H100!", cpu=2 * gpus + 8 if gpus > 1 else 8,
+                                memory=memory_gb * 1024, timeout=timeout)
+    t0 = time.time()
+    files = fn.remote(steps, params, "H100")
+    print(f"[ledger] cheddar suite {Path(plan).name}: {gpus}x H100 container {time.time() - t0:.0f} s")
+    smi = files.pop("nvidia_smi")
+    Path(dest).mkdir(parents=True, exist_ok=True)
+    Path(logs).mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        if name.startswith("receipt_"):
+            receipt = json.loads(text)
+            receipt.setdefault("host", {})["runner"] = (f"Modal container gpu=H100!{f':{gpus}' if gpus > 1 else ''} "
+                                                        f"({smi}), cpu={2 * gpus + 8 if gpus > 1 else 8}")
+            (Path(dest) / name).write_text(json.dumps(receipt, indent=2) + "\n")
+            print(f"wrote {Path(dest) / name}")
+        else:
+            (Path(logs) / name).write_text(text)
+        if name.startswith("modal_"):
+            print(f"--- {name}\n{text[-3000:]}")
 
 
 BATCH_USERS = [f"/fix/batch-u{k}/fixtures_batch-u{k}" for k in range(8)]  # ckks_verify/batched_modal.py::export

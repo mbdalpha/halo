@@ -95,6 +95,32 @@ int choose_baby(int d)
     return b;
 }
 
+// HOISTED_ROTATION_COST is one hoisted baby-step rotation's cost in full rotations: Cheddar on an H100 forms 31 hoisted
+// rotations in 4.8 ms at level 18, against 8.1 ms one by one (results/ckks/cheddar_primitives_hoisted_h100.json).
+constexpr double HOISTED_ROTATION_COST = 0.6;
+
+// choose_baby_split is the baby step of n diagonals whose giant steps split over `ranks` devices. Every device forms
+// all baby - 1 (hoisted) baby steps and the rotations of its n / (baby ranks) giant steps, so the baby step that
+// minimizes their sum (a power of two dividing n) shrinks as devices are added: about sqrt(n / (0.6 ranks)). One device
+// keeps choose_baby.
+int choose_baby_split(int n, int ranks)
+{
+    if (ranks <= 1)
+        return choose_baby(n);
+    int best = choose_baby(n);
+    double best_cost = 1e300;
+    for (int b = 1; b <= n; b <<= 1)
+    {
+        if (n % b != 0)
+            continue;
+        const int giants = n / b, used = std::min(ranks, giants);
+        const double cost = HOISTED_ROTATION_COST * (b - 1) + (giants + used - 1) / used;
+        if (cost < best_cost)
+            best = b, best_cost = cost;
+    }
+    return best;
+}
+
 // cheb_depth is the levels Ops::cheb takes for a degree-deg polynomial: ceil(log2(deg + 1)).
 int cheb_depth(int deg)
 {
@@ -174,8 +200,13 @@ struct Fixture
         f.name = f.meta.at("block_name");
         f.type = f.meta.at("block_type");
         std::string dir = path.substr(0, path.find_last_of('/') + 1);
-        std::ifstream bs(dir + f.meta.at("weights_file").get<std::string>(), std::ios::binary);
-        f.bin.assign(std::istreambuf_iterator<char>(bs), {});
+        const std::string bin_path = dir + f.meta.at("weights_file").get<std::string>();
+        std::ifstream bs(bin_path, std::ios::binary | std::ios::ate);
+        if (!bs)
+            throw std::runtime_error("cannot read " + bin_path);
+        f.bin.resize(static_cast<size_t>(bs.tellg()));
+        bs.seekg(0);
+        bs.read(f.bin.data(), static_cast<std::streamsize>(f.bin.size()));
         return f;
     }
 
@@ -444,6 +475,14 @@ struct Diagonals
         local.gpu.resize(num);
     }
 
+    // split_baby re-chooses the baby step for giant steps split over `ranks` devices (choose_baby_split), before any
+    // diagonal is encoded.
+    void split_baby(int ranks)
+    {
+        baby = choose_baby_split(num, ranks);
+        giants = num / baby;
+    }
+
     static Diagonals tiled(std::string n, Packing p, int dout, int din, int in_pad, int out_pad, int slots)
     {
         return Diagonals(std::move(n), std::move(p), dout, din, tiled_layout(slots, out_pad, dout),
@@ -682,14 +721,17 @@ struct ChebSeries
 };
 
 // Constants are a block's constants and series that depend on the circuit only, each built on first use under a
-// name unique in the block and reused by every later pass and user.
+// name unique in the block and reused by every later pass and user (from any device's thread: a batch's users run on
+// several GPUs at once).
 struct Constants
 {
     std::map<std::string, Const> vecs;
     std::map<std::string, ChebSeries> series;
+    std::mutex mutex;
 
     template <class F> const Const& vec(const std::string& name, F build)
     {
+        std::lock_guard<std::mutex> lock(mutex);
         auto it = vecs.find(name);
         if (it == vecs.end())
             it = vecs.emplace(name, Const(build())).first;
@@ -697,6 +739,7 @@ struct Constants
     }
     template <class F> const ChebSeries& cheb(const std::string& name, F build)
     {
+        std::lock_guard<std::mutex> lock(mutex);
         auto it = series.find(name);
         if (it == series.end())
             it = series.emplace(name, build()).first;
@@ -760,12 +803,18 @@ struct Ops
         slots = phys / B;
     }
 
-    struct Physical
+    // WithLanes scopes another lane count (a peer evaluating the primary's work in the primary's batch layout).
+    struct WithLanes
     {
         Ops& o;
         int saved;
-        explicit Physical(Ops& ops) : o(ops), saved(ops.lanes) { o.set_lanes(1); }
-        ~Physical() { o.set_lanes(saved); }
+        WithLanes(Ops& ops, int B) : o(ops), saved(ops.lanes) { o.set_lanes(B); }
+        ~WithLanes() { o.set_lanes(saved); }
+    };
+
+    struct Physical : WithLanes
+    {
+        explicit Physical(Ops& ops) : WithLanes(ops, 1) {}
     };
 
     Vec expand(const Vec& v) const
@@ -838,13 +887,14 @@ struct Ops
     }
 
     // The constant cache (see Const): every vector constant this device encoded, by (id, lanes it was expanded over,
-    // depth), and the constants derived from others (a refresh's post vector times its correction factor), by (id,
-    // factor). Without cache_constants (--const-cache 0), every vector constant is encoded at use.
-    bool cache_constants = true;
+    // depth), within constant_budget bytes of device memory (constants met once it is spent are encoded at use), and
+    // the constants derived from others (a refresh's post vector times its correction factor), by (id, factor).
+    // Without cache_constants (--const-cache 0), every vector constant is encoded at use.
+    bool cache_constants = true, constants_full = false;
+    double constant_budget = 1e300, constant_bytes = 0;
     std::map<std::tuple<std::uint64_t, int, int>, Plain> plains;
     std::map<std::pair<std::uint64_t, double>, Const> derived;
     std::map<std::pair<int, int>, Const> lane_consts;
-    double constant_bytes = 0;
 
     void forget_constants()
     {
@@ -852,22 +902,31 @@ struct Ops
         derived.clear();
         lane_consts.clear();
         constant_bytes = 0;
+        constants_full = false;
     }
 
-    // plain is k encoded at x's depth on this device, encoded on first use.
-    const Plain& plain(const Const& k, const CT& x)
+    // plain is k encoded at x's depth on this device, encoded on first use; null once the budget is spent and k is
+    // not cached (the caller encodes it at use).
+    const Plain* plain(const Const& k, const CT& x)
     {
         const bool expanded = lanes > 1 && static_cast<int>(k.values->size()) != phys;
         const auto key = std::make_tuple(k.id, expanded ? lanes : 1, x.depth());
-        auto it = plains.find(key);
-        if (it == plains.end())
+        if (auto it = plains.find(key); it != plains.end())
+            return &it->second;
+        if (constants_full)
+            return nullptr;
+        Plain p = s.encoder().encode(expand(*k.values), x.depth());
+        const double bytes = static_cast<double>(p.size()) * sizeof(std::uint64_t);
+        if (constant_bytes + bytes > constant_budget)
         {
-            n.constant_encodes++;
-            it = plains.emplace(key, s.encoder().encode(expand(*k.values), x.depth())).first;
-            constant_bytes += static_cast<double>(it->second.size()) * sizeof(std::uint64_t);
-            sample_memory();
+            constants_full = true;
+            return nullptr;
         }
-        return it->second;
+        n.constant_encodes++;
+        constant_bytes += bytes;
+        const Plain* out = &plains.emplace(key, std::move(p)).first->second;
+        sample_memory();
+        return out;
     }
 
     // mulk is a times the constant k: a scalar product when k is uniform, else a product with k's cached plaintext.
@@ -875,13 +934,13 @@ struct Ops
     {
         if (k.is_uniform())
             return mulc(a, k.value);
-        if (!cache_constants)
-            return mulv(a, *k.values);
         const CT x = jit.settled(a);
-        const Plain& p = plain(k, x);
+        const Plain* p = cache_constants ? plain(k, x) : nullptr;
+        if (!p)
+            return mulv(x, *k.values);
         n.pt_muls++;
         n.cached_constant_muls++;
-        CT r = jit.settled(s.wrap(s.operators().multiply_plain(x.ciphertext(), p)));
+        CT r = jit.settled(s.wrap(s.operators().multiply_plain(x.ciphertext(), *p)));
         track(r);
         return r;
     }
@@ -892,15 +951,16 @@ struct Ops
         if (k.is_uniform())
             return k.value == 0 ? a : a + k.value;
 #ifdef WS5_SESSION_ADD_PLAIN
-        if (cache_constants)
+        const CT x = jit.settled(a);
+        if (const Plain* p = cache_constants ? plain(k, x) : nullptr)
         {
-            const CT x = jit.settled(a);
-            const Plain& p = plain(k, x);
             n.cached_constant_adds++;
-            return s.wrap(s.operators().add_plain(x.ciphertext(), p));
+            return s.wrap(s.operators().add_plain(x.ciphertext(), *p));
         }
-#endif
+        return addv(x, *k.values);
+#else
         return addv(a, *k.values);
+#endif
     }
 
     // scaled_const is k times factor, built once on this device.
@@ -1264,8 +1324,21 @@ struct Ops
         return run_matvec(Ds, {x}, Job::Matrices, biases);
     }
 
+    // fan_out_users: a batch's users run their own circuits on several GPUs at once (fan_out); else one after another,
+    // each spread over the fleet.
+    bool fan_out_users = true;
+    // fan_rank is the rank fan_out gives item i of n.
+    int fan_rank(size_t i, size_t n) const
+    {
+        return static_cast<int>(i % static_cast<size_t>(std::min<long>(fleet_size(), static_cast<long>(n))));
+    }
+
     // Defined after Fleet.
     int fleet_size() const;
+    template <class F> std::vector<CT> fan_out(const std::vector<CT>& xs, F f);
+    std::vector<Held> place_on(const std::vector<CT>& cts, int rank);
+    std::map<const ChebNode*, CT> cheb_fleet(const std::vector<const ChebNode*>& subtrees, const std::map<int, CT>& pw,
+                                             int need, const std::function<void()>& meanwhile);
     std::vector<CT> sharded_giant_steps(const std::vector<Diagonals*>& Ds, const std::vector<CT>& xs, Job job,
                                         int ranks);
     Held hold(const CT& c);
@@ -1274,34 +1347,88 @@ struct Ops
     std::vector<Vec> decrypt_held(const std::vector<Held>& cts);
 
     // cheb_multi evaluates each series of sets (all of one degree) at t (in [-1, 1] by calibration), sharing the
-    // powers T_1, T_2, T_4, ... (see ChebSeries): depth ceil(log2(deg + 1)).
+    // powers T_1, T_2, T_4, ... (see ChebSeries): depth ceil(log2(deg + 1)). On several GPUs a long series splits
+    // (cheb_split_depth): every subtree `depth` splits below the root goes to one device, which evaluates it from its
+    // copies of the powers it needs, and GPU 0 joins the subtrees' results with the powers above them (cheb_fleet).
     std::vector<CT> cheb_multi(const CT& t_in, const std::vector<const ChebSeries*>& sets, const std::string& site)
     {
         const int deg = sets.at(0)->deg;
+        for (const ChebSeries* c : sets)
+            if (c->deg != deg)
+                throw std::runtime_error(site + ": series of different degrees");
         std::map<int, CT> pw{{1, ensure(t_in, cheb_depth(deg), 1.0, site)}};
-        for (int m = 2; m <= deg; m <<= 1)
+        auto powers = [&](int up_to) {
+            for (int m = 2; m <= up_to; m <<= 1)
+                if (!pw.count(m))
+                {
+                    CT sq = mul(pw.at(m / 2), pw.at(m / 2));
+                    pw.emplace(m, sq + sq - 1.0);
+                }
+        };
+        const int depth = cheb_split_depth(deg);
+        std::map<const ChebNode*, CT> done;
+        if (depth > 0)
         {
-            CT sq = mul(pw.at(m / 2), pw.at(m / 2));
-            pw.emplace(m, sq + sq - 1.0);
+            std::vector<const ChebNode*> subtrees;
+            for (const ChebSeries* c : sets)
+                frontier(*c->root, depth, subtrees);
+            int need = 1;
+            for (const ChebNode* n : subtrees)
+                need = std::max(need, top_power(*n));
+            powers(need);
+            done = cheb_fleet(subtrees, pw, need, [&] { powers(deg); });
         }
+        powers(deg);
         std::vector<CT> out;
         for (const ChebSeries* c : sets)
         {
-            if (c->deg != deg)
-                throw std::runtime_error(site + ": series of different degrees");
-            CT r = cheb_node(*c->root, pw);
+            CT r = cheb_node(*c->root, pw, done);
             track(r);
             out.push_back(r);
         }
         return out;
     }
 
-    CT cheb_node(const ChebNode& node, const std::map<int, CT>& pw)
+    // cheb_split_min is the smallest subtree degree a series splits into over several GPUs (0: no split).
+    int cheb_split_min = 15;
+
+    // cheb_split_depth is how many times a degree-deg series halves over the fleet: as long as both halves have a
+    // device each and keep degree >= cheb_split_min.
+    int cheb_split_depth(int deg) const
     {
+        if (cheb_split_min <= 0)
+            return 0;
+        int depth = 0;
+        while ((2 << depth) <= fleet_size() && ((deg + 1) >> (depth + 1)) >= cheb_split_min + 1)
+            depth++;
+        return depth;
+    }
+
+    // frontier lists the nodes `depth` splits below node (or the leaves above that).
+    static void frontier(const ChebNode& node, int depth, std::vector<const ChebNode*>& out)
+    {
+        if (depth == 0 || !node.m)
+        {
+            out.push_back(&node);
+            return;
+        }
+        frontier(*node.q, depth - 1, out);
+        if (node.r)
+            frontier(*node.r, depth - 1, out);
+    }
+
+    // top_power is the largest power of T a subtree multiplies by (1 for a leaf).
+    static int top_power(const ChebNode& node) { return node.m ? node.m : 1; }
+
+    // cheb_node evaluates node from the powers pw; a subtree in done is already evaluated.
+    CT cheb_node(const ChebNode& node, const std::map<int, CT>& pw, const std::map<const ChebNode*, CT>& done = {})
+    {
+        if (auto it = done.find(&node); it != done.end())
+            return it->second;
         if (!node.m)
             return addk(mulk(pw.at(1), node.c1), node.c0);
-        CT high = node.r ? mul(pw.at(node.m), cheb_node(*node.r, pw)) : mulk(pw.at(node.m), node.top);
-        return cheb_node(*node.q, pw) + high;
+        CT high = node.r ? mul(pw.at(node.m), cheb_node(*node.r, pw, done)) : mulk(pw.at(node.m), node.top);
+        return cheb_node(*node.q, pw, done) + high;
     }
 
     CT cheb(const CT& t, const ChebSeries& c, const std::string& site) { return cheb_multi(t, {&c}, site)[0]; }
@@ -1512,6 +1639,150 @@ std::vector<CT> Ops::sharded_giant_steps(const std::vector<Diagonals*>& Ds, cons
     for (int r = 1; r < ranks; r++)
         fleet->fold(*this, r);
     return total;
+}
+
+// cheb_fleet evaluates subtree i of a series on rank i mod ranks: every peer copies the powers up to need (settled, on
+// GPU 0) and evaluates its subtrees; GPU 0 runs meanwhile (the powers above need) and then its own subtrees, and copies
+// the peers' results back.
+std::map<const ChebNode*, CT> Ops::cheb_fleet(const std::vector<const ChebNode*>& subtrees, const std::map<int, CT>& pw,
+                                              int need, const std::function<void()>& meanwhile)
+{
+    const int ranks = std::min(fleet_size(), static_cast<int>(subtrees.size()));
+    std::vector<std::pair<int, CT>> low;
+    for (const auto& [m, c] : pw)
+        if (m <= need)
+            low.emplace_back(m, jit.settled(c));
+    s.synchronize();
+    std::vector<std::vector<const ChebNode*>> mine(ranks);
+    for (size_t i = 0; i < subtrees.size(); i++)
+        mine[i % ranks].push_back(subtrees[i]);
+    std::vector<std::future<std::vector<CT>>> parts;
+    for (int r = 1; r < ranks; r++)
+    {
+        Peer& p = fleet->peer(r);
+        parts.push_back(p.run([&p, &low, nodes = mine[r], B = lanes] {
+            Ops& po = *p.ops;
+            Ops::WithLanes scope(po, B);
+            std::map<int, CT> ppw;
+            for (const auto& [m, c] : low)
+                ppw.emplace(m, po.adopt(c));
+            std::vector<CT> out;
+            for (const ChebNode* n : nodes)
+                out.push_back(po.jit.settled(po.cheb_node(*n, ppw)));
+            po.s.synchronize();
+            return out;
+        }));
+    }
+    std::map<const ChebNode*, CT> done;
+    try
+    {
+        meanwhile();
+        for (const ChebNode* n : mine[0])
+            done.emplace(n, cheb_node(*n, pw));
+    }
+    catch (...)
+    {
+        try
+        {
+            fleet->gather(parts, [](size_t, const std::vector<CT>&) {});
+        }
+        catch (...)
+        {
+        }
+        throw;
+    }
+    fleet->gather(parts, [&](size_t i, const std::vector<CT>& part) {
+        const std::vector<const ChebNode*>& nodes = mine.at(i + 1);
+        for (size_t j = 0; j < nodes.size(); j++)
+            done.emplace(nodes[j], adopt(part.at(j)));
+    });
+    for (int r = 1; r < ranks; r++)
+        fleet->fold(*this, r);
+    return done;
+}
+
+// fan_out evaluates f(ops, x_i, i) for each x_i of xs, item i on rank fan_rank(i) with that rank's Ops (x_i copied
+// there) at this Ops' lane count, and returns the results on GPU 0. GPU 0's own items run with the fleet set aside, so
+// nothing inside them spreads over the fleet again. f runs on several threads at once.
+template <class F> std::vector<CT> Ops::fan_out(const std::vector<CT>& xs, F f)
+{
+    const int ranks = std::min(fleet_size(), static_cast<int>(xs.size()));
+    std::vector<CT> out(xs.size());
+    if (ranks <= 1)
+    {
+        for (size_t i = 0; i < xs.size(); i++)
+            out[i] = f(*this, xs[i], i);
+        return out;
+    }
+    std::vector<CT> in;
+    for (const CT& x : xs)
+        in.push_back(jit.settled(x));
+    s.synchronize();
+    std::vector<std::future<std::vector<CT>>> parts;
+    for (int r = 1; r < ranks; r++)
+    {
+        Peer& p = fleet->peer(r);
+        parts.push_back(p.run([&p, &in, &f, r, ranks, B = lanes] {
+            Ops& po = *p.ops;
+            Ops::WithLanes scope(po, B);
+            std::vector<CT> mine;
+            for (size_t i = r; i < in.size(); i += ranks)
+                mine.push_back(po.jit.settled(f(po, po.adopt(in[i]), i)));
+            po.s.synchronize();
+            return mine;
+        }));
+    }
+    Fleet* const saved = fleet;
+    try
+    {
+        fleet = nullptr;
+        for (size_t i = 0; i < in.size(); i += ranks)
+            out[i] = f(*this, in[i], i);
+        fleet = saved;
+    }
+    catch (...)
+    {
+        fleet = saved;
+        try
+        {
+            fleet->gather(parts, [](size_t, const std::vector<CT>&) {});
+        }
+        catch (...)
+        {
+        }
+        throw;
+    }
+    fleet->gather(parts, [&](size_t k, const std::vector<CT>& mine) {
+        const size_t r = k + 1;
+        for (size_t j = 0; j < mine.size(); j++)
+            out[r + j * ranks] = adopt(mine[j]);
+    });
+    for (int r = 1; r < ranks; r++)
+        fleet->fold(*this, r);
+    return out;
+}
+
+// place_on keeps cts (the primary's) on device `rank`, copied there.
+std::vector<Held> Ops::place_on(const std::vector<CT>& cts, int rank)
+{
+    std::vector<Held> out;
+    if (rank == 0)
+    {
+        for (const CT& c : cts)
+            out.push_back(hold(c));
+        return out;
+    }
+    s.synchronize();
+    Peer& p = fleet->peer(rank);
+    out = p.run([&cts, &p] {
+               Ops& po = *p.ops;
+               std::vector<Held> mine;
+               for (const CT& c : cts)
+                   mine.push_back(po.hold(po.adopt(c)));
+               return mine;
+           }).get();
+    fleet->fold(*this, rank);
+    return out;
 }
 
 // hold keeps c (this rank's) as a Held: a peer's is released on the peer's thread.
@@ -1998,13 +2269,18 @@ struct MLP : Block
             ups.push_back(&d_up[c]), up_biases.push_back(upb[c].get());
         const std::vector<CT> upc = o.matvec_each(ups, normed, up_biases);
         clock.mark("up_proj");
-        std::vector<CT> act;
-        for (size_t c = 0; c < d_up.size(); c++)
-        {
+        // A batch's chunks (B = 4, 8) take their ReLU^2 on several GPUs at once.
+        auto relu = [&](Ops& uo, const CT& x, size_t c) {
             const std::string site = f.name + ":relu2" + (d_up.size() > 1 ? ":chunk" + std::to_string(c) : "");
-            CT a = o.ensure(upc[c], cheb_depth(relu2.deg) + OUTPUT_LEVELS + 1, 1.0, site);
-            act.push_back(o.drop_to(o.cheb(a, relu2, site), OUTPUT_LEVELS + 1));
-        }
+            CT a = uo.ensure(x, cheb_depth(relu2.deg) + OUTPUT_LEVELS + 1, 1.0, site);
+            return uo.drop_to(uo.cheb(a, relu2, site), OUTPUT_LEVELS + 1);
+        };
+        std::vector<CT> act;
+        if (upc.size() > 1 && o.fan_out_users)
+            act = o.fan_out(upc, relu);
+        else
+            for (size_t c = 0; c < upc.size(); c++)
+                act.push_back(relu(o, upc[c], c));
         clock.mark("relu2");
         std::vector<Diagonals*> downs;
         for (Diagonals& d : d_down)
@@ -2050,11 +2326,11 @@ struct Mamba : Block
     enum Tile { Z = 0, X = 1, BC = 2, DT = 3 };
 
     // State is one user's carried state: the conv inputs and SSM state the next step starts from, the new SSM state
-    // and its refresh. Each SSM state ciphertext is held on the GPU that updates and refreshes it (Ops::place).
+    // and its refresh. Each ciphertext is held on the GPU that uses it: one user's whole state on its own GPU when a
+    // batch's users fan out (fans_out), else the conv inputs on GPU 0 and the SSM state spread (Ops::place).
     struct State
     {
-        std::vector<CT> conv_prev;
-        std::vector<Held> ssm_prev, ssm_new, ssm_refreshed;
+        std::vector<Held> conv_prev, ssm_prev, ssm_new, ssm_refreshed;
     };
 
     const Fixture& f;
@@ -2375,21 +2651,27 @@ struct Mamba : Block
         return prev;
     }
 
+    // fans_out: this batch's users run their cores on several GPUs at once (Ops::fan_out), each with its state there.
+    bool fans_out(const Ops& o) const { return lanes > 1 && o.fan_out_users && o.fleet_size() > 1; }
+
     void encrypt_state(Ops& o) override
     {
         // A pass starts from the state of the previous token, which replaces what an earlier pass left.
         st.assign(users.size(), State{});
         for (size_t u = 0; u < users.size(); u++)
         {
+            std::vector<CT> conv;
             for (const Vec& v : prev_inputs(*users[u]))
-                st[u].conv_prev.push_back(o.drop_to(o.enc(tile_vec(v)), conv_level < 0 ? 1 << 30 : conv_level));
+                conv.push_back(o.drop_to(o.enc(tile_vec(v)), conv_level < 0 ? 1 << 30 : conv_level));
             Vec ssm = users[u]->tensor("ssm_state");
             std::vector<Vec> sv(nst, Vec(slots, 0.0));
             each_state_slot([&](int k, int slot, size_t i) { sv[k][slot] = ssm[i]; });
             std::vector<CT> enc;
             for (const Vec& v : sv)
                 enc.push_back(o.drop_to(o.enc(v), ssm_level < 0 ? 1 << 30 : ssm_level));
-            st[u].ssm_prev = o.place(enc);
+            const int rank = fans_out(o) ? o.fan_rank(u, users.size()) : 0;
+            st[u].conv_prev = o.place_on(conv, rank);
+            st[u].ssm_prev = fans_out(o) ? o.place_on(enc, rank) : o.place(enc);
         }
     }
 
@@ -2489,7 +2771,7 @@ struct Mamba : Block
             CT normed = block_norm(o, consts, xs[0], refresh_input, f, dm, ph, pfx + "input");
             CT proj = o.matvec(d_in, normed, &proj_bias);
             clock.mark("norm_in_proj");
-            CT g = core(o, proj, st[0], clock);
+            CT g = core(o, proj, st[0], clock, true);
             CT branch = o.matvec(d_out, g, nullptr);
             clock.mark("out");
             return {branch + xs[0]};
@@ -2503,27 +2785,43 @@ struct Mamba : Block
         std::vector<CT> proj = o.matvec_users(d_in, in, &proj_bias);
         clock.mark("in_proj");
         in.clear();
-        for (int u = 0; u < lanes; u++)
-            in.push_back(core(o, proj[u], st[u], clock));
+        if (fans_out(o))
+        {
+            // Every user's core on its own GPU at once; the block records user 0's phases (on GPU 0) apart.
+            json mine = json::object();
+            in = o.fan_out(proj, [&](Ops& uo, const CT& x, size_t u) {
+                json scratch = json::object();
+                PhaseClock uc{uo, u == 0 ? mine : scratch};
+                return core(uo, x, st[u], uc, u == 0);
+            });
+            clock.mark("users");
+            phases["user0"] = mine;
+        }
+        else
+            for (int u = 0; u < lanes; u++)
+                in.push_back(core(o, proj[u], st[u], clock, u == 0));
         CT branch = pack_users(o, o.matvec_users(d_out, in, nullptr), d_out, packing);
         clock.mark("out");
         return {branch + xs[0]};
     }
 
-    // core is one user's step from its in_proj output to the group-normalized gated product, out_proj's input.
-    CT core(Ops& o, const CT& proj, State& s, PhaseClock& clock)
+    // core is one user's step from its in_proj output to the group-normalized gated product, out_proj's input, on o's
+    // device (the user's state is there). Only the recording user (one per batch) writes the block's shared fields.
+    CT core(Ops& o, const CT& proj, State& s, PhaseClock& clock, bool record)
     {
         const std::string pfx = f.name + ":";
-        conv_level = proj.levels_left();
+        if (record)
+            conv_level = proj.levels_left();
         CT acc = o.mulk(proj, conv_last);
         for (int k = 0; k < ck - 1; k++)
-            acc = acc + o.mulk(s.conv_prev[k], conv_w[k]);
+            acc = acc + o.mulk(*s.conv_prev[k].ct, conv_w[k]);
         acc = o.addk(acc, conv_bias);
         std::vector<const ChebSeries*> sets{&act_a};
         if (!static_decay)
             sets.push_back(&act_b);
         std::vector<CT> pre = o.cheb_multi(acc, sets, pfx + "act");
-        phases["pre_refresh_min_levels_left"] = o.min_levels_left;
+        if (record)
+            phases["pre_refresh_min_levels_left"] = o.min_levels_left;
 
         // Refresh site: every input of the scan and of the gate, one bootstrap (static decay) or two for all.
         Ops::Refreshed ra = o.boot(pre[0], pfx + (static_decay ? "z|x|BC" : "z|x|BC|dt"),
@@ -2570,18 +2868,20 @@ struct Mamba : Block
                     return out;
                 }));
             }
-            shares.push_back(scan_share(o, 0, s.ssm_prev, *dtx, dA.get(), b_rows, c_rows, zg_out));
+            shares.push_back(scan_share(o, o.rank, s.ssm_prev, *dtx, dA.get(), b_rows, c_rows, zg_out));
             for (auto& part : parts)
                 shares.push_back(part.get());
         }
         for (int r = 1; r < ranks; r++)
             o.fleet->fold(o, r);
-        ssm_level = shares[0].consumed_level;
+        if (record)
+            ssm_level = shares[0].consumed_level;
+        // shares[i] is rank i's, or this device's alone (every state here).
         std::vector<size_t> next(ranks, 0);
         s.ssm_new.assign(nst, Held{});
         for (int k = 0; k < nst; k++)
         {
-            const int r = s.ssm_prev[k].rank;
+            const int r = ranks == 1 ? 0 : s.ssm_prev[k].rank;
             s.ssm_new[k] = std::move(shares[r].states.at(next[r]++));
         }
         std::unique_ptr<CT> yz;
@@ -2589,14 +2889,17 @@ struct Mamba : Block
         {
             if (!sh.yz.ct)
                 continue;
-            const CT part = sh.yz.rank == 0 ? *sh.yz.ct : o.adopt(*sh.yz.ct);
+            const CT part = sh.yz.rank == o.rank ? *sh.yz.ct : o.adopt(*sh.yz.ct);
             yz = yz ? std::make_unique<CT>(*yz + part) : std::make_unique<CT>(part);
         }
         shares.clear();
         s.ssm_prev.clear();
-        phases["ssm_state_ciphertexts"] = nst;
-        phases["ssm_state_levels_left"] = s.ssm_new[0].ct->levels_left();
-        phases["out_proj_diagonals"] = d_out.num;
+        if (record)
+        {
+            phases["ssm_state_ciphertexts"] = nst;
+            phases["ssm_state_levels_left"] = s.ssm_new[0].ct->levels_left();
+            phases["out_proj_diagonals"] = d_out.num;
+        }
         CT gated = o.mulk(*yz + o.mulk(o.mul(to_out(o, xa), zg_out), d_chan), gated_scale);
         clock.mark("scan");
 
@@ -2636,9 +2939,10 @@ struct Attention : Block
     {
         // bounded_poly_exp: the keys and values of every token so far, one ciphertext each.
         std::vector<CT> k_cache, v_cache;
-        // sq_poly: keys and values in groups of nb, and the first key tiled.
-        std::vector<CT> k_groups, v_groups;
-        CT k_first;
+        // sq_poly: keys and values in groups of nb, and the first key tiled, on the GPU that runs the user's row (its
+        // own when a batch's users fan out, else GPU 0).
+        std::vector<Held> k_groups, v_groups;
+        Held k_first;
     };
 
     // T0_MAX bounds the first weights g(u) / (a + b n), rescaled per head into the bootstrap range: a stage's sum is
@@ -2875,6 +3179,7 @@ struct Attention : Block
                 continue;
             }
             const int cached = seq - 1;
+            std::vector<CT> ks, vs;
             for (int g = 0; g * nb < cached; g++)
             {
                 Vec kv(o.phys, 0.0), vv(o.phys, 0.0);
@@ -2884,12 +3189,20 @@ struct Attention : Block
                     std::copy(kt.begin(), kt.end(), kv.begin() + b * pa);
                     std::copy(vt.begin(), vt.end(), vv.begin() + b * pa);
                 }
-                su.k_groups.push_back(o.drop_to(o.enc(kv), kl));
-                su.v_groups.push_back(o.drop_to(o.enc(vv), vl));
+                ks.push_back(o.drop_to(o.enc(kv), kl));
+                vs.push_back(o.drop_to(o.enc(vv), vl));
             }
-            su.k_first = o.drop_to(o.enc(pack(kc, 0, o.phys)), kl);
+            ks.push_back(o.drop_to(o.enc(pack(kc, 0, o.phys)), kl));
+            const int rank = fans_out(o) ? o.fan_rank(u, users.size()) : 0;
+            su.k_groups = o.place_on(ks, rank);
+            su.k_first = su.k_groups.back();
+            su.k_groups.pop_back();
+            su.v_groups = o.place_on(vs, rank);
         }
     }
+
+    // fans_out: this batch's users run their rows on several GPUs at once (Ops::fan_out), each with its cache there.
+    bool fans_out(const Ops& o) const { return lanes > 1 && o.fan_out_users && o.fleet_size() > 1; }
 
     // project normalizes one token and refreshes its q | k | v tiles in one bootstrap.
     Ops::Refreshed project(Ops& o, const CT& x, bool refresh_input, const std::string& t)
@@ -2919,7 +3232,7 @@ struct Attention : Block
         if (lanes == 1)
         {
             Ops::Refreshed r = project(o, xs[0], refresh_input, pfx + "token0:");
-            CT ctx = row(o, r, st[0], clock);
+            CT ctx = row(o, r, st[0], clock, true);
             CT branch = o.matvec(d_o, ctx, nullptr);
             clock.mark("finalize");
             return {branch + xs[0]};
@@ -2932,20 +3245,36 @@ struct Attention : Block
             in.push_back(o.unpack(normed[u], u, lanes));
         std::vector<CT> qkv = o.matvec_users(d_qkv, in, nullptr);
         in.clear();
-        for (int u = 0; u < lanes; u++)
+        if (fans_out(o))
         {
-            Ops::Refreshed r = o.boot(qkv[u], pfx + "token0:q|k|v", json::array({k_q, k_k, k_v}));
-            clock.mark("project");
-            in.push_back(row(o, r, st[u], clock));
+            // Every user's row on its own GPU at once; the block records user 0's phases (on GPU 0) apart.
+            clock.mark("qkv_proj");
+            json mine = json::object();
+            in = o.fan_out(qkv, [&](Ops& uo, const CT& x, size_t u) {
+                json scratch = json::object();
+                PhaseClock uc{uo, u == 0 ? mine : scratch};
+                Ops::Refreshed r = uo.boot(x, pfx + "token0:q|k|v", json::array({k_q, k_k, k_v}));
+                return row(uo, r, st[u], uc, u == 0);
+            });
+            clock.mark("users");
+            phases["user0"] = mine;
         }
+        else
+            for (int u = 0; u < lanes; u++)
+            {
+                Ops::Refreshed r = o.boot(qkv[u], pfx + "token0:q|k|v", json::array({k_q, k_k, k_v}));
+                clock.mark("project");
+                in.push_back(row(o, r, st[u], clock, u == 0));
+            }
         CT branch = pack_users(o, o.matvec_users(d_o, in, nullptr), d_o, packing);
         clock.mark("finalize");
         return {branch + xs[0]};
     }
 
     // row is one user's decode row from its refreshed q | k | v to the attention context (o_proj's input): the new key
-    // and value join the user's cache, then scores, stages and the weighted values.
-    CT row(Ops& o, const Ops::Refreshed& r, State& s, PhaseClock& clock)
+    // and value join the user's cache, then scores, stages and the weighted values, on o's device (the user's cache is
+    // there). Only the recording user (one per batch) writes the block's shared fields.
+    CT row(Ops& o, const Ops::Refreshed& r, State& s, PhaseClock& clock, bool record)
     {
         const std::string pfx = f.name + ":";
         // The new key and value go to base last % nb of group last / nb: their tile masked, then rotated there.
@@ -2955,23 +3284,24 @@ struct Attention : Block
         CT k_new = to_base(base_k, 1), v_new = to_base(base_v, 2);
         if (gl < static_cast<int>(s.k_groups.size()))
         {
-            s.k_groups[gl] = s.k_groups[gl] + k_new;
-            s.v_groups[gl] = s.v_groups[gl] + v_new;
+            s.k_groups[gl] = o.hold(*s.k_groups[gl].ct + k_new);
+            s.v_groups[gl] = o.hold(*s.v_groups[gl].ct + v_new);
         }
         else
         {
-            s.k_groups.push_back(k_new);
-            s.v_groups.push_back(v_new);
+            s.k_groups.push_back(o.hold(k_new));
+            s.v_groups.push_back(o.hold(v_new));
         }
         clock.mark("project");
 
         // Scores less the first key's: group g's nb keys in one product, folded over the head block, scaled into g's
         // domain and moved to key slot g.
-        k_level = q.levels_left();
+        if (record)
+            k_level = q.levels_left();
         std::unique_ptr<CT> packed;
         for (int g = 0; g < groups; g++)
         {
-            CT hs = o.fold(o.mul(q, s.k_groups[g] - s.k_first), 1, dpad);
+            CT hs = o.fold(o.mul(q, *s.k_groups[g].ct - *s.k_first.ct), 1, dpad);
             CT m = o.rot(o.mulk(hs, score_scale[g]), -g);
             packed = packed ? std::make_unique<CT>(*packed + m) : std::make_unique<CT>(m);
         }
@@ -3001,8 +3331,11 @@ struct Attention : Block
             stage_levels_left.push_back(w.levels_left());
         }
         clock.mark("stages");
-        phases["stage_levels"] = stage_levels;
-        phases["levels_left_after_stage"] = stage_levels_left;
+        if (record)
+        {
+            phases["stage_levels"] = stage_levels;
+            phases["levels_left_after_stage"] = stage_levels_left;
+        }
 
         // Weighted values: group g's weights (key slot g of every base) to the block's first slot, doubled, spread
         // over the block, times value group g; the bases' partial sums fold into every base. The refreshed weights
@@ -3022,8 +3355,9 @@ struct Attention : Block
         for (int g = 0; g < groups; g++)
         {
             CT e = o.spread(o.mulk(shifted[g], head_two), 1, dpad);
-            v_level = e.levels_left();
-            CT term = o.mul(e, s.v_groups[g]);
+            if (record)
+                v_level = e.levels_left();
+            CT term = o.mul(e, *s.v_groups[g].ct);
             acc = acc ? std::make_unique<CT>(*acc + term) : std::make_unique<CT>(term);
         }
         return o.fold(*acc, pa, o.slots);
@@ -3158,7 +3492,8 @@ struct Attention : Block
 // make_block builds a block for a batch of users (one fixture each; B = 1 is one user) on the session's slots and
 // moves its weight matrices to the device, and to every peer's (in parallel). The MLP runs on the batch's virtual
 // slots (interleaved); Mamba and attention keep a circuit per user on the physical slots.
-std::unique_ptr<Block> make_block(const std::vector<const Fixture*>& batch, ws5::Jit& jit, int slots, Fleet* fleet)
+std::unique_ptr<Block> make_block(const std::vector<const Fixture*>& batch, ws5::Jit& jit, int slots, Fleet* fleet,
+                                  int baby_ranks)
 {
     const Fixture& f = *batch.at(0);
     const int B = static_cast<int>(batch.size());
@@ -3176,6 +3511,8 @@ std::unique_ptr<Block> make_block(const std::vector<const Fixture*>& batch, ws5:
         b = std::make_unique<Attention>(f, slots, batch);
     else
         throw std::runtime_error("unsupported block_type " + f.type);
+    for (Diagonals* d : b->matrices())
+        d->split_baby(baby_ranks);
     for (Diagonals* d : b->matrices())
     {
         const ws5::SlotMaps maps = d->maps();
@@ -3219,7 +3556,9 @@ std::unique_ptr<Block> make_block(const std::vector<const Fixture*>& batch, ws5:
 
 // harmonize_batch checks that a batch's fixtures of one block differ only in their prompt's tensors (input, carried
 // state, reference) and refresh bounds, and gives each the batch's bounds, every site's largest: the batch shares one
-// circuit, so one refresh scale per site.
+// circuit, so one refresh scale per site. A lane fixture may hold only its prompt's tensors (batched_modal.py's
+// strip_lane, which compared every weight tensor with user 0's when it dropped them): the batch reads weights from
+// user 0's fixture alone.
 void harmonize_batch(const std::vector<Fixture*>& batch)
 {
     static const std::set<std::string> per_user{"input",      "expected_output", "expected_ssm_state", "conv_state",
@@ -3235,7 +3574,7 @@ void harmonize_batch(const std::vector<Fixture*>& batch)
             throw std::runtime_error(fu->name + ": a batch's fixtures differ in more than their prompt's tensors");
         for (const auto& [name, ref] : f0.meta.at("tensors").items())
         {
-            if (per_user.count(name))
+            if (per_user.count(name) || !fu->has(name))
                 continue;
             const Fixture::Raw r0 = f0.raw(name), ru = fu->raw(name);
             if (r0.length != ru.length || r0.dtype != ru.dtype ||
@@ -3488,6 +3827,10 @@ json footprint(Ops& o, const std::vector<Diagonals*>& mats)
 }
 
 // budget_for is the byte budget for pre-encoded diagonals on the calling thread's device.
+// constant_budget_for is the device memory Ops' constant cache may take: const_gib, at most the free memory past
+// reserve_gib (on a device that reports no memory, the plaintext stand-in, const_gib alone).
+double constant_budget_for(double const_gib, double reserve_gib);
+
 double budget_for(double cache_gib, double reserve_gib)
 {
     const json m = memory_status();
@@ -3719,6 +4062,110 @@ json shard_check(Ops& o, Diagonals& D)
     return out;
 }
 
+// baby_bench measures the baby-step choice on the fleet, on D and a fresh ciphertext at 8 levels (every diagonal
+// encoded just in time; medians of 3 after a warm-up): one matvec with the split baby step and with the single-device
+// one, and for each, the two ways every peer can get its baby steps: form them from its copy of x (what the matvec
+// does), or copy GPU 0's over NVLink (sharing). Restores D.
+json baby_bench(Ops& o, Diagonals& D)
+{
+    std::mt19937_64 rng(13);
+    std::uniform_real_distribution<double> u(-1.0, 1.0);
+    Vec x(o.slots);
+    for (double& v : x)
+        v = u(rng);
+    const CT c = o.drop_to(o.enc(x), 8);
+    const int saved_baby = D.baby, saved_depth = D.depth, ranks = o.fleet_size();
+    auto median = [](std::vector<double> v) {
+        std::sort(v.begin(), v.end());
+        return v[v.size() / 2];
+    };
+    auto timed = [&](auto f) {
+        std::vector<double> ms;
+        for (int i = 0; i < 4; i++)
+        {
+            o.s.synchronize();
+            const double t = now_ms();
+            f();
+            o.s.synchronize();
+            if (i > 0)
+                ms.push_back(now_ms() - t);
+        }
+        return median(ms);
+    };
+    json out = json::array();
+    for (int b : {choose_baby_split(D.num, ranks), choose_baby(D.num)})
+    {
+        D.baby = b;
+        D.giants = D.num / b;
+        D.depth = -1;
+        const double matvec_ms = timed([&] { (void) o.matvec(D, c, nullptr); });
+        // Every peer forms its own baby steps from x.
+        const double own_ms = timed([&] {
+            std::vector<std::future<void>> parts;
+            WaitAll<void> guard{parts};
+            for (int r = 1; r < ranks; r++)
+            {
+                Peer& p = o.fleet->peer(r);
+                parts.push_back(p.run([&p, &c, &D] {
+                    { const std::vector<CT> bab = p.ops->babies(p.ops->adopt(c), D); }
+                    p.ops->s.synchronize();
+                }));
+            }
+            for (auto& f : parts)
+                f.get();
+        });
+        // GPU 0 forms them once and every peer copies them.
+        const double share_ms = timed([&] {
+            const std::vector<CT> bab = o.babies(c, D);
+            o.s.synchronize();
+            std::vector<std::future<void>> parts;
+            WaitAll<void> guard{parts};
+            for (int r = 1; r < ranks; r++)
+            {
+                Peer& p = o.fleet->peer(r);
+                parts.push_back(p.run([&p, &bab] {
+                    {
+                        std::vector<CT> mine;
+                        for (const CT& v : bab)
+                            mine.push_back(p.ops->adopt(v));
+                    }
+                    p.ops->s.synchronize();
+                }));
+            }
+            for (auto& f : parts)
+                f.get();
+        });
+        out.push_back({{"baby", b}, {"giants", D.giants}, {"split", b != choose_baby(D.num)}, {"matvec_ms", matvec_ms},
+                       {"peers_form_baby_steps_ms", own_ms}, {"gpu0_forms_and_peers_copy_ms", share_ms}});
+    }
+    for (int r = 1; r < ranks; r++)
+        o.fleet->fold(o, r);
+    D.baby = saved_baby;
+    D.giants = D.num / saved_baby;
+    D.depth = saved_depth;
+    return {{"matrix", D.name}, {"diagonals", D.num}, {"ranks", ranks}, {"levels_left", c.levels_left()},
+            {"variants", out}};
+}
+
+double constant_budget_for(double const_gib, double reserve_gib)
+{
+    size_t dev_free = 0, dev_total = 0;
+    cudaMemGetInfo(&dev_free, &dev_total);
+    return dev_total == 0 ? const_gib * 1024.0 * 1024.0 * 1024.0 : budget_for(const_gib, reserve_gib);
+}
+
+// set_constant_budgets gives every device's constant cache its budget (constant_budget_for, each on its own thread).
+void set_constant_budgets(Ops& o, double const_gib, double reserve_gib)
+{
+    o.constant_budget = constant_budget_for(const_gib, reserve_gib);
+    for (int r = 1; o.fleet && r < o.fleet->size(); r++)
+    {
+        Peer& p = o.fleet->peer(r);
+        p.run([&p, const_gib, reserve_gib] { p.ops->constant_budget = constant_budget_for(const_gib, reserve_gib); })
+            .get();
+    }
+}
+
 // forget_constants drops every device's encoded constants (each on its own thread).
 void forget_constants(Ops& o)
 {
@@ -3739,15 +4186,17 @@ json constants_status(Ops& o, std::vector<std::unique_ptr<Block>>& blocks)
         vecs += static_cast<long>(b->consts.vecs.size());
         series += static_cast<long>(b->consts.series.size());
     }
+    auto device = [](const Ops& d, int r) {
+        return json{{"rank", r}, {"plaintexts", d.plains.size()}, {"gib", gib(d.constant_bytes)},
+                    {"budget_gib", d.constant_budget > 1e200 ? json() : json(gib(d.constant_budget))},
+                    {"budget_spent", d.constants_full}};
+    };
     json devices = json::array();
-    devices.push_back({{"rank", 0}, {"plaintexts", o.plains.size()}, {"gib", gib(o.constant_bytes)}});
+    devices.push_back(device(o, 0));
     for (int r = 1; o.fleet && r < o.fleet->size(); r++)
     {
         Peer& p = o.fleet->peer(r);
-        devices.push_back(p.run([&p, r] {
-                               return json{{"rank", r}, {"plaintexts", p.ops->plains.size()},
-                                           {"gib", gib(p.ops->constant_bytes)}};
-                           }).get());
+        devices.push_back(p.run([&p, &device, r] { return device(*p.ops, r); }).get());
     }
     return {{"cache", o.cache_constants}, {"lazy_block_vectors", vecs}, {"lazy_block_series", series},
             {"devices", devices}};
@@ -3783,6 +4232,13 @@ int main(int argc, char* argv[])
     // first token would (cold), while later passes reuse them (warm).
     const bool const_cache = !args.count("--const-cache") || args["--const-cache"] != "0";
     const bool cold_first = args.count("--cold-first") && args["--cold-first"] != "0";
+    // --const-gb caps each device's constant cache (default: the memory past --reserve-gb when the prime pass starts).
+    const double const_gib = args.count("--const-gb") ? std::stod(args["--const-gb"]) : 1e9;
+    // --split-baby 0 keeps every matvec's single-device baby step on several GPUs (choose_baby_split's A/B).
+    const bool split_baby = !args.count("--split-baby") || args["--split-baby"] != "0";
+    // --fan-out-users 0 runs a batch's per-user circuits one after another on several GPUs, each spread over them,
+    // instead of each user's on its own GPU at once (Ops::fan_out).
+    const bool fan_out_users = !args.count("--fan-out-users") || args["--fan-out-users"] != "0";
     // --gpus (or WS5_GPUS): devices of this node to spread matvecs and state refreshes over (default 1).
     const char* gpus_env = std::getenv("WS5_GPUS");
     const int gpus = std::max(1, args.count("--gpus") ? std::stoi(args["--gpus"]) : gpus_env && *gpus_env ? std::atoi(gpus_env) : 1);
@@ -3847,6 +4303,10 @@ int main(int argc, char* argv[])
         Ops o{session, jit, session.slot_count(), policies.at(0)};
         o.phys = o.slots;
         o.cache_constants = const_cache;
+        o.fan_out_users = fan_out_users;
+        // --cheb-split-min D: the smallest subtree degree a Chebyshev series splits into over several GPUs (0: none).
+        if (args.count("--cheb-split-min"))
+            o.cheb_split_min = std::stoi(args["--cheb-split-min"]);
         if (preset_name == "slim")
             o.sine_c = std::pow(2.0 * M_PI / preset.config.eval_mod_config_.message_ratio_, 2) / 6.0;
         cudaDeviceProp prop;
@@ -3901,6 +4361,7 @@ int main(int argc, char* argv[])
                     p.ops.reset(new Ops{*p.session, *p.jit, o.phys, o.corrections});
                     p.ops->phys = o.phys;
                     p.ops->cache_constants = o.cache_constants;
+                    p.ops->cheb_split_min = o.cheb_split_min;
                     p.ops->sine_c = o.sine_c;
                     p.ops->boot_fit = o.boot_fit;
                     p.ops->self = &p;
@@ -3963,7 +4424,7 @@ int main(int argc, char* argv[])
             for (size_t i : run)
             {
                 fx.push_back(&fixtures[i]);
-                blocks.push_back(make_block(batches[i], jit, o.phys, fleet.get()));
+                blocks.push_back(make_block(batches[i], jit, o.phys, fleet.get(), split_baby ? gpus : 1));
                 for (Diagonals* d : blocks.back()->matrices())
                 {
                     mats.push_back(d);
@@ -3983,6 +4444,7 @@ int main(int argc, char* argv[])
             {
                 Ops::Physical scope(o);
                 report["multi_gpu"]["shard_check"] = shard_check(o, *mats.at(0));
+                report["multi_gpu"]["baby_bench"] = baby_bench(o, *mats.at(0));
             }
             double te = now_ms();
             std::vector<std::vector<CT>> real;
@@ -3993,7 +4455,8 @@ int main(int argc, char* argv[])
             rec["input_encrypt_ms"] = now_ms() - te;
 
             // The prime pass runs the real token: another one would leave the refresh ranges calibrated on it a few
-            // layers into a stack.
+            // layers into a stack. It fills the constant caches, within the memory past --reserve-gb now.
+            set_constant_budgets(o, const_gib, reserve_gib);
             size_t r0 = o.refreshes.size();
             double tp = now_ms();
             PassResult prime = run_pass(o, session, blocks, fx, real, stack);
