@@ -1,0 +1,1965 @@
+{
+  "schema_version": 1,
+  "generated_by": "competition/fhe_nemotron/results/final/scripts/summarize_3seed.py",
+  "base_model": {
+    "id": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+    "revision": "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+  },
+  "trained_model": {
+    "id": "mbdalpha/nemotron-3-nano-4b-fhe",
+    "revision": "028bf61efe95ac2543b7d01eaa7e7c9d4381da48"
+  },
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "std_definition": "sample standard deviation (ddof 1) over seeds; each seed draws a different GSM8K/ARC/IFEval slice and WikiText windows; fresh_eval_v1 is a fixed pre-registered set, so its std is 0",
+  "paired_test": "items pooled over seeds, each unique (task, id) once; two-sided exact sign test on gained vs lost items",
+  "decoding": "greedy, reasoning off, alpha 1, no clamps, attention exact, FHE_FUSED_CHEBYSHEV=1",
+  "ckks_levels_definition": "levels_of_polynomial_ops_kept / refreshes_per_token_kept from results/full/recal/ckks_budget.jsonl and results/final/selfcal/ckks_budget.jsonl (exact ops not counted)",
+  "arms": {
+    "base_stock": {
+      "label": "Base, stock ops",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "revisions": [
+        "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+      ],
+      "circuit": null,
+      "circuit_sha256": [],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 91.5,
+          "1": 89.0,
+          "2": 90.0
+        },
+        "arc_challenge_acc": {
+          "0": 87.2,
+          "1": 84.0,
+          "2": 80.8
+        },
+        "ifeval_strict_acc": {
+          "0": 88.0,
+          "1": 87.0,
+          "2": 86.0
+        },
+        "fresh_prereg_acc": {
+          "0": 29.6,
+          "1": 29.6,
+          "2": 29.6
+        },
+        "composite_fhe_accuracy": {
+          "0": 74.075,
+          "1": 72.4,
+          "2": 71.6
+        },
+        "wikitext103_ppl": {
+          "0": 13.33346067833287,
+          "1": 13.654035829077058,
+          "2": 13.578026842436378
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 90.16666666666667,
+        "arc_challenge_acc": 84.0,
+        "ifeval_strict_acc": 87.0,
+        "fresh_prereg_acc": 29.600000000000005,
+        "composite_fhe_accuracy": 72.69166666666666,
+        "wikitext103_ppl": 13.521841116615434
+      },
+      "std": {
+        "gsm8k_acc": 1.2583057392117916,
+        "arc_challenge_acc": 3.200000000000003,
+        "ifeval_strict_acc": 1.0,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 1.2630155712948838,
+        "wikitext103_ppl": 0.16751039865687267
+      },
+      "nonfinite_items": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "ckks_levels": null,
+      "refreshes_per_token": null,
+      "ckks_levels_full_circuit": null,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/final/eval/base_s0_p1.json",
+        "1": "competition/fhe_nemotron/results/final/eval/base_s1_p1.json",
+        "2": "competition/fhe_nemotron/results/final/eval/base_s2_p1.json"
+      }
+    },
+    "base_p1": {
+      "label": "Base, P1 circuit",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "revisions": [
+        "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+      ],
+      "circuit": "p1",
+      "circuit_sha256": [
+        "d642eaf9c672c19ca85c844a0227501edadc49ba4a35be8c3d7ee81a908312e1"
+      ],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 59.5,
+          "1": 48.5,
+          "2": 55.0
+        },
+        "arc_challenge_acc": {
+          "0": 51.2,
+          "1": 50.0,
+          "2": 51.2
+        },
+        "ifeval_strict_acc": {
+          "0": 29.0,
+          "1": 38.0,
+          "2": 39.0
+        },
+        "fresh_prereg_acc": {
+          "0": 19.2,
+          "1": 19.2,
+          "2": 19.2
+        },
+        "composite_fhe_accuracy": {
+          "0": 39.725,
+          "1": 38.925,
+          "2": 41.1
+        },
+        "wikitext103_ppl": {
+          "0": null,
+          "1": null,
+          "2": null
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 54.333333333333336,
+        "arc_challenge_acc": 50.800000000000004,
+        "ifeval_strict_acc": 35.333333333333336,
+        "fresh_prereg_acc": 19.2,
+        "composite_fhe_accuracy": 39.916666666666664,
+        "wikitext103_ppl": null
+      },
+      "std": {
+        "gsm8k_acc": 5.530220007679019,
+        "arc_challenge_acc": 0.6928203230275526,
+        "ifeval_strict_acc": 5.507570547286102,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 1.1000946928939062,
+        "wikitext103_ppl": null
+      },
+      "nonfinite_items": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 3,
+        "1": 1,
+        "2": 3
+      },
+      "ckks_levels": 689,
+      "refreshes_per_token": 63,
+      "ckks_levels_full_circuit": 789,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/final/eval/base_s0_p1.json",
+        "1": "competition/fhe_nemotron/results/final/eval/base_s1_p1.json",
+        "2": "competition/fhe_nemotron/results/final/eval/base_s2_p1.json"
+      }
+    },
+    "base_p2": {
+      "label": "Base, P2 circuit",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "revisions": [
+        "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+      ],
+      "circuit": "p2",
+      "circuit_sha256": [
+        "4de5848ff3ae720be0d99b17e4f56594f13971653afba56902df735d3d85e8ba"
+      ],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 58.0,
+          "1": 50.0,
+          "2": 52.5
+        },
+        "arc_challenge_acc": {
+          "0": 51.2,
+          "1": 50.0,
+          "2": 52.8
+        },
+        "ifeval_strict_acc": {
+          "0": 34.0,
+          "1": 36.0,
+          "2": 40.0
+        },
+        "fresh_prereg_acc": {
+          "0": 20.4,
+          "1": 20.4,
+          "2": 20.4
+        },
+        "composite_fhe_accuracy": {
+          "0": 40.9,
+          "1": 39.1,
+          "2": 41.425
+        },
+        "wikitext103_ppl": {
+          "0": null,
+          "1": null,
+          "2": null
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 53.5,
+        "arc_challenge_acc": 51.333333333333336,
+        "ifeval_strict_acc": 36.666666666666664,
+        "fresh_prereg_acc": 20.4,
+        "composite_fhe_accuracy": 40.475,
+        "wikitext103_ppl": null
+      },
+      "std": {
+        "gsm8k_acc": 4.092676385936225,
+        "arc_challenge_acc": 1.4047538337136969,
+        "ifeval_strict_acc": 3.0550504633038935,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 1.2193748398257178,
+        "wikitext103_ppl": null
+      },
+      "nonfinite_items": {
+        "0": 1,
+        "1": 1,
+        "2": 1
+      },
+      "nonfinite_ppl_windows": {
+        "0": 4,
+        "1": 1,
+        "2": 4
+      },
+      "ckks_levels": 955,
+      "refreshes_per_token": 87,
+      "ckks_levels_full_circuit": 979,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/final/eval/base_s0_p2.json",
+        "1": "competition/fhe_nemotron/results/final/eval/base_s1_p2.json",
+        "2": "competition/fhe_nemotron/results/final/eval/base_s2_p2.json"
+      }
+    },
+    "trained_stock": {
+      "label": "Trained, stock ops (Halo check #4)",
+      "model": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "revisions": [
+        "028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+        "volume checkpoint"
+      ],
+      "circuit": null,
+      "circuit_sha256": [],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 91.5,
+          "1": 88.5,
+          "2": 89.5
+        },
+        "arc_challenge_acc": {
+          "0": 86.0,
+          "1": 82.8,
+          "2": 80.8
+        },
+        "ifeval_strict_acc": {
+          "0": 83.0,
+          "1": 86.0,
+          "2": 77.0
+        },
+        "fresh_prereg_acc": {
+          "0": 28.4,
+          "1": 28.4,
+          "2": 28.4
+        },
+        "composite_fhe_accuracy": {
+          "0": 72.225,
+          "1": 71.425,
+          "2": 68.925
+        },
+        "wikitext103_ppl": {
+          "0": 13.68396855906373,
+          "1": 13.986987723485164,
+          "2": 13.903733837865682
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 89.83333333333333,
+        "arc_challenge_acc": 83.2,
+        "ifeval_strict_acc": 82.0,
+        "fresh_prereg_acc": 28.399999999999995,
+        "composite_fhe_accuracy": 70.85833333333333,
+        "wikitext103_ppl": 13.85823004013819
+      },
+      "std": {
+        "gsm8k_acc": 1.5275252316519468,
+        "arc_challenge_acc": 2.6229754097208016,
+        "ifeval_strict_acc": 4.58257569495584,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 1.7214335111567132,
+        "wikitext103_ppl": 0.1565506314499695
+      },
+      "nonfinite_items": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "ckks_levels": null,
+      "refreshes_per_token": null,
+      "ckks_levels_full_circuit": null,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/full/eval/eval_p1.json",
+        "1": "competition/fhe_nemotron/results/final/eval/trained_s1_p1.json",
+        "2": "competition/fhe_nemotron/results/final/eval/trained_s2_p1.json"
+      }
+    },
+    "trained_p1": {
+      "label": "Trained, P1 circuit",
+      "model": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "revisions": [
+        "028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+        "volume checkpoint"
+      ],
+      "circuit": "p1",
+      "circuit_sha256": [
+        "d642eaf9c672c19ca85c844a0227501edadc49ba4a35be8c3d7ee81a908312e1"
+      ],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 88.0,
+          "1": 83.5,
+          "2": 85.0
+        },
+        "arc_challenge_acc": {
+          "0": 82.0,
+          "1": 80.4,
+          "2": 76.8
+        },
+        "ifeval_strict_acc": {
+          "0": 76.0,
+          "1": 86.0,
+          "2": 79.0
+        },
+        "fresh_prereg_acc": {
+          "0": 25.6,
+          "1": 25.6,
+          "2": 25.6
+        },
+        "composite_fhe_accuracy": {
+          "0": 67.9,
+          "1": 68.875,
+          "2": 66.6
+        },
+        "wikitext103_ppl": {
+          "0": 14.096154577296117,
+          "1": 14.447773184951956,
+          "2": 14.381285930575947
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 85.5,
+        "arc_challenge_acc": 79.73333333333333,
+        "ifeval_strict_acc": 80.33333333333333,
+        "fresh_prereg_acc": 25.600000000000005,
+        "composite_fhe_accuracy": 67.79166666666667,
+        "wikitext103_ppl": 14.308404564274673
+      },
+      "std": {
+        "gsm8k_acc": 2.29128784747792,
+        "arc_challenge_acc": 2.6633312473917594,
+        "ifeval_strict_acc": 5.131601439446884,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 1.1413624898923833,
+        "wikitext103_ppl": 0.18679582832042316
+      },
+      "nonfinite_items": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "ckks_levels": 689,
+      "refreshes_per_token": 63,
+      "ckks_levels_full_circuit": 789,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/full/eval/eval_p1.json",
+        "1": "competition/fhe_nemotron/results/final/eval/trained_s1_p1.json",
+        "2": "competition/fhe_nemotron/results/final/eval/trained_s2_p1.json"
+      }
+    },
+    "trained_p15": {
+      "label": "Trained, P1.5 circuit",
+      "model": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "revisions": [
+        "028bf61efe95ac2543b7d01eaa7e7c9d4381da48"
+      ],
+      "circuit": "p15",
+      "circuit_sha256": [
+        "77470dc9021aa1a52c55366cdcd548253bfcf36c52c17c0244921ea05638322e"
+      ],
+      "seeds": [
+        0
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 87.5
+        },
+        "arc_challenge_acc": {
+          "0": 82.0
+        },
+        "ifeval_strict_acc": {
+          "0": 76.0
+        },
+        "fresh_prereg_acc": {
+          "0": 25.2
+        },
+        "composite_fhe_accuracy": {
+          "0": 67.675
+        },
+        "wikitext103_ppl": {
+          "0": 14.118157850798319
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 87.5,
+        "arc_challenge_acc": 82.0,
+        "ifeval_strict_acc": 76.0,
+        "fresh_prereg_acc": 25.2,
+        "composite_fhe_accuracy": 67.675,
+        "wikitext103_ppl": 14.118157850798319
+      },
+      "std": {
+        "gsm8k_acc": null,
+        "arc_challenge_acc": null,
+        "ifeval_strict_acc": null,
+        "fresh_prereg_acc": null,
+        "composite_fhe_accuracy": null,
+        "wikitext103_ppl": null
+      },
+      "nonfinite_items": {
+        "0": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0
+      },
+      "ckks_levels": 808,
+      "refreshes_per_token": 74,
+      "ckks_levels_full_circuit": 874,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/final/eval/trained_s0_p15.json"
+      }
+    },
+    "trained_p2": {
+      "label": "Trained, P2 circuit",
+      "model": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "revisions": [
+        "028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+        "volume checkpoint"
+      ],
+      "circuit": "p2",
+      "circuit_sha256": [
+        "4de5848ff3ae720be0d99b17e4f56594f13971653afba56902df735d3d85e8ba"
+      ],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 86.5,
+          "1": 86.0,
+          "2": 86.0
+        },
+        "arc_challenge_acc": {
+          "0": 82.0,
+          "1": 80.0,
+          "2": 76.0
+        },
+        "ifeval_strict_acc": {
+          "0": 75.0,
+          "1": 83.0,
+          "2": 76.0
+        },
+        "fresh_prereg_acc": {
+          "0": 25.6,
+          "1": 25.6,
+          "2": 25.6
+        },
+        "composite_fhe_accuracy": {
+          "0": 67.275,
+          "1": 68.65,
+          "2": 65.9
+        },
+        "wikitext103_ppl": {
+          "0": 14.11966583430738,
+          "1": 14.47841738489646,
+          "2": 14.407709997063302
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 86.16666666666667,
+        "arc_challenge_acc": 79.33333333333333,
+        "ifeval_strict_acc": 78.0,
+        "fresh_prereg_acc": 25.600000000000005,
+        "composite_fhe_accuracy": 67.275,
+        "wikitext103_ppl": 14.33526440542238
+      },
+      "std": {
+        "gsm8k_acc": 0.28867513459481287,
+        "arc_challenge_acc": 3.0550504633038935,
+        "ifeval_strict_acc": 4.358898943540674,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 1.375,
+        "wikitext103_ppl": 0.19003142259550032
+      },
+      "nonfinite_items": {
+        "0": 1,
+        "1": 0,
+        "2": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "ckks_levels": 955,
+      "refreshes_per_token": 87,
+      "ckks_levels_full_circuit": 979,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/full/eval/eval_p2.json",
+        "1": "competition/fhe_nemotron/results/final/eval/trained_s1_p2.json",
+        "2": "competition/fhe_nemotron/results/final/eval/trained_s2_p2.json"
+      }
+    },
+    "trained_p2n0": {
+      "label": "Trained, P2 without Newton steps",
+      "model": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "revisions": [
+        "028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+        "volume checkpoint"
+      ],
+      "circuit": "p2n0",
+      "circuit_sha256": [
+        "35c40fa5f80c13a42fb0a8721d0914aa8361d59ee381266182148deaa6bf17ee"
+      ],
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 87.5,
+          "1": 84.0,
+          "2": 86.0
+        },
+        "arc_challenge_acc": {
+          "0": 81.2,
+          "1": 78.4,
+          "2": 76.4
+        },
+        "ifeval_strict_acc": {
+          "0": 75.0,
+          "1": 78.0,
+          "2": 77.0
+        },
+        "fresh_prereg_acc": {
+          "0": 21.6,
+          "1": 21.6,
+          "2": 21.6
+        },
+        "composite_fhe_accuracy": {
+          "0": 66.325,
+          "1": 65.5,
+          "2": 65.25
+        },
+        "wikitext103_ppl": {
+          "0": 14.423759551762506,
+          "1": 14.764139476116878,
+          "2": 14.70595831128535
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 85.83333333333333,
+        "arc_challenge_acc": 78.66666666666667,
+        "ifeval_strict_acc": 76.66666666666667,
+        "fresh_prereg_acc": 21.600000000000005,
+        "composite_fhe_accuracy": 65.69166666666666,
+        "wikitext103_ppl": 14.631285779721578
+      },
+      "std": {
+        "gsm8k_acc": 1.755942292142123,
+        "arc_challenge_acc": 2.4110855093366816,
+        "ifeval_strict_acc": 1.5275252316519468,
+        "fresh_prereg_acc": 0.0,
+        "composite_fhe_accuracy": 0.5625462943912574,
+        "wikitext103_ppl": 0.18206211427279095
+      },
+      "nonfinite_items": {
+        "0": 1,
+        "1": 0,
+        "2": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0,
+        "1": 0,
+        "2": 0
+      },
+      "ckks_levels": 763,
+      "refreshes_per_token": 70,
+      "ckks_levels_full_circuit": 787,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/full/eval/eval_p2n0.json",
+        "1": "competition/fhe_nemotron/results/final/eval/trained_s1_p2n0.json",
+        "2": "competition/fhe_nemotron/results/final/eval/trained_s2_p2n0.json"
+      }
+    },
+    "base_p1_selfcal": {
+      "label": "Base, P1 recipe calibrated on base",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "revisions": [
+        "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+      ],
+      "circuit": "p1self",
+      "circuit_sha256": [
+        "de5e45749a13aa2f8d412ab95ea6751a3916ab5b68045b38f9b986ebe0acf12f"
+      ],
+      "seeds": [
+        0
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 51.0
+        },
+        "arc_challenge_acc": {
+          "0": 49.2
+        },
+        "ifeval_strict_acc": {
+          "0": 31.0
+        },
+        "fresh_prereg_acc": {
+          "0": 16.0
+        },
+        "composite_fhe_accuracy": {
+          "0": 36.8
+        },
+        "wikitext103_ppl": {
+          "0": 18.558328346581398
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 51.0,
+        "arc_challenge_acc": 49.2,
+        "ifeval_strict_acc": 31.0,
+        "fresh_prereg_acc": 16.0,
+        "composite_fhe_accuracy": 36.8,
+        "wikitext103_ppl": 18.558328346581398
+      },
+      "std": {
+        "gsm8k_acc": null,
+        "arc_challenge_acc": null,
+        "ifeval_strict_acc": null,
+        "fresh_prereg_acc": null,
+        "composite_fhe_accuracy": null,
+        "wikitext103_ppl": null
+      },
+      "nonfinite_items": {
+        "0": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0
+      },
+      "ckks_levels": 689,
+      "refreshes_per_token": 63,
+      "ckks_levels_full_circuit": 789,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/final/eval/base_s0_p1self.json"
+      }
+    },
+    "base_p2_selfcal": {
+      "label": "Base, P2 recipe calibrated on base",
+      "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+      "revisions": [
+        "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
+      ],
+      "circuit": "p2self",
+      "circuit_sha256": [
+        "a04379ccb4fb9b5c91c8f12917e61c3d7183443264937ac70709f41a6f309db2"
+      ],
+      "seeds": [
+        0
+      ],
+      "per_seed": {
+        "gsm8k_acc": {
+          "0": 56.5
+        },
+        "arc_challenge_acc": {
+          "0": 48.8
+        },
+        "ifeval_strict_acc": {
+          "0": 33.0
+        },
+        "fresh_prereg_acc": {
+          "0": 15.2
+        },
+        "composite_fhe_accuracy": {
+          "0": 38.375
+        },
+        "wikitext103_ppl": {
+          "0": 17.61298450120195
+        }
+      },
+      "mean": {
+        "gsm8k_acc": 56.5,
+        "arc_challenge_acc": 48.8,
+        "ifeval_strict_acc": 33.0,
+        "fresh_prereg_acc": 15.2,
+        "composite_fhe_accuracy": 38.375,
+        "wikitext103_ppl": 17.61298450120195
+      },
+      "std": {
+        "gsm8k_acc": null,
+        "arc_challenge_acc": null,
+        "ifeval_strict_acc": null,
+        "fresh_prereg_acc": null,
+        "composite_fhe_accuracy": null,
+        "wikitext103_ppl": null
+      },
+      "nonfinite_items": {
+        "0": 0
+      },
+      "nonfinite_ppl_windows": {
+        "0": 0
+      },
+      "ckks_levels": 955,
+      "refreshes_per_token": 87,
+      "ckks_levels_full_circuit": 979,
+      "sources": {
+        "0": "competition/fhe_nemotron/results/final/eval/base_s0_p2self.json"
+      }
+    }
+  },
+  "paired": {
+    "trained_stock_vs_base_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": 0.0,
+            "1": -0.5,
+            "2": -0.5
+          },
+          "mean_delta": -0.3333333333333333,
+          "std_delta": 0.28867513459481287,
+          "unique_items": 518,
+          "gained": 18,
+          "lost": 20,
+          "sign_test_p": 0.8714146793645341
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -1.2000000000000028,
+            "1": -1.2000000000000028,
+            "2": 0.0
+          },
+          "mean_delta": -0.8000000000000019,
+          "std_delta": 0.6928203230275526,
+          "unique_items": 606,
+          "gained": 9,
+          "lost": 14,
+          "sign_test_p": 0.4048728942871094
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -5.0,
+            "1": -1.0,
+            "2": -9.0
+          },
+          "mean_delta": -5.0,
+          "std_delta": 4.0,
+          "unique_items": 246,
+          "gained": 7,
+          "lost": 20,
+          "sign_test_p": 0.0191572904586792
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -1.2000000000000028,
+            "1": -1.2000000000000028,
+            "2": -1.2000000000000028
+          },
+          "mean_delta": -1.2000000000000028,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 3,
+          "lost": 6,
+          "sign_test_p": 0.5078125
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -1.8500000000000085,
+            "1": -0.9750000000000085,
+            "2": -2.674999999999997
+          },
+          "mean_delta": -1.8333333333333381,
+          "std_delta": 0.8501225401866038
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 0.35050788073086103,
+            "1": 0.33295189440810624,
+            "2": 0.3257069954293037
+          },
+          "mean_delta": 0.336388923522757,
+          "std_delta": 0.012752680298136086
+        }
+      }
+    },
+    "trained_p1_vs_base_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -3.5,
+            "1": -5.5,
+            "2": -5.0
+          },
+          "mean_delta": -4.666666666666667,
+          "std_delta": 1.0408329997330663,
+          "unique_items": 518,
+          "gained": 14,
+          "lost": 40,
+          "sign_test_p": 0.0005354355028570623
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -5.200000000000003,
+            "1": -3.5999999999999943,
+            "2": -4.0
+          },
+          "mean_delta": -4.266666666666666,
+          "std_delta": 0.832666399786457,
+          "unique_items": 606,
+          "gained": 16,
+          "lost": 39,
+          "sign_test_p": 0.002667262382859803
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -12.0,
+            "1": -1.0,
+            "2": -7.0
+          },
+          "mean_delta": -6.666666666666667,
+          "std_delta": 5.507570547286102,
+          "unique_items": 246,
+          "gained": 7,
+          "lost": 22,
+          "sign_test_p": 0.008130058646202087
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -4.0,
+            "1": -4.0,
+            "2": -4.0
+          },
+          "mean_delta": -4.0,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 5,
+          "lost": 15,
+          "sign_test_p": 0.04138946533203125
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -6.174999999999997,
+            "1": -3.5250000000000057,
+            "2": -5.0
+          },
+          "mean_delta": -4.900000000000001,
+          "std_delta": 1.3278271724889459
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 0.7626938989632475,
+            "1": 0.7937373558748977,
+            "2": 0.8032590881395691
+          },
+          "mean_delta": 0.7865634476592381,
+          "std_delta": 0.021212787712668095
+        }
+      }
+    },
+    "trained_p2_vs_base_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -5.0,
+            "1": -3.0,
+            "2": -4.0
+          },
+          "mean_delta": -4.0,
+          "std_delta": 1.0,
+          "unique_items": 518,
+          "gained": 18,
+          "lost": 40,
+          "sign_test_p": 0.005354859650800292
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -5.200000000000003,
+            "1": -4.0,
+            "2": -4.799999999999997
+          },
+          "mean_delta": -4.666666666666667,
+          "std_delta": 0.6110100926607795,
+          "unique_items": 606,
+          "gained": 15,
+          "lost": 41,
+          "sign_test_p": 0.0006855641563783821
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -13.0,
+            "1": -4.0,
+            "2": -10.0
+          },
+          "mean_delta": -9.0,
+          "std_delta": 4.58257569495584,
+          "unique_items": 246,
+          "gained": 7,
+          "lost": 28,
+          "sign_test_p": 0.0005082604475319386
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -4.0,
+            "1": -4.0,
+            "2": -4.0
+          },
+          "mean_delta": -4.0,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 4,
+          "lost": 14,
+          "sign_test_p": 0.0308837890625
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -6.799999999999997,
+            "1": -3.75,
+            "2": -5.699999999999989
+          },
+          "mean_delta": -5.416666666666662,
+          "std_delta": 1.5446142992130192
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 0.7862051559745105,
+            "1": 0.8243815558194019,
+            "2": 0.8296831546269239
+          },
+          "mean_delta": 0.8134232888069454,
+          "std_delta": 0.023720177141877217
+        }
+      }
+    },
+    "trained_p2n0_vs_base_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -4.0,
+            "1": -5.0,
+            "2": -4.0
+          },
+          "mean_delta": -4.333333333333333,
+          "std_delta": 0.5773502691896257,
+          "unique_items": 518,
+          "gained": 13,
+          "lost": 38,
+          "sign_test_p": 0.0006210434562277101
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -6.0,
+            "1": -5.599999999999994,
+            "2": -4.3999999999999915
+          },
+          "mean_delta": -5.333333333333329,
+          "std_delta": 0.832666399786457,
+          "unique_items": 606,
+          "gained": 21,
+          "lost": 52,
+          "sign_test_p": 0.0003713401159383162
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -13.0,
+            "1": -9.0,
+            "2": -9.0
+          },
+          "mean_delta": -10.333333333333334,
+          "std_delta": 2.309401076758503,
+          "unique_items": 246,
+          "gained": 7,
+          "lost": 34,
+          "sign_test_p": 2.532080361561384e-05
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -8.0,
+            "1": -8.0,
+            "2": -8.0
+          },
+          "mean_delta": -8.0,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 3,
+          "lost": 23,
+          "sign_test_p": 8.797645568847656e-05
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -7.75,
+            "1": -6.900000000000006,
+            "2": -6.349999999999994
+          },
+          "mean_delta": -7.0,
+          "std_delta": 0.7053367989832965
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 1.0902988734296368,
+            "1": 1.1101036470398196,
+            "2": 1.1279314688489723
+          },
+          "mean_delta": 1.109444663106143,
+          "std_delta": 0.01882495031513977
+        }
+      }
+    },
+    "trained_p1_vs_base_p1": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": 28.5,
+            "1": 35.0,
+            "2": 30.0
+          },
+          "mean_delta": 31.166666666666668,
+          "std_delta": 3.4034296427770228,
+          "unique_items": 518,
+          "gained": 186,
+          "lost": 21,
+          "sign_test_p": 3.2383888941860843e-34
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": 30.799999999999997,
+            "1": 30.400000000000006,
+            "2": 25.599999999999994
+          },
+          "mean_delta": 28.933333333333334,
+          "std_delta": 2.8936712552280976,
+          "unique_items": 606,
+          "gained": 195,
+          "lost": 15,
+          "sign_test_p": 4.107364370200285e-41
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": 47.0,
+            "1": 48.0,
+            "2": 40.0
+          },
+          "mean_delta": 45.0,
+          "std_delta": 4.358898943540674,
+          "unique_items": 246,
+          "gained": 109,
+          "lost": 0,
+          "sign_test_p": 3.0814879110195774e-33
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": 6.400000000000002,
+            "1": 6.400000000000002,
+            "2": 6.400000000000002
+          },
+          "mean_delta": 6.400000000000002,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 37,
+          "lost": 21,
+          "sign_test_p": 0.04794032407166697
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": 28.175000000000004,
+            "1": 29.950000000000003,
+            "2": 25.499999999999993
+          },
+          "mean_delta": 27.875,
+          "std_delta": 2.240117184434784
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {},
+          "mean_delta": null,
+          "std_delta": null
+        }
+      }
+    },
+    "trained_p2_vs_base_p2": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": 28.5,
+            "1": 36.0,
+            "2": 33.5
+          },
+          "mean_delta": 32.666666666666664,
+          "std_delta": 3.8188130791298667,
+          "unique_items": 518,
+          "gained": 185,
+          "lost": 18,
+          "sign_test_p": 4.2391237470627166e-36
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": 30.799999999999997,
+            "1": 30.0,
+            "2": 23.200000000000003
+          },
+          "mean_delta": 28.0,
+          "std_delta": 4.176122603564218,
+          "unique_items": 606,
+          "gained": 193,
+          "lost": 19,
+          "sign_test_p": 1.911917847811598e-37
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": 41.0,
+            "1": 47.0,
+            "2": 36.0
+          },
+          "mean_delta": 41.333333333333336,
+          "std_delta": 5.507570547286102,
+          "unique_items": 246,
+          "gained": 109,
+          "lost": 9,
+          "sign_test_p": 5.85515720264212e-23
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": 5.200000000000003,
+            "1": 5.200000000000003,
+            "2": 5.200000000000003
+          },
+          "mean_delta": 5.200000000000003,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 35,
+          "lost": 22,
+          "sign_test_p": 0.11116111910399348
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": 26.375000000000007,
+            "1": 29.550000000000004,
+            "2": 24.47500000000001
+          },
+          "mean_delta": 26.800000000000008,
+          "std_delta": 2.5640544065990465
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {},
+          "mean_delta": null,
+          "std_delta": null
+        }
+      }
+    },
+    "base_p1_vs_base_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -32.0,
+            "1": -40.5,
+            "2": -35.0
+          },
+          "mean_delta": -35.833333333333336,
+          "std_delta": 4.310839052125854,
+          "unique_items": 518,
+          "gained": 11,
+          "lost": 202,
+          "sign_test_p": 1.2667478149929325e-46
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -36.0,
+            "1": -34.0,
+            "2": -29.599999999999994
+          },
+          "mean_delta": -33.199999999999996,
+          "std_delta": 3.274141108748983,
+          "unique_items": 606,
+          "gained": 16,
+          "lost": 219,
+          "sign_test_p": 9.577521832107589e-47
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -59.0,
+            "1": -49.0,
+            "2": -47.0
+          },
+          "mean_delta": -51.666666666666664,
+          "std_delta": 6.429100507328637,
+          "unique_items": 246,
+          "gained": 2,
+          "lost": 126,
+          "sign_test_p": 4.853028427369814e-35
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -10.400000000000002,
+            "1": -10.400000000000002,
+            "2": -10.400000000000002
+          },
+          "mean_delta": -10.400000000000002,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 18,
+          "lost": 44,
+          "sign_test_p": 0.0012990027709550095
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -34.35,
+            "1": -33.47500000000001,
+            "2": -30.499999999999993
+          },
+          "mean_delta": -32.775,
+          "std_delta": 2.018198454067395
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {},
+          "mean_delta": null,
+          "std_delta": null
+        }
+      }
+    },
+    "base_p2_vs_base_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -33.5,
+            "1": -39.0,
+            "2": -37.5
+          },
+          "mean_delta": -36.666666666666664,
+          "std_delta": 2.8431203515386634,
+          "unique_items": 518,
+          "gained": 10,
+          "lost": 199,
+          "sign_test_p": 9.008547082637104e-47
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -36.0,
+            "1": -34.0,
+            "2": -28.0
+          },
+          "mean_delta": -32.666666666666664,
+          "std_delta": 4.163331998932265,
+          "unique_items": 606,
+          "gained": 19,
+          "lost": 219,
+          "sign_test_p": 2.7817470184090797e-44
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -54.0,
+            "1": -51.0,
+            "2": -46.0
+          },
+          "mean_delta": -50.333333333333336,
+          "std_delta": 4.041451884327381,
+          "unique_items": 246,
+          "gained": 2,
+          "lost": 123,
+          "sign_test_p": 3.7032774028305346e-34
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -9.200000000000003,
+            "1": -9.200000000000003,
+            "2": -9.200000000000003
+          },
+          "mean_delta": -9.200000000000003,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 16,
+          "lost": 39,
+          "sign_test_p": 0.002667262382859803
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -33.175000000000004,
+            "1": -33.300000000000004,
+            "2": -30.174999999999997
+          },
+          "mean_delta": -32.21666666666667,
+          "std_delta": 1.7692394787968495
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {},
+          "mean_delta": null,
+          "std_delta": null
+        }
+      }
+    },
+    "trained_p1_vs_trained_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -3.5,
+            "1": -5.0,
+            "2": -4.5
+          },
+          "mean_delta": -4.333333333333333,
+          "std_delta": 0.7637626158259734,
+          "unique_items": 518,
+          "gained": 13,
+          "lost": 37,
+          "sign_test_p": 0.000936222910851825
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -4.0,
+            "1": -2.3999999999999915,
+            "2": -4.0
+          },
+          "mean_delta": -3.4666666666666637,
+          "std_delta": 0.9237604307034062,
+          "unique_items": 606,
+          "gained": 19,
+          "lost": 37,
+          "sign_test_p": 0.022241389472860112
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -7.0,
+            "1": 0.0,
+            "2": 2.0
+          },
+          "mean_delta": -1.6666666666666667,
+          "std_delta": 4.725815626252609,
+          "unique_items": 246,
+          "gained": 14,
+          "lost": 16,
+          "sign_test_p": 0.855535551905632
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -2.799999999999997,
+            "1": -2.799999999999997,
+            "2": -2.799999999999997
+          },
+          "mean_delta": -2.799999999999997,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 5,
+          "lost": 12,
+          "sign_test_p": 0.143463134765625
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -4.324999999999989,
+            "1": -2.549999999999997,
+            "2": -2.325000000000003
+          },
+          "mean_delta": -3.066666666666663,
+          "std_delta": 1.0955402016052713
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 0.41218601823238643,
+            "1": 0.46078546146679145,
+            "2": 0.47755209271026544
+          },
+          "mean_delta": 0.4501745241364811,
+          "std_delta": 0.03395033013731585
+        }
+      }
+    },
+    "trained_p2_vs_trained_stock": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -5.0,
+            "1": -2.5,
+            "2": -3.5
+          },
+          "mean_delta": -3.6666666666666665,
+          "std_delta": 1.2583057392117916,
+          "unique_items": 518,
+          "gained": 18,
+          "lost": 38,
+          "sign_test_p": 0.010454818321892184
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -4.0,
+            "1": -2.799999999999997,
+            "2": -4.799999999999997
+          },
+          "mean_delta": -3.866666666666665,
+          "std_delta": 1.0066445913694335,
+          "unique_items": 606,
+          "gained": 18,
+          "lost": 39,
+          "sign_test_p": 0.007508175534150202
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -8.0,
+            "1": -3.0,
+            "2": -1.0
+          },
+          "mean_delta": -4.0,
+          "std_delta": 3.605551275463989,
+          "unique_items": 246,
+          "gained": 11,
+          "lost": 19,
+          "sign_test_p": 0.20048842206597328
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -2.799999999999997,
+            "1": -2.799999999999997,
+            "2": -2.799999999999997
+          },
+          "mean_delta": -2.799999999999997,
+          "std_delta": 0.0,
+          "unique_items": 250,
+          "gained": 4,
+          "lost": 11,
+          "sign_test_p": 0.11846923828125
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -4.949999999999989,
+            "1": -2.7749999999999915,
+            "2": -3.0249999999999915
+          },
+          "mean_delta": -3.5833333333333237,
+          "std_delta": 1.190150550700763
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 0.43569727524364943,
+            "1": 0.4914296614112956,
+            "2": 0.5039761591976202
+          },
+          "mean_delta": 0.4770343652841884,
+          "std_delta": 0.03634446190880093
+        }
+      }
+    },
+    "trained_p15_vs_base_stock": {
+      "seeds": [
+        0
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -4.0
+          },
+          "mean_delta": -4.0,
+          "std_delta": null,
+          "unique_items": 200,
+          "gained": 8,
+          "lost": 16,
+          "sign_test_p": 0.15158963203430176
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -5.200000000000003
+          },
+          "mean_delta": -5.200000000000003,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 5,
+          "lost": 18,
+          "sign_test_p": 0.010622024536132812
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -12.0
+          },
+          "mean_delta": -12.0,
+          "std_delta": null,
+          "unique_items": 100,
+          "gained": 1,
+          "lost": 13,
+          "sign_test_p": 0.0018310546875
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -4.400000000000002
+          },
+          "mean_delta": -4.400000000000002,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 3,
+          "lost": 14,
+          "sign_test_p": 0.012725830078125
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -6.400000000000006
+          },
+          "mean_delta": -6.400000000000006,
+          "std_delta": null
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 0.7846971724654495
+          },
+          "mean_delta": 0.7846971724654495,
+          "std_delta": null
+        }
+      }
+    },
+    "trained_p1_vs_base_p1_selfcal": {
+      "seeds": [
+        0
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": 37.0
+          },
+          "mean_delta": 37.0,
+          "std_delta": null,
+          "unique_items": 200,
+          "gained": 79,
+          "lost": 5,
+          "sign_test_p": 3.40181873302281e-18
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": 32.8
+          },
+          "mean_delta": 32.8,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 84,
+          "lost": 2,
+          "sign_test_p": 9.672843288041967e-23
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": 45.0
+          },
+          "mean_delta": 45.0,
+          "std_delta": null,
+          "unique_items": 100,
+          "gained": 46,
+          "lost": 1,
+          "sign_test_p": 6.821210263296962e-13
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": 9.600000000000001
+          },
+          "mean_delta": 9.600000000000001,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 38,
+          "lost": 14,
+          "sign_test_p": 0.001195120320007348
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": 31.10000000000001
+          },
+          "mean_delta": 31.10000000000001,
+          "std_delta": null
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": -4.462173769285281
+          },
+          "mean_delta": -4.462173769285281,
+          "std_delta": null
+        }
+      }
+    },
+    "trained_p2_vs_base_p2_selfcal": {
+      "seeds": [
+        0
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": 30.0
+          },
+          "mean_delta": 30.0,
+          "std_delta": null,
+          "unique_items": 200,
+          "gained": 67,
+          "lost": 7,
+          "sign_test_p": 2.1198660113131958e-13
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": 33.2
+          },
+          "mean_delta": 33.2,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 86,
+          "lost": 3,
+          "sign_test_p": 3.7988915866351353e-22
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": 42.0
+          },
+          "mean_delta": 42.0,
+          "std_delta": null,
+          "unique_items": 100,
+          "gained": 43,
+          "lost": 1,
+          "sign_test_p": 5.115907697472721e-12
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": 10.400000000000002
+          },
+          "mean_delta": 10.400000000000002,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 36,
+          "lost": 10,
+          "sign_test_p": 0.00015641720852954677
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": 28.900000000000006
+          },
+          "mean_delta": 28.900000000000006,
+          "std_delta": null
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": -3.49331866689457
+          },
+          "mean_delta": -3.49331866689457,
+          "std_delta": null
+        }
+      }
+    },
+    "base_p1_selfcal_vs_base_stock": {
+      "seeds": [
+        0
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -40.5
+          },
+          "mean_delta": -40.5,
+          "std_delta": null,
+          "unique_items": 200,
+          "gained": 4,
+          "lost": 85,
+          "sign_test_p": 8.269208261418977e-21
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -38.0
+          },
+          "mean_delta": -38.0,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 2,
+          "lost": 97,
+          "sign_test_p": 1.5622601366996918e-26
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -57.0
+          },
+          "mean_delta": -57.0,
+          "std_delta": null,
+          "unique_items": 100,
+          "gained": 0,
+          "lost": 57,
+          "sign_test_p": 1.3877787807814457e-17
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -13.600000000000001
+          },
+          "mean_delta": -13.600000000000001,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 10,
+          "lost": 44,
+          "sign_test_p": 3.385685953372075e-06
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -37.275000000000006
+          },
+          "mean_delta": -37.275000000000006,
+          "std_delta": null
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 5.224867668248528
+          },
+          "mean_delta": 5.224867668248528,
+          "std_delta": null
+        }
+      }
+    },
+    "base_p2_selfcal_vs_base_stock": {
+      "seeds": [
+        0
+      ],
+      "same_items": true,
+      "metrics": {
+        "gsm8k_acc": {
+          "per_seed_delta": {
+            "0": -35.0
+          },
+          "mean_delta": -35.0,
+          "std_delta": null,
+          "unique_items": 200,
+          "gained": 4,
+          "lost": 74,
+          "sign_test_p": 9.9631125455154e-18
+        },
+        "arc_challenge_acc": {
+          "per_seed_delta": {
+            "0": -38.400000000000006
+          },
+          "mean_delta": -38.400000000000006,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 3,
+          "lost": 99,
+          "sign_test_p": 6.979604631123946e-26
+        },
+        "ifeval_strict_acc": {
+          "per_seed_delta": {
+            "0": -55.0
+          },
+          "mean_delta": -55.0,
+          "std_delta": null,
+          "unique_items": 100,
+          "gained": 0,
+          "lost": 55,
+          "sign_test_p": 5.551115123125783e-17
+        },
+        "fresh_prereg_acc": {
+          "per_seed_delta": {
+            "0": -14.400000000000002
+          },
+          "mean_delta": -14.400000000000002,
+          "std_delta": null,
+          "unique_items": 250,
+          "gained": 8,
+          "lost": 44,
+          "sign_test_p": 4.0393217393130953e-07
+        },
+        "composite_fhe_accuracy": {
+          "per_seed_delta": {
+            "0": -35.7
+          },
+          "mean_delta": -35.7,
+          "std_delta": null
+        },
+        "wikitext103_ppl": {
+          "per_seed_delta": {
+            "0": 4.279523822869081
+          },
+          "mean_delta": 4.279523822869081,
+          "std_delta": null
+        }
+      }
+    }
+  },
+  "halo_check_4": {
+    "gsm8k_acc": {
+      "mean_delta": -0.3333333333333333,
+      "std_delta": 0.28867513459481287,
+      "passes_3pt": true,
+      "per_seed_passes": {
+        "0": true,
+        "1": true,
+        "2": true
+      },
+      "gained": 18,
+      "lost": 20,
+      "sign_test_p": 0.8714146793645341
+    },
+    "arc_challenge_acc": {
+      "mean_delta": -0.8000000000000019,
+      "std_delta": 0.6928203230275526,
+      "passes_3pt": true,
+      "per_seed_passes": {
+        "0": true,
+        "1": true,
+        "2": true
+      },
+      "gained": 9,
+      "lost": 14,
+      "sign_test_p": 0.4048728942871094
+    },
+    "ifeval_strict_acc": {
+      "mean_delta": -5.0,
+      "std_delta": 4.0,
+      "passes_3pt": false,
+      "per_seed_passes": {
+        "0": false,
+        "1": true,
+        "2": false
+      },
+      "gained": 7,
+      "lost": 20,
+      "sign_test_p": 0.0191572904586792
+    },
+    "fresh_prereg_acc": {
+      "mean_delta": -1.2000000000000028,
+      "std_delta": 0.0,
+      "passes_3pt": true,
+      "per_seed_passes": {
+        "0": true,
+        "1": true,
+        "2": true
+      },
+      "gained": 3,
+      "lost": 6,
+      "sign_test_p": 0.5078125
+    },
+    "wikitext103_ppl": {
+      "mean_delta": 0.336388923522757,
+      "relative_pct": 2.4877449795605675,
+      "passes_3pt": null
+    }
+  },
+  "seed0_hub_reproduction": {
+    "hub_report": "competition/fhe_nemotron/results/final/eval/trained_s0_p15.json",
+    "volume_report": "competition/fhe_nemotron/results/full/eval/eval_p1.json",
+    "metrics_equal": true,
+    "items_compared": 800,
+    "items_same_pass": 800
+  }
+}

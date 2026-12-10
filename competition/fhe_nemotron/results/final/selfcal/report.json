@@ -1,0 +1,140 @@
+{
+ "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+ "calibration": {
+  "rows": 128,
+  "tokens": 68888,
+  "corpus": "mbdalpha/nemotron-4b-fhe-distill@b55c8ee8b92937ddf5533fd90e77efc7f3699095"
+ },
+ "ppl_windows": 32,
+ "kl_rows": 12,
+ "variants": {
+  "p1self": {
+   "ppl": 17.921002703189277,
+   "nonfinite_positions": 0,
+   "tokens": 32608,
+   "kl_mean": 0.38994133472442627,
+   "kl_p99": 2.5268940925598145,
+   "kl_nonfinite": 1773,
+   "oor": {
+    "oor_norm": 0.0,
+    "oor_mamba_norm": 4.198502210783772e-06,
+    "oor_mamba_decay": 0.0
+   },
+   "spec": {
+    "norm": "soft",
+    "norm_deg": 15,
+    "norm_margin": 3.0,
+    "group_margin": 15.0,
+    "norm_newton": 1,
+    "soft_grid": 0.3,
+    "norm_band": 16.0,
+    "act": "lsq",
+    "relu2_deg": 3,
+    "silu_deg": 3,
+    "act_margin": 0.25,
+    "relu2_margin": -1.0,
+    "silu_margin": -1.0,
+    "attn": "pow_exp",
+    "attn_deg": 32,
+    "attn_norm": "static_count",
+    "attn_inv_deg": 7,
+    "attn_B": 12.0,
+    "exact": [
+     "attn",
+     "mlp",
+     "mamba_silu"
+    ],
+    "prefix": 5
+   },
+   "calib_s": 22.2,
+   "ckks": {
+    "total_ckks_levels": 789,
+    "estimated_refreshes_per_token": 72,
+    "median_norm_var_ratio": 1000000.0021248757,
+    "p99_norm_var_ratio": 1000000.0533060648
+   },
+   "sites": {
+    "norm": {
+     "max_over_median": 583.3082885742188,
+     "min_over_median": 0.17484770715236664
+    },
+    "mamba_norm": {
+     "max_over_median": 1821.2821044921875,
+     "min_over_median": 1.0145484338863753e-05
+    }
+   }
+  },
+  "p2self": {
+   "ppl": 17.19921780919672,
+   "nonfinite_positions": 0,
+   "tokens": 32608,
+   "kl_mean": 0.38475149869918823,
+   "kl_p99": 2.499440908432007,
+   "kl_nonfinite": 1773,
+   "oor": {
+    "oor_norm": 0.0,
+    "oor_mamba_silu": 0.0,
+    "oor_mamba_norm": 5.111220096815876e-06,
+    "oor_mamba_decay": 0.0,
+    "oor_mlp": 0.0
+   },
+   "spec": {
+    "norm": "soft",
+    "norm_deg": 15,
+    "norm_margin": 3.0,
+    "group_margin": 15.0,
+    "norm_newton": 1,
+    "soft_grid": 0.3,
+    "norm_band": 16.0,
+    "act": "lsq",
+    "relu2_deg": 127,
+    "silu_deg": 127,
+    "act_margin": 0.25,
+    "relu2_margin": 3.0,
+    "silu_margin": -1.0,
+    "attn": "pow_exp",
+    "attn_deg": 32,
+    "attn_norm": "static_count",
+    "attn_inv_deg": 7,
+    "attn_B": 12.0,
+    "exact": [
+     "attn"
+    ],
+    "prefix": 5
+   },
+   "calib_s": 59.1,
+   "ckks": {
+    "total_ckks_levels": 979,
+    "estimated_refreshes_per_token": 89,
+    "median_norm_var_ratio": 1000000.0020949738,
+    "p99_norm_var_ratio": 1000000.047256952
+   },
+   "sites": {
+    "norm": {
+     "max_over_median": 395.71539306640625,
+     "min_over_median": 0.16703009605407715
+    },
+    "mamba_silu": {
+     "max_rms_err_over_rms_x": 0.0001909918539915254,
+     "max_bound": 55.625
+    },
+    "mamba_norm": {
+     "max_over_median": 1763.83935546875,
+     "min_over_median": 1.0995705451932736e-05
+    },
+    "mlp": {
+     "max_rms_err_over_rms_x": 0.07989406431492223,
+     "max_bound": 476.0
+    }
+   }
+  }
+ },
+ "base": {
+  "ppl": 13.048876998634427,
+  "nonfinite_positions": 0,
+  "tokens": 32608,
+  "kl_mean": 1.674586565059144e-05,
+  "kl_p99": 0.0037860593292862177,
+  "kl_nonfinite": 0
+ }
+}
