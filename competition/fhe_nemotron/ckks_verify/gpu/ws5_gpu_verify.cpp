@@ -44,6 +44,11 @@
 #include "json.hpp"
 #include "ws5_jit.hpp"
 
+// A session header other than HEonGPU's (cheddar/session) names its library and may add backend details.
+#ifndef WS5_LIBRARY
+#define WS5_LIBRARY "HEonGPU"
+#endif
+
 using json = nlohmann::json;
 using ws5::CT;
 using ws5::Plain;
@@ -1970,9 +1975,9 @@ int main(int argc, char* argv[])
         cudaDeviceProp prop;
         cudaGetDeviceProperties(&prop, 0);
         heongpu::BootstrappingLevels lv = session.bootstrapping_levels();
-        report["backend"] = {{"library", "HEonGPU"},
+        report["backend"] = {{"library", WS5_LIBRARY},
                              {"gpu", prop.name},
-                             {"preset", preset_name + "(" + std::to_string(usable) + ")"},
+                             {"preset", preset_name + "(" + std::to_string(lv.usable_levels()) + ")"},
                              {"log_n", std::log2(static_cast<double>(preset.poly_modulus_degree))},
                              {"slots", o.slots},
                              {"secret_hamming_weight", preset.secret_key_hamming_weight},
@@ -1982,7 +1987,11 @@ int main(int argc, char* argv[])
                              {"corrected_sites", policies[0].spec},
                              {"bootstrap_input_level", lv.input_level},
                              {"bootstrap_output_level", lv.output_level},
-                             {"security", "HEonGPU " + preset_name + " bootstrapping preset in a sec128 context"}};
+                             {"security", std::string(WS5_LIBRARY) + " " + preset_name +
+                                              " bootstrapping preset in a sec128 context"}};
+#ifdef WS5_BACKEND_DETAILS
+        report["backend"]["details"] = WS5_BACKEND_DETAILS(session, preset);
+#endif
         report["self_check"] = self_check(o);
         report["memory_after_keygen"] = memory_status();
 

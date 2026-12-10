@@ -680,7 +680,8 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
         raise SystemExit(f"ws5_gpu_verify failed: {report.get('error')}; log at {log_path}")
     receipt: dict[str, Any] = {
         "execution": {
-            "scheme": f"CKKS, HEonGPU (CUDA) automatic rescale, {args.boot_preset} bootstrapping, all on one NVIDIA GPU",
+            "scheme": f"CKKS, {report['backend'].get('library', 'HEonGPU')} (CUDA) automatic rescale, "
+                      f"{args.boot_preset} bootstrapping, all on one NVIDIA GPU",
             "encrypted": "block inputs, Mamba conv and SSM states, the attention key/value cache"
                          + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
             "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",

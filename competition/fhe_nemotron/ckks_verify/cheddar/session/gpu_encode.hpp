@@ -1,0 +1,33 @@
+// GpuEncoder writes the RNS coefficients of CKKS plaintexts from real slot values on the GPU (gpu_encode.cu).
+#pragma once
+
+#include <cuda_runtime.h>
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace heongpu::detail
+{
+
+using word = std::uint32_t;
+
+class GpuEncoder
+{
+  public:
+    explicit GpuEncoder(int log_degree);
+    ~GpuEncoder();
+    // dst[j * N + k] = round(scale * m_k) mod primes[j], m the real polynomial whose slot i (the canonical embedding at
+    // zeta^(5^i)) is values[i], i < N / 2, on `stream`. Not in NTT form.
+    void coefficients(const double* values, double scale, const std::vector<word>& primes, word* dst,
+                      cudaStream_t stream);
+    // The inverse: from coefficients src[j * N + k] mod primes[j] (normal form, not NTT), exactly reconstructed from the
+    // first min(3, primes) primes (|coefficient| < their product / 2), the N / 2 real slot values divided by scale.
+    std::vector<double> slots(const word* src, double scale, const std::vector<word>& primes, cudaStream_t stream);
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace heongpu::detail
