@@ -895,6 +895,7 @@ def export_blocks(
     exact_op_deg: int = 127,
     compact_weights: bool = False,
     student_context: bool = False,
+    prompt_tokens: int | None = None,
 ) -> list[dict[str, Any]]:
     """Export one fixture per layer; returns per-fixture provenance records.
 
@@ -908,7 +909,8 @@ def export_blocks(
     (``attn_decode``): the chained token against the key/value cache of the earlier tokens. With ``fhe_config`` the
     circuit's plaintext prefix is kept: its positions take the exact ops in the reference, as in judged evaluation. A
     stack through the model's last layer also writes the head fixture (``_write_head``). ``compact_weights`` stores
-    the weight matrices in the narrowest dtype that holds them exactly.
+    the weight matrices in the narrowest dtype that holds them exactly. ``prompt_tokens`` keeps the prompt's first that
+    many tokens (a batch of users' fixtures share one context length).
     """
     from transformers import AutoTokenizer  # noqa: PLC0415
 
@@ -921,6 +923,10 @@ def export_blocks(
     else:
         tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision)
         input_ids = tokenizer(prompt, return_tensors="pt").input_ids
+        if prompt_tokens is not None:
+            if input_ids.shape[1] < prompt_tokens:
+                raise ValueError(f"the prompt has {input_ids.shape[1]} tokens, fewer than prompt_tokens={prompt_tokens}")
+            input_ids = input_ids[:, :prompt_tokens]
     if student_context and (fhe_config is None or not stack):
         raise ValueError("student_context chains a stack on a calibrated circuit's student (fhe_config)")
     hidden = capture_layer_inputs(model, input_ids, layers)
@@ -1019,6 +1025,7 @@ def export_blocks(
             "block_type": bt,
             "input_source": source,
             "prompt_tokens": int(input_ids.shape[1]),
+            **({} if tiny else {"prompt": prompt}),
             "input_max_abs": float(x[0, -1].abs().max()),
             "reference_output_max_abs": float(np.abs(tensors["expected_output"]).max()),
             "coefficients": coeff_source,

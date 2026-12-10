@@ -57,6 +57,7 @@ struct MatrixView
     long ld;
     const int *rsrc, *csrc;
     const double *rscale, *cscale;
+    int stride;
 };
 
 // gather_kernel writes diagonal first + blockIdx.y of the matrix as complex slot values (imaginary part 0), as
@@ -64,7 +65,8 @@ struct MatrixView
 __global__ void gather_kernel(Complex64* out, MatrixView m, int slots, int first, int baby)
 {
     const int s = blockIdx.x * blockDim.x + threadIdx.x, k = blockIdx.y, i = first + k;
-    const double v = diag_value(m.W, m.t, m.ld, m.rsrc, m.rscale, m.csrc, m.cscale, slots - 1, s, (i / baby) * baby, i % baby);
+    const double v =
+        diag_value(m.W, m.t, m.ld, m.rsrc, m.rscale, m.csrc, m.cscale, slots - 1, m.stride, s, (i / baby) * baby, i % baby);
     out[static_cast<std::size_t>(k) * slots + s] = Complex64(v, 0.0);
 }
 
@@ -123,9 +125,10 @@ struct Matrix
     long rows = 0, ld = 0;
     int *rsrc = nullptr, *csrc = nullptr;
     double *rscale = nullptr, *cscale = nullptr;
+    int stride = 1;
     std::size_t bytes = 0;
 
-    MatrixView view() const { return {W, t, ld, rsrc, csrc, rscale, cscale}; }
+    MatrixView view() const { return {W, t, ld, rsrc, csrc, rscale, cscale, stride}; }
 
     ~Matrix()
     {
@@ -326,6 +329,7 @@ std::shared_ptr<Matrix> Jit::upload(const void* raw, Dtype t, long rows, long ld
     m->t = t;
     m->rows = rows;
     m->ld = ld;
+    m->stride = maps.stride;
     m->W = device_copy(static_cast<const char*>(raw), static_cast<std::size_t>(rows) * ld * dtype_bytes(t), m->bytes);
     m->rsrc = device_copy(maps.rsrc.data(), maps.rsrc.size(), m->bytes);
     m->csrc = device_copy(maps.csrc.data(), maps.csrc.size(), m->bytes);
@@ -373,6 +377,16 @@ CT Jit::giant_step(const Matrix& m, int baby, const std::vector<CT>& bab, int fi
     return I.mac(bab, pts);
 }
 
+// giant_steps on HEonGPU runs giant_step per user (the verifier's batched runs are measured on Cheddar).
+std::vector<CT> Jit::giant_steps(const Matrix& m, int baby, const std::vector<const std::vector<CT>*>& babs, int first,
+                                 const std::vector<const Plain*>& cached, StepCounts& counts)
+{
+    std::vector<CT> out;
+    for (const std::vector<CT>* bab : babs)
+        out.push_back(giant_step(m, baby, *bab, first, cached, counts));
+    return out;
+}
+
 Plain Jit::encode(const Matrix& m, int baby, int i, int depth)
 {
     Impl& I = *impl_;
@@ -401,7 +415,7 @@ CheckResult Jit::check(const Matrix& m, const void* raw_host, Dtype t, long ld, 
         const int i = first + k;
         for (int sl = 0; sl < I.slots; sl++)
             host[k][sl] = diag_value(raw_host, t, ld, maps.rsrc.data(), maps.rscale.data(), maps.csrc.data(),
-                                     maps.cscale.data(), I.slots - 1, sl, (i / baby) * baby, i % baby);
+                                     maps.cscale.data(), I.slots - 1, maps.stride, sl, (i / baby) * baby, i % baby);
     }
     I.gather(m, baby, first, count);
     std::vector<Complex64> gathered(static_cast<std::size_t>(count) * I.slots);
