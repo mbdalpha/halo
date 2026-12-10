@@ -23,8 +23,8 @@ error), or ``cheb``, the uniform Chebyshev fit; both on ``[-B, B]``, ``B = max|x
 ``relu2_margin`` and ``silu_margin`` overriding the margin per activation. Attention (``attn:``) is ``pow_exp``
 (``(1 + (s - m)/n)^n``), ``bounded_poly_exp`` or ``sq_poly`` (``g(u)^(2^attn_sq)``, never negative: see
 ``Calibration._attn_sq``), divided by a ``static_count`` plaintext ``1/(a + b n_keys)``, a Chebyshev ``1/Z``
-(``soft_inv``: least squares on ``Z p(Z) ~ 1``) or ``count_inv`` (``soft_inv`` of ``Z / (a + b n_keys)``), with
-``attn_newton`` Newton steps (``attn_norm:``). Mamba decay is static.
+(``soft_inv``: least squares on ``Z p(Z) ~ 1``), ``count_inv`` (``soft_inv`` of ``Z / (a + b n_keys)``) or ``staged``
+(a ``relative_inverse`` after every squaring), with ``attn_newton`` Newton steps (``attn_norm:``). Mamba decay is static.
 
 ``diag`` loads the base model once, then per variant installs a fresh circuit, calibrates it on train-split rows and
 scores it at alpha=1 with no clamp: WikiText-103 test perplexity, KL to the stock model on held-out chat rows, and
@@ -121,6 +121,8 @@ class CalibrationSpec:
     attn_shift: str = "first_key"
     attn_margin: float = 0.25
     attn_newton: int = 0
+    # staged: each stage's 1/z domain is its observed sums' range widened by this factor at each end
+    attn_inv_margin: float = 2.0
     exact: tuple[str, ...] = ()
     prefix: int = 5
 
@@ -194,6 +196,24 @@ def soft_inverse_power(samples: torch.Tensor, power: float, deg: int, hi: float,
     basis = _cheb_basis((2.0 * pts - (hi + lo)) / (hi - lo), deg) * pts[:, None] ** power
     sol = torch.linalg.lstsq(basis * w[:, None], w[:, None]).solution
     return lo, [float(c) for c in sol[:, 0].cpu()]
+
+
+def relative_inverse(samples: torch.Tensor, deg: int, *, margin: float = 2.0, grid_weight: float = 0.3,
+                     grid: int = 4096) -> tuple[float, float, list[float]]:
+    """``(lo, hi, coeffs)``: Chebyshev coefficients on ``[min / margin, max * margin]`` of ``p`` with ``x p(x) ~ 1``, by
+    least squares over the samples plus a log-uniform grid carrying ``grid_weight`` of their weight: relative accuracy
+    across every decade of the range, which a grid uniform in ``x`` (``soft_inverse_power``) leaves at its low end."""
+    x = samples.double().reshape(-1)
+    x = x[x > 0]
+    if x.numel() > LSQ_SAMPLES:
+        x = x[torch.randperm(x.numel(), device=x.device)[:LSQ_SAMPLES]]
+    lo, hi = float(x.min()) / margin, float(x.max()) * margin
+    g = torch.logspace(math.log10(lo), math.log10(hi), grid, dtype=torch.float64, device=x.device)
+    pts = torch.cat([x, g])
+    w = torch.cat([torch.ones_like(x), torch.full_like(g, grid_weight * x.numel() / grid)]).sqrt()
+    basis = _cheb_basis((2.0 * pts - (hi + lo)) / (hi - lo), deg) * pts[:, None]
+    sol = torch.linalg.lstsq(basis * w[:, None], w[:, None]).solution
+    return lo, hi, [float(c) for c in sol[:, 0].cpu()]
 
 
 def _cheb_basis(t: torch.Tensor, deg: int) -> torch.Tensor:
@@ -491,9 +511,11 @@ class Calibration:
         target = sq_poly_target(s.attn_kernel, s.attn_sq)
         fields = ("shift_m", "g_lo", "g_hi", "g_coeffs", "z_intercept", "z_slope", "inv_sum_min", "inv_sum_max",
                   "inv_cheb_coeffs")
-        fit: dict[str, list] = {f: [] for f in fields}
+        staged = s.attn_norm == "staged"
+        fit: dict[str, list] = {f: [] for f in (*fields, "stage_lo", "stage_hi", "stage_coeffs")}
         heads: dict[str, list] = {f: [] for f in ("b", "u_lo_hi", "g_fit_rel_err", "tv_kernel", "tv_circuit",
-                                                  "row_max_q01_q50_q99", "z_q001_q50_q999", "zy_q001_q50_q999")}
+                                                  "row_max_q01_q50_q99", "z_q001_q50_q999", "zy_q001_q50_q999",
+                                                  "stage_z_min_max", "stage_zy_q001_q50_q999")}
         for h in range(mod.num_heads):
             scores = (q[:, h] @ k[:, h].transpose(-2, -1)) * mod.scaling  # [B, T, T]
             if s.attn_shift == "first_key":
@@ -533,21 +555,39 @@ class Calibration:
             fit_err = float((got - want).abs().max() / want.abs().max().clamp_min(1e-30))
             # The circuit's own fp32 arithmetic (FHEAttention._kernel), on the row's keys only.
             g = eval_chebyshev_torch(torch.where(fin, u, 0.5 * (lo + hi)), lo, hi, coeffs, cast_back=False)
-            for _ in range(s.attn_sq):
+            for _ in range(0 if staged else s.attn_sq):
                 g = g.square()
             w = torch.where(fin, g, torch.zeros_like(g))
             del g
             z_raw = w.sum(-1).double()  # [R]
             self._check(mod, f"head {h} row sums", z_raw)
             a_c, b_c = 1.0, 0.0
-            if s.attn_norm in ("static_count", "count_inv"):
+            if s.attn_norm in ("static_count", "count_inv", "staged"):
                 design = torch.stack([torch.ones_like(n_keys), n_keys], dim=-1)
                 a_c, b_c = torch.linalg.lstsq(design, z_raw[:, None]).solution[:, 0].tolist()
                 if not (a_c > 0.0 and b_c >= 0.0):
                     a_c, b_c = float(z_raw.median()), 0.0
             scale = 1.0 / (a_c + b_c * n_keys)
             z = z_raw * scale
-            if s.attn_norm == "static_count":
+            stages = []
+            if staged:
+                # Each stage fits the sums its predecessors' polynomials leave (downstream of itself, like every op).
+                t = w * scale[:, None].float()
+                for _ in range(s.attn_sq):
+                    t = t.square()
+                    z = t.sum(-1).double()
+                    self._check(mod, f"head {h} stage {len(stages)} sums", z)
+                    z_lo, z_hi, c = relative_inverse(z, s.attn_inv_deg, margin=s.attn_inv_margin, grid_weight=s.soft_grid)
+                    y = eval_cheb(z, None, c, t=(2.0 * z - (z_hi + z_lo)) / (z_hi - z_lo))
+                    for _ in range(s.attn_newton):
+                        y = y * (2.0 - z * y)
+                    t = t * y[:, None].float()
+                    zy = z * y
+                    stages.append((z_lo, z_hi, c, [float(z.min()), float(z.max())],
+                                   [float(zy.quantile(q_)) for q_ in (0.001, 0.5, 0.999)]))
+                inv, p_circuit = [], t[sub]
+                del t
+            elif s.attn_norm == "static_count":
                 y, z_lo, z_hi, inv = torch.ones_like(z), 0.5, 2.0, []
             elif s.attn_norm in ("soft_inv", "count_inv"):
                 z_hi = float(z.max()) * (1.0 + s.norm_margin)
@@ -556,9 +596,10 @@ class Calibration:
                 for _ in range(s.attn_newton):
                     y = y * (2.0 - z * y)
             else:
-                raise ValueError(f"sq_poly takes attn_norm static_count, soft_inv or count_inv, not {s.attn_norm!r}")
-            zy = z * y
-            p_circuit = w[sub] * (y * scale)[sub, None].float()
+                raise ValueError(f"sq_poly takes attn_norm static_count, soft_inv, count_inv or staged, not {s.attn_norm!r}")
+            if not staged:
+                zy = z * y
+                p_circuit = w[sub] * (y * scale)[sub, None].float()
             heads["b"].append(b)
             heads["u_lo_hi"].append([lo_o, hi_o])
             heads["g_fit_rel_err"].append(fit_err)
@@ -568,17 +609,25 @@ class Calibration:
             heads["row_max_q01_q50_q99"].append([float(row_max.quantile(q_)) for q_ in (0.01, 0.5, 0.99)])
             heads["z_q001_q50_q999"].append([float(z_raw.quantile(q_)) for q_ in (0.001, 0.5, 0.999)])
             heads["zy_q001_q50_q999"].append([float(zy.quantile(q_)) for q_ in (0.001, 0.5, 0.999)])
+            heads["stage_z_min_max"].append([st[3] for st in stages])
+            heads["stage_zy_q001_q50_q999"].append([st[4] for st in stages])
             for f, v in zip(fields, (m, lo, hi, coeffs, a_c, b_c, z_lo, z_hi, inv)):
                 fit[f].append(v)
+            for f, v in zip(("stage_lo", "stage_hi", "stage_coeffs"), zip(*stages) if stages else ((), (), ())):
+                fit[f].append(list(v))
             del x, fin, u, w, p_exact
         mod.mode, mod.kernel, mod.squarings, mod.shift_mode = "sq_poly", s.attn_kernel, s.attn_sq, s.attn_shift
         mod.exp_deg, mod.inv_deg, mod.inv_newton = deg, s.attn_inv_deg, s.attn_newton
-        mod.norm_mode = {"static_count": "static_count", "count_inv": "count_inv"}.get(s.attn_norm, "poly_inv")
+        mod.norm_mode = {"static_count": "static_count", "count_inv": "count_inv", "staged": "staged"}.get(
+            s.attn_norm, "poly_inv")
         mod.logit_range_B = max(hi_ - lo_ for lo_, hi_ in zip(fit["g_lo"], fit["g_hi"]))
         _set(mod, "exp_cheb_coeffs", [])
-        if not fit["inv_cheb_coeffs"][0]:  # static_count: no 1/z series
+        if not fit["inv_cheb_coeffs"][0]:  # static_count and staged: no single 1/z series
             for f in ("inv_sum_min", "inv_sum_max", "inv_cheb_coeffs"):
                 fit[f] = []
+        # Per head, a list over stages -> per stage, a list over heads.
+        for f in ("stage_lo", "stage_hi", "stage_coeffs"):
+            fit[f] = [list(stage) for stage in zip(*fit[f])]
         for f, v in fit.items():
             _set(mod, f, v)
         self._done(mod, {"family": "attn", "shift_m": fit["shift_m"],
@@ -624,7 +673,8 @@ def _attn_cfg(mod: FHEAttention) -> AttentionPolyConfig:
         inv_sum_max=_floats(mod.inv_sum_max), inv_cheb_coeffs=_floats(mod.inv_cheb_coeffs), norm_mode=mod.norm_mode,
         z_intercept=_floats(mod.z_intercept), z_slope=_floats(mod.z_slope), inv_newton=mod.inv_newton,
         kernel=mod.kernel, squarings=mod.squarings, shift_mode=mod.shift_mode, g_lo=_floats(mod.g_lo),
-        g_hi=_floats(mod.g_hi), g_coeffs=_floats(mod.g_coeffs),
+        g_hi=_floats(mod.g_hi), g_coeffs=_floats(mod.g_coeffs), stage_lo=_floats(mod.stage_lo),
+        stage_hi=_floats(mod.stage_hi), stage_coeffs=_floats(mod.stage_coeffs),
     )
 
 

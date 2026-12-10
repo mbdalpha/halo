@@ -131,12 +131,13 @@ class TestSequentialCalibration(unittest.TestCase):
 
 # (sq_poly kernel spec, levels of the kernel, levels of the row normalization): g's depth (an affine g folds into
 # q_proj) plus its squarings; count_inv is the plaintext count scale, the degree-7 1/z, 2 per Newton step and the final
-# multiply.
+# multiply; staged is the count scale, then per squaring the square, the 1/z, its Newton step and the multiply.
 SQ_POLY = (
     ("attn_kernel:affine", 1, 1 + 3 + 2 + 1),
     ("attn_kernel:relu,attn_deg:15", 5, 7),
     ("attn_kernel:exp,attn_deg:15", 5, 7),
     ("attn_kernel:exp,attn_deg:7,attn_sq:4", 7, 7),
+    ("attn_kernel:exp,attn_deg:7,attn_sq:4,attn_norm:staged", 3, 1 + 4 * (1 + 3 + 2 + 1)),
 )
 SQ_NORM = "attn:sq_poly,attn_norm:count_inv,attn_inv_deg:7,attn_newton:1,prefix:2"
 
@@ -150,7 +151,7 @@ class TestSquaredPolynomialAttention(unittest.TestCase):
                 model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
                 fresh = copy.deepcopy(model)
                 ids, mask = _rows()
-                spec = CalibrationSpec.parse(f"norm:soft,norm_deg:7,norm_newton:1,act:lsq,{kernel},{SQ_NORM}")
+                spec = CalibrationSpec.parse(f"norm:soft,norm_deg:7,norm_newton:1,act:lsq,{SQ_NORM},{kernel}")
                 ctrl, sites = calibrate_circuit(model, spec, ids, mask)
                 self.assertIn("attn", {rec["family"] for rec in sites.values()})
                 with torch.no_grad():
@@ -169,21 +170,31 @@ class TestSquaredPolynomialAttention(unittest.TestCase):
                                  {(kernel_levels, norm_levels)})
 
     def test_exp_design_matches_the_exact_softmax(self) -> None:
-        """exp(u) = exp(u/8)^8 with only attention polynomial: the logits match stock ops, as softmax is invariant to
-        the first-key shift and the degree-15 fit is accurate on the calibrated range."""
-        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
-        stock = copy.deepcopy(model)
-        ids, mask = _rows()
-        spec = CalibrationSpec.parse("attn:sq_poly,attn_kernel:exp,attn_deg:15,attn_sq:3,attn_norm:count_inv,"
-                                     "attn_inv_deg:15,attn_newton:2,prefix:2,"
-                                     "exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay")
-        _, sites = calibrate_circuit(model, spec, ids, mask)
-        (rec,) = [r for r in sites.values() if r["family"] == "attn"]
-        self.assertLess(max(rec["heads"]["tv_circuit"]), 1e-3)
-        with torch.no_grad():
-            got = model(ids[:1]).logits[0, 2:]
-            want = stock(ids[:1]).logits[0, 2:]
-        self.assertLess(((got - want).abs().max() / want.abs().max()).item(), 1e-3)
+        """exp(u) = exp(u/2^j)^(2^j) with only attention polynomial: the logits match stock ops, as softmax is invariant
+        to the first-key shift and the fit is accurate on the calibrated range. With the queries scaled 8x, rows spread
+        far above their first key; dividing after every squaring (staged) still matches."""
+        only_attn = "prefix:2,exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay"
+        cases = (
+            (1.0, "attn_kernel:exp,attn_deg:15,attn_sq:3,attn_norm:count_inv,attn_inv_deg:15,attn_newton:2"),
+            (1.0, "attn_kernel:exp,attn_deg:7,attn_sq:5,attn_norm:staged,attn_inv_deg:15,attn_newton:2"),
+            (8.0, "attn_kernel:exp,attn_deg:7,attn_sq:5,attn_norm:staged,attn_inv_deg:15,attn_newton:2"),
+        )
+        for q_scale, kernel in cases:
+            with self.subTest(q_scale=q_scale, kernel=kernel):
+                model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+                with torch.no_grad():
+                    for mod in model.modules():
+                        if hasattr(mod, "q_proj"):
+                            mod.q_proj.weight.mul_(q_scale)
+                stock = copy.deepcopy(model)
+                ids, mask = _rows()
+                _, sites = calibrate_circuit(model, CalibrationSpec.parse(f"attn:sq_poly,{kernel},{only_attn}"), ids, mask)
+                (rec,) = [r for r in sites.values() if r["family"] == "attn"]
+                self.assertLess(max(rec["heads"]["tv_circuit"]), 1e-3)
+                with torch.no_grad():
+                    got = model(ids[:1]).logits[0, 2:]
+                    want = stock(ids[:1]).logits[0, 2:]
+                self.assertLess(((got - want).abs().max() / want.abs().max()).item(), 1e-3)
 
     def test_heads_in_chunks_give_the_same_logits_and_telemetry(self) -> None:
         """A calibration batch evaluates attention a few heads at a time; one head at a time must change nothing."""

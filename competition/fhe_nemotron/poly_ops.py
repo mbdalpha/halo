@@ -1496,7 +1496,8 @@ class FHEAttention(FHEPolyModule):
       Chebyshev ``exp`` on ``[-B, 0]``, plaintext binary causal masking, and per-head Chebyshev ``1/Z``.
     - ``mode="power_relu2"``: non-exponential quadratic / ReLU^2 kernel normalized by Chebyshev ``1/Z``.
     - ``mode="sq_poly"``: ``g_h(u)^(2^squarings)``, never negative for any input, with ``u`` the score less the row's
-      first-key score (``shift_mode="first_key"``, so ``Z >= g_h(-m_h)^(2^squarings)``) or a static shift.
+      first-key score (``shift_mode="first_key"``, so ``Z >= g_h(-m_h)^(2^squarings)``) or a static shift;
+      ``norm_mode="staged"`` divides by the row sum after every squaring instead of once at the end.
     """
 
     def __init__(
@@ -1562,6 +1563,9 @@ class FHEAttention(FHEPolyModule):
         self._register_fp32_buffer("g_lo", attn_cfg.g_lo)
         self._register_fp32_buffer("g_hi", attn_cfg.g_hi)
         self._register_fp32_buffer("g_coeffs", attn_cfg.g_coeffs)
+        self._register_fp32_buffer("stage_lo", attn_cfg.stage_lo)
+        self._register_fp32_buffer("stage_hi", attn_cfg.stage_hi)
+        self._register_fp32_buffer("stage_coeffs", attn_cfg.stage_coeffs)
 
         if self.learnable:
             self.exp_cheb_coeffs = nn.Parameter(torch.tensor(attn_cfg.exp_cheb_coeffs, dtype=torch.float32))
@@ -1760,9 +1764,13 @@ class FHEAttention(FHEPolyModule):
             u_eval = torch.where(keep, u_eval, 0.5 * (u_lo + u_hi))
             w = self._kernel(u_eval, heads) * mask_f  # Plaintext binary causal mask in CKKS
             del u_eval
-            z_sum = w.sum(dim=-1, keepdim=True)  # [B, h, q_len, 1]
-            inv_z, z_seen, z_lo, z_hi = self._inv_row_sum(z_sum, mask_f, heads)
-            attn_poly = w * inv_z * has_any_f
+            if self.norm_mode == "staged":
+                w, z_seen, z_lo, z_hi = self._staged(w, mask_f, heads)
+                attn_poly = w * has_any_f
+            else:
+                z_sum = w.sum(dim=-1, keepdim=True)  # [B, h, q_len, 1]
+                inv_z, z_seen, z_lo, z_hi = self._inv_row_sum(z_sum, mask_f, heads)
+                attn_poly = w * inv_z * has_any_f
             del w
 
             if self.collect_aux:
@@ -1802,7 +1810,7 @@ class FHEAttention(FHEPolyModule):
         return u, self.g_lo[heads].view(1, -1, 1, 1), self.g_hi[heads].view(1, -1, 1, 1)
 
     def _kernel(self, u: torch.Tensor, heads: slice) -> torch.Tensor:
-        """Each key's unnormalized weight."""
+        """Each key's unnormalized weight (``staged``: ``g`` alone; ``_staged`` squares it)."""
         if self.mode == "pow_exp":
             w = 1.0 + u / self.exp_deg
             for _ in range(self.exp_deg.bit_length() - 1):
@@ -1814,9 +1822,26 @@ class FHEAttention(FHEPolyModule):
             u, self.g_lo[heads].view(1, -1, 1, 1), self.g_hi[heads].view(1, -1, 1, 1),
             self.g_coeffs[heads].view(1, u.shape[1], 1, 1, -1), cast_back=False,
         )
-        for _ in range(self.squarings):
+        for _ in range(0 if self.norm_mode == "staged" else self.squarings):
             w = w.square()
         return w
+
+    def _staged(self, g: torch.Tensor, mask_f: torch.Tensor, heads: slice):
+        """``(weights, z, z_lo, z_hi)``: ``t = g / (a + b n)``, then per stage ``t = t^2 / sum(t^2)`` with ``1/z`` the
+        stage's series and Newton steps; ``z`` is the last stage's sum and its domain."""
+        n_keys = mask_f.sum(dim=-1, keepdim=True)
+        t = g / (self.z_intercept[heads].view(1, -1, 1, 1) + self.z_slope[heads].view(1, -1, 1, 1) * n_keys)
+        h = g.shape[1]
+        for j in range(self.squarings):
+            t = t.square()
+            z = t.sum(dim=-1, keepdim=True)
+            z_lo = self.stage_lo[j, heads].view(1, -1, 1, 1)
+            z_hi = self.stage_hi[j, heads].view(1, -1, 1, 1)
+            y = eval_chebyshev_torch(z, z_lo, z_hi, self.stage_coeffs[j, heads].view(1, h, 1, 1, -1), cast_back=False)
+            for _ in range(self.inv_newton):
+                y = y * (2.0 - z * y)
+            t = t * y
+        return t, z, z_lo, z_hi
 
     def _inv_row_sum(self, z_sum: torch.Tensor, mask_f: torch.Tensor, heads: slice):
         """``(1/Z, z, z_lo, z_hi)``: the row scale, and the value its ``1/z`` series takes with that series' domain."""
