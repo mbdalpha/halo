@@ -1,0 +1,992 @@
+{
+  "generated_at_utc": "2026-12-10T01:59:11+00:00",
+  "command": [
+    "verify_ckks_blocks.py",
+    "--backend",
+    "heongpu",
+    "--gpu-binary",
+    "/heongpu/build/bin/examples/bootstrapping/ws5_gpu_verify",
+    "--work-dir",
+    "/tmp/ckks_work",
+    "--out-dir",
+    "/tmp/ckks_out",
+    "--layers",
+    "0,1,12",
+    "--attn-decode",
+    "--model",
+    "/mnt/fhe/runs/pilot2-p1c-norms/checkpoint",
+    "--revision",
+    "",
+    "--fhe-config",
+    "/cfg/p2-fhe-circuit-config.json",
+    "--tag",
+    "p2-tier12-gpu",
+    "--online-repeats",
+    "3",
+    "--boot-preset",
+    "slim",
+    "--correct-sites",
+    "gated,cubic;all",
+    "--fixtures-from",
+    "/fix/p2-tier12-gpu/fixtures_p2-tier12-gpu"
+  ],
+  "git": {
+    "commit": null,
+    "dirty": false
+  },
+  "model": {
+    "id": "/mnt/fhe/runs/pilot2-p1c-norms/checkpoint",
+    "revision": ""
+  },
+  "comparison": "decrypted CKKS output vs the PyTorch polynomial student (alpha=1, eval mode, fp32) on the same input, compared in float64",
+  "tolerance_max_abs": 0.0001,
+  "execution": {
+    "scheme": "CKKS, HEonGPU (CUDA) automatic rescale, slim bootstrapping, all on one NVIDIA GPU",
+    "encrypted": "block inputs, Mamba conv and SSM states, the attention key/value cache",
+    "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
+    "refresh_placement": "fixed sites: every stack layer's residual input (after layer 0); the Mamba scan inputs (z gate | x | B,C stacked in slot tiles, one bootstrap with static decay; with poly_selective decay also dt, and dA in a second) and the gated product y z before the group norm; attention q | k | v stacked, one bootstrap per token; each tile scaled by 2^k >= 1.25 x the site's max |value| in the PyTorch student on this prompt (calibration); plus auto: sites, a Chebyshev argument (in [-1, 1] by calibration) short of levels. A precise refresh (corrected: true) bootstraps the first bootstrap's residual x 2^12 (by doubling) a second time, at the sites the correction policy 'gated,cubic;all' names (kinds: the site's last ':' field; correction_variants: the same pass under other policies). A norm's input is refreshed first only if it lacks the levels for the whole soft norm (Chebyshev series, Newton steps) and the matvec after it",
+    "phases": "prime: one pass on an all-zero token (Galois keys, diagonal depths); on_the_fly: timed pass on the real token building and GPU-encoding every weight diagonal as it is used (the old eval time without key generation); setup (offline, per run): every diagonal built on the host, GPU-encoded shallowest first while the GPU memory budget lasts; online: timed passes on the real token with those pre-encoded diagonals (online_repeats; the last one is recorded), whose decrypted outputs are compared; diagonals past the GPU budget are GPU-encoded during it (online.ops.diagonal_encodes counts them). After each online Mamba eval, every SSM-state ciphertext gets a precise refresh, timed apart from the eval (online.state_refresh); the refreshed state is decrypted and compared too. Small constants (gains, masks, Chebyshev coefficients, biases) are still encoded online in both passes",
+    "simulated": [],
+    "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
+    "pass_rule": "a block passes when its output (and its new and refreshed SSM state) has max_abs_error < tol or relative_l2_error < tol",
+    "variant_timing": "a correction variant reuses the diagonals encoded at the first policy's depths; where it moves a matvec to another depth it encodes that matrix online (online_diagonal_encodes > 0), so compare its errors, not its time"
+  },
+  "backend": {
+    "bootstrap_input_level": 3,
+    "bootstrap_output_level": 17,
+    "corrected_sites": "gated,cubic",
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "library": "HEonGPU",
+    "log_n": 16.0,
+    "log_scale": 40.0,
+    "preset": "slim(14)",
+    "secret_hamming_weight": 192,
+    "security": "HEonGPU slim bootstrapping preset in a sec128 context",
+    "slots": 32768,
+    "sparse_secret_hamming_weight": 32,
+    "usable_levels": 14
+  },
+  "self_check": {
+    "bootstrap_cubic_corrected_max_abs_error_at_0.8": 1.571548322587546e-07,
+    "bootstrap_fit_by_input_level": [
+      {
+        "cubic": 6.275706246281959e-06,
+        "gain_minus_1": 2.836975099285155e-10,
+        "levels_left": 14,
+        "max_abs_residual": 1.7080217787346363e-07
+      },
+      {
+        "cubic": 6.276836430246265e-06,
+        "gain_minus_1": 1.4315040282042446e-06,
+        "levels_left": 13,
+        "max_abs_residual": 1.6649975664861927e-07
+      },
+      {
+        "cubic": 6.275732593346204e-06,
+        "gain_minus_1": 6.437646613122183e-06,
+        "levels_left": 12,
+        "max_abs_residual": 1.703672957154012e-07
+      },
+      {
+        "cubic": 6.274889426405981e-06,
+        "gain_minus_1": 1.7523628271565173e-05,
+        "levels_left": 11,
+        "max_abs_residual": 1.764852589625221e-07
+      },
+      {
+        "cubic": 6.275281474322057e-06,
+        "gain_minus_1": 4.148500626377505e-05,
+        "levels_left": 10,
+        "max_abs_residual": 1.666956907508954e-07
+      },
+      {
+        "cubic": 6.275914796544429e-06,
+        "gain_minus_1": 9.000632877809167e-05,
+        "levels_left": 9,
+        "max_abs_residual": 1.6237801259144646e-07
+      },
+      {
+        "cubic": 6.275843347372218e-06,
+        "gain_minus_1": 0.0001875330647029827,
+        "levels_left": 8,
+        "max_abs_residual": 1.6294527427351824e-07
+      },
+      {
+        "cubic": 6.283716034409927e-06,
+        "gain_minus_1": 0.0003832132299528279,
+        "levels_left": 7,
+        "max_abs_residual": 1.7134755991854433e-07
+      },
+      {
+        "cubic": 6.268577024001444e-06,
+        "gain_minus_1": -0.00020072815372951247,
+        "levels_left": 6,
+        "max_abs_residual": 1.5130824937426013e-07
+      },
+      {
+        "cubic": 6.265182961990253e-06,
+        "gain_minus_1": -0.0003914071925531504,
+        "levels_left": 5,
+        "max_abs_residual": 1.9803090700598602e-07
+      },
+      {
+        "cubic": 6.282297872506808e-06,
+        "gain_minus_1": 0.00020446409515240127,
+        "levels_left": 4,
+        "max_abs_residual": 2.0576554182749618e-07
+      },
+      {
+        "cubic": 6.283134958948028e-06,
+        "gain_minus_1": 0.00041249411128418956,
+        "levels_left": 3,
+        "max_abs_residual": 1.6491210719227212e-07
+      },
+      {
+        "cubic": 6.2710391972593695e-06,
+        "gain_minus_1": -0.00017886732988536824,
+        "levels_left": 2,
+        "max_abs_residual": 1.9330853179289065e-07
+      },
+      {
+        "cubic": 6.284114790199087e-06,
+        "gain_minus_1": 0.0004985321713295576,
+        "levels_left": 1,
+        "max_abs_residual": 1.836649050623862e-07
+      },
+      {
+        "cubic": 6.281306891468288e-06,
+        "gain_minus_1": 0.00039154436613819676,
+        "levels_left": 0,
+        "max_abs_residual": 1.6301895047841214e-07
+      }
+    ],
+    "bootstrap_max_abs_error_at_0.1": 2.1877748031251532e-07,
+    "bootstrap_max_abs_error_at_0.8": 3.333796804172451e-06,
+    "bootstrap_ms_first_call": 60.829523000000336,
+    "bootstrap_rms_error_at_0.8": 1.796202206595853e-06,
+    "encode_and_ptmul_ms_mean_of_20": 0.1427591499999835,
+    "levels_left_after_bootstrap": 14,
+    "levels_left_fresh_encryption": 14,
+    "rotate_left_max_abs_error": 7.297402127015573e-09,
+    "sine_c": 6.27492548693934e-06
+  },
+  "host": {
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "cpu_model": "unknown",
+    "runner": "Modal container gpu=H100 (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8"
+  },
+  "timing_s": {
+    "export": 0.02294182777404785,
+    "keygen": 7.361531052999999,
+    "gpu_verify": 44.723665952682495,
+    "total": 46.05298447608948
+  },
+  "blocks": [
+    {
+      "block_name": "layer00_mamba",
+      "layer_index": 0,
+      "block_type": "mamba",
+      "mode": "static_decay",
+      "preset": "medium",
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "dims": {
+        "hidden_size": 3136,
+        "mamba_num_heads": 96,
+        "mamba_head_dim": 80,
+        "n_groups": 8,
+        "ssm_state_size": 128,
+        "conv_kernel": 4
+      },
+      "input": {
+        "input_source": "stock model hidden state entering the layer",
+        "prompt_tokens": 26,
+        "token_index": 25,
+        "prefix_tokens": 25,
+        "input_max_abs": 0.134765625,
+        "reference_output_max_abs": 0.3631519377231598
+      },
+      "coefficients": {
+        "kind": "calibrated circuit",
+        "path": "/cfg/p2-fhe-circuit-config.json",
+        "sha256": "1ce07675004081613dee3bcafba650df3ccac252594c0a798858bbbdcc8fa60b",
+        "weights": "/mnt/fhe/runs/pilot2-p1c-norms/checkpoint",
+        "plaintext_prefix_tokens": 5,
+        "source_exact_ops": [
+          "attn"
+        ],
+        "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its shift, exp domain and 1/Z on the decode row"
+      },
+      "pytorch_domain_telemetry": {
+        "PolyRMSNorm": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_norm_frac": 0.0,
+          "var_ratio": 1.0
+        },
+        "FHEMamba2Mixer.conv_silu": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_act_frac": 0.0
+        },
+        "FHEMamba2Mixer.norm": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_norm_frac": 0.0,
+          "var_ratio": 1.0
+        },
+        "FHEMamba2Mixer.norm.gate_poly": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_act_frac": 0.0
+        },
+        "FHEMamba2Mixer.decay": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_act_frac": 0.0
+        }
+      },
+      "gpu": {
+        "online": {
+          "eval_ms": 1053.7773760000018,
+          "ops": {
+            "bootstrap_ms": 243.871994000001,
+            "bootstraps": 4,
+            "cached_pt_muls": 5120,
+            "const_muls": 8,
+            "correction_bootstraps": 1,
+            "ct_muls": 194,
+            "diagonal_encodes": 0,
+            "encodes": 280,
+            "host_diag_ms": 0.0,
+            "pt_muls": 196,
+            "rotations": 603
+          },
+          "refreshes": [
+            {
+              "corrected": false,
+              "cubic": "pre",
+              "levels_left_before": 2,
+              "log2_range": 1,
+              "ms": 60.766475000000355,
+              "site": "auto:layer00_mamba:act"
+            },
+            {
+              "corrected": false,
+              "cubic": "pre",
+              "levels_left_before": 7,
+              "log2_range": [
+                5,
+                4,
+                2
+              ],
+              "ms": 61.033290000003035,
+              "site": "layer00_mamba:z|x|BC"
+            },
+            {
+              "corrected": true,
+              "cubic": "",
+              "levels_left_before": 8,
+              "log2_range": [
+                5,
+                8,
+                9,
+                6,
+                8,
+                9,
+                9,
+                9
+              ],
+              "ms": 122.0722289999976,
+              "site": "layer00_mamba:gated"
+            }
+          ],
+          "min_levels_left": 0,
+          "output_levels_left": 3,
+          "phases": {
+            "act_ms": 332.685085000001,
+            "act_ops": {
+              "bootstrap_ms": 121.79976500000339,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "host_diag_ms": 0.0,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 153.71060599999691,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 17,
+              "host_diag_ms": 0.0,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 197.8640520000008,
+            "out_ops": {
+              "bootstrap_ms": 122.0722289999976,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "host_diag_ms": 0.0,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 0,
+            "scan_ms": 362.57739100000254,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "host_diag_ms": 0.0,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 11
+          },
+          "state_refresh": {
+            "ciphertexts": 30,
+            "levels_left_after": 14,
+            "levels_left_before": 11,
+            "log2_range": 10,
+            "ms": 1903.3073579999982,
+            "ops": {
+              "bootstrap_ms": 1831.6279519999916,
+              "bootstraps": 30,
+              "cached_pt_muls": 0,
+              "const_muls": 90,
+              "correction_bootstraps": 0,
+              "ct_muls": 60,
+              "diagonal_encodes": 0,
+              "encodes": 0,
+              "host_diag_ms": 0.0,
+              "pt_muls": 0,
+              "rotations": 0
+            }
+          }
+        },
+        "online_repeats": {
+          "eval_ms": [
+            1065.9580490000008,
+            1051.695243000002,
+            1053.7773760000018
+          ],
+          "state_refresh_ms": [
+            1891.7148369999995,
+            1901.690563,
+            1903.3073579999982
+          ]
+        },
+        "on_the_fly": {
+          "eval_ms": 2066.1732930000016,
+          "ops": {
+            "bootstrap_ms": 243.8907320000053,
+            "bootstraps": 4,
+            "cached_pt_muls": 0,
+            "const_muls": 8,
+            "correction_bootstraps": 1,
+            "ct_muls": 194,
+            "diagonal_encodes": 5120,
+            "encodes": 5400,
+            "host_diag_ms": 348.0136270000221,
+            "pt_muls": 5316,
+            "rotations": 603
+          }
+        },
+        "prime_ms": 2176.6374350000006,
+        "setup": {
+          "budget_exhausted": false,
+          "budget_gib": 40.58450626209378,
+          "diagonals_gpu_encoded": 5120,
+          "diagonals_host_built": 0,
+          "diagonals_zero": 0,
+          "gpu_encode_ms": 668.6638550000207,
+          "gpu_encoded_gib": 22.0,
+          "host_diag_build_ms": 249.86684399999285,
+          "matrices": [
+            {
+              "depth": 22,
+              "diagonals": 1024,
+              "gpu_encoded": 1024,
+              "gpu_gib": 4.0,
+              "host_built": 0,
+              "matrix": "layer00_mamba:out_proj"
+            },
+            {
+              "depth": 21,
+              "diagonals": 4096,
+              "gpu_encoded": 4096,
+              "gpu_gib": 18.0,
+              "host_built": 0,
+              "matrix": "layer00_mamba:in_proj"
+            }
+          ],
+          "memory_after": {
+            "device_free_gib": 21.526611328125,
+            "device_total_gib": 79.19146728515625,
+            "pool_free_gib": 9.057681310921907,
+            "pool_used_gib": 47.79623104259372
+          },
+          "memory_before": {
+            "device_free_gib": 39.171142578125,
+            "device_total_gib": 79.19146728515625,
+            "pool_free_gib": 13.413363683968782,
+            "pool_used_gib": 25.796231042593718
+          },
+          "setup_ms": 919.1458870000024
+        },
+        "input_encrypt_ms": 0.9987320000000182,
+        "decrypt_ms": 35.626532999998744
+      },
+      "latency_s": {
+        "online": 1.0537773760000018,
+        "on_the_fly": 2.0661732930000016,
+        "speedup_from_pre_encoding": 1.9607303592367105
+      },
+      "errors_vs_pytorch_student": {
+        "max_abs_error": 1.49915642699925e-06,
+        "relative_l2_error": 2.2757237487446574e-05,
+        "max_abs_error_over_ref_max_abs": 4.128179616494559e-06,
+        "rmse": 3.308063053746477e-07,
+        "ref_max_abs": 0.3631519377231598,
+        "ref_rms": 0.014536312043899359,
+        "num_values": 3136
+      },
+      "ssm_state_errors_vs_pytorch_student": {
+        "max_abs_error": 0.00024963267729916083,
+        "relative_l2_error": 5.641907743440752e-07,
+        "max_abs_error_over_ref_max_abs": 3.374116701291625e-07,
+        "rmse": 2.1963647815681722e-06,
+        "ref_max_abs": 739.8460083007812,
+        "ref_rms": 3.8929469985071155,
+        "num_values": 983040
+      },
+      "ssm_state_refreshed_errors_vs_pytorch_student": {
+        "max_abs_error": 0.00025084778397665985,
+        "relative_l2_error": 7.89485523499659e-06,
+        "max_abs_error_over_ref_max_abs": 3.390540479535557e-07,
+        "rmse": 3.073425299072815e-05,
+        "ref_max_abs": 739.8460083007812,
+        "ref_rms": 3.8929469985071155,
+        "num_values": 983040
+      },
+      "fixture_sha256": "07d355556d9df87b512f07bf21d32721dd7901f53c5df04998281731dd8ca318",
+      "tolerance": 0.0001,
+      "passed": true,
+      "correction_variants": [
+        {
+          "policy": "all",
+          "eval_ms": 1176.9739010000012,
+          "bootstraps": 6,
+          "online_diagonal_encodes": 0,
+          "corrected_sites": [
+            "auto:layer00_mamba:act",
+            "layer00_mamba:z|x|BC",
+            "layer00_mamba:gated"
+          ],
+          "output_levels_left": 3,
+          "state_refresh": {
+            "ms": 3692.809594000002,
+            "levels_left_before": 11,
+            "levels_left_after": 13,
+            "bootstraps": 60
+          },
+          "errors_vs_pytorch_student": {
+            "max_abs_error": 1.8607165317985341e-06,
+            "relative_l2_error": 1.8755317543773708e-05,
+            "max_abs_error_over_ref_max_abs": 5.1237962365411e-06,
+            "rmse": 2.726331482987147e-07,
+            "ref_max_abs": 0.3631519377231598,
+            "ref_rms": 0.014536312043899359,
+            "num_values": 3136
+          },
+          "ssm_state_errors_vs_pytorch_student": {
+            "max_abs_error": 0.0001933221744536695,
+            "relative_l2_error": 3.4885739565596136e-07,
+            "max_abs_error_over_ref_max_abs": 2.6130055752774324e-07,
+            "rmse": 1.3580833513258843e-06,
+            "ref_max_abs": 739.8460083007812,
+            "ref_rms": 3.8929469985071155,
+            "num_values": 983040
+          },
+          "ssm_state_refreshed_errors_vs_pytorch_student": {
+            "max_abs_error": 0.00019410596997815333,
+            "relative_l2_error": 4.2662661621725734e-07,
+            "max_abs_error_over_ref_max_abs": 2.6235996112753287e-07,
+            "rmse": 1.6608348050862188e-06,
+            "ref_max_abs": 739.8460083007812,
+            "ref_rms": 3.8929469985071155,
+            "num_values": 983040
+          },
+          "passed": true
+        }
+      ]
+    },
+    {
+      "block_name": "layer01_mlp",
+      "layer_index": 1,
+      "block_type": "mlp",
+      "mode": "poly_relu2",
+      "preset": "medium",
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "dims": {
+        "hidden_size": 3136,
+        "intermediate_size": 12544
+      },
+      "input": {
+        "input_source": "stock model hidden state entering the layer",
+        "prompt_tokens": 26,
+        "token_index": 25,
+        "input_max_abs": 0.3742666244506836,
+        "reference_output_max_abs": 0.3946309983730316
+      },
+      "coefficients": {
+        "kind": "calibrated circuit",
+        "path": "/cfg/p2-fhe-circuit-config.json",
+        "sha256": "1ce07675004081613dee3bcafba650df3ccac252594c0a798858bbbdcc8fa60b",
+        "weights": "/mnt/fhe/runs/pilot2-p1c-norms/checkpoint",
+        "plaintext_prefix_tokens": 5,
+        "source_exact_ops": [
+          "attn"
+        ],
+        "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its shift, exp domain and 1/Z on the decode row"
+      },
+      "pytorch_domain_telemetry": {
+        "PolyRMSNorm": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_norm_frac": 0.0,
+          "var_ratio": 4.103067251153005
+        },
+        "FHEMLP.act_fn": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_act_frac": 0.0
+        }
+      },
+      "gpu": {
+        "online": {
+          "eval_ms": 443.9366230000014,
+          "ops": {
+            "bootstrap_ms": 60.509266000000935,
+            "bootstraps": 1,
+            "cached_pt_muls": 6144,
+            "const_muls": 8,
+            "correction_bootstraps": 0,
+            "ct_muls": 86,
+            "diagonal_encodes": 0,
+            "encodes": 144,
+            "host_diag_ms": 0.0,
+            "pt_muls": 72,
+            "rotations": 235
+          },
+          "refreshes": [
+            {
+              "corrected": false,
+              "cubic": "pre",
+              "levels_left_before": 3,
+              "log2_range": 1,
+              "ms": 60.509266000000935,
+              "site": "auto:layer01_mlp:relu2"
+            }
+          ],
+          "min_levels_left": 1,
+          "output_levels_left": 3,
+          "phases": {
+            "down_proj_diagonals": 2048
+          }
+        },
+        "online_repeats": {
+          "eval_ms": [
+            444.04230599999573,
+            445.4573090000049,
+            443.9366230000014
+          ],
+          "state_refresh_ms": [
+            null,
+            null,
+            null
+          ]
+        },
+        "on_the_fly": {
+          "eval_ms": 1480.9557330000025,
+          "ops": {
+            "bootstrap_ms": 60.98451799999748,
+            "bootstraps": 1,
+            "cached_pt_muls": 0,
+            "const_muls": 8,
+            "correction_bootstraps": 0,
+            "ct_muls": 86,
+            "diagonal_encodes": 6144,
+            "encodes": 6288,
+            "host_diag_ms": 244.52126500001032,
+            "pt_muls": 6216,
+            "rotations": 235
+          }
+        },
+        "prime_ms": 1486.7346059999982,
+        "setup": {
+          "budget_exhausted": false,
+          "budget_gib": 41.60382388904691,
+          "diagonals_gpu_encoded": 6144,
+          "diagonals_host_built": 0,
+          "diagonals_zero": 0,
+          "gpu_encode_ms": 798.3676819996908,
+          "gpu_encoded_gib": 26.0,
+          "host_diag_build_ms": 179.4678280000153,
+          "matrices": [
+            {
+              "depth": 22,
+              "diagonals": 2048,
+              "gpu_encoded": 2048,
+              "gpu_gib": 8.0,
+              "host_built": 0,
+              "matrix": "layer01_mlp:down_proj"
+            },
+            {
+              "depth": 21,
+              "diagonals": 4096,
+              "gpu_encoded": 4096,
+              "gpu_gib": 18.0,
+              "host_built": 0,
+              "matrix": "layer01_mlp:up_proj"
+            }
+          ],
+          "memory_after": {
+            "device_free_gib": 21.526611328125,
+            "device_total_gib": 79.19146728515625,
+            "pool_free_gib": 6.077212560921907,
+            "pool_used_gib": 50.77669979259372
+          },
+          "memory_before": {
+            "device_free_gib": 21.526611328125,
+            "device_total_gib": 79.19146728515625,
+            "pool_free_gib": 32.07721256092191,
+            "pool_used_gib": 24.776699792593718
+          },
+          "setup_ms": 978.477519
+        },
+        "input_encrypt_ms": 0.9185799999977462,
+        "decrypt_ms": 1.611775999997917
+      },
+      "latency_s": {
+        "online": 0.4439366230000014,
+        "on_the_fly": 1.4809557330000025,
+        "speedup_from_pre_encoding": 3.335962063666006
+      },
+      "errors_vs_pytorch_student": {
+        "max_abs_error": 5.932319444114983e-06,
+        "relative_l2_error": 8.970896510689418e-05,
+        "max_abs_error_over_ref_max_abs": 1.5032573387728041e-05,
+        "rmse": 1.6147090413838718e-06,
+        "ref_max_abs": 0.3946309983730316,
+        "ref_rms": 0.017999416663204607,
+        "num_values": 3136
+      },
+      "ssm_state_errors_vs_pytorch_student": null,
+      "ssm_state_refreshed_errors_vs_pytorch_student": null,
+      "fixture_sha256": "44178cef0ac3fcfc116927dc6defe56eab6a4a3a41cd9dbc6adbc6b8e6e5d7b2",
+      "tolerance": 0.0001,
+      "passed": true,
+      "correction_variants": [
+        {
+          "policy": "all",
+          "eval_ms": 497.5266649999976,
+          "bootstraps": 2,
+          "online_diagonal_encodes": 0,
+          "corrected_sites": [
+            "auto:layer01_mlp:relu2"
+          ],
+          "output_levels_left": 3,
+          "state_refresh": null,
+          "errors_vs_pytorch_student": {
+            "max_abs_error": 5.922413835822166e-06,
+            "relative_l2_error": 8.975064119848489e-05,
+            "max_abs_error_over_ref_max_abs": 1.5007472449551226e-05,
+            "rmse": 1.6154591867213068e-06,
+            "ref_max_abs": 0.3946309983730316,
+            "ref_rms": 0.017999416663204607,
+            "num_values": 3136
+          },
+          "ssm_state_errors_vs_pytorch_student": null,
+          "ssm_state_refreshed_errors_vs_pytorch_student": null,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "block_name": "layer12_attention",
+      "layer_index": 12,
+      "block_type": "attention",
+      "mode": "bounded_poly_exp",
+      "preset": "medium",
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "dims": {
+        "hidden_size": 3136,
+        "num_attention_heads": 40,
+        "num_key_value_heads": 8,
+        "head_dim": 128,
+        "seq_len": 26,
+        "decode": true
+      },
+      "input": {
+        "input_source": "stock model hidden state entering the layer",
+        "prompt_tokens": 26,
+        "token_index": 25,
+        "input_max_abs": 9.248199462890625,
+        "reference_output_max_abs": 9.913973808288574,
+        "decode_row_fit": {
+          "logit_range_B": 12.0,
+          "denominator_min": 1.0464831590652466,
+          "denominator_max": 7.742349147796631,
+          "note": "attention shift, exp domain and 1/Z refit on the decode row; the telemetry above covers every prompt row, of which only the last is exported"
+        }
+      },
+      "coefficients": {
+        "kind": "calibrated circuit",
+        "path": "/cfg/p2-fhe-circuit-config.json",
+        "sha256": "1ce07675004081613dee3bcafba650df3ccac252594c0a798858bbbdcc8fa60b",
+        "weights": "/mnt/fhe/runs/pilot2-p1c-norms/checkpoint",
+        "plaintext_prefix_tokens": 5,
+        "source_exact_ops": [
+          "attn"
+        ],
+        "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its shift, exp domain and 1/Z on the decode row"
+      },
+      "pytorch_domain_telemetry": {
+        "PolyRMSNorm": {
+          "out_of_range_frac": 0.0,
+          "out_of_range_norm_frac": 0.0,
+          "var_ratio": 2.930269329810015
+        },
+        "FHEAttention": {
+          "out_of_range_frac": 0.8845238089561462,
+          "out_of_range_act_frac": 0.8845238089561462,
+          "out_of_range_logit_frac": 0.04933035746216774,
+          "out_of_range_denom_frac": 0.8845238089561462
+        }
+      },
+      "gpu": {
+        "online": {
+          "eval_ms": 805.4264680000051,
+          "ops": {
+            "bootstrap_ms": 60.914410999997926,
+            "bootstraps": 1,
+            "cached_pt_muls": 8192,
+            "const_muls": 4,
+            "correction_bootstraps": 0,
+            "ct_muls": 205,
+            "diagonal_encodes": 0,
+            "encodes": 289,
+            "host_diag_ms": 0.0,
+            "pt_muls": 146,
+            "rotations": 635
+          },
+          "refreshes": [
+            {
+              "corrected": false,
+              "cubic": "pre",
+              "levels_left_before": 4,
+              "log2_range": [
+                0,
+                5,
+                2
+              ],
+              "ms": 60.914410999997926,
+              "site": "layer12_attention:token0:q|k|v"
+            }
+          ],
+          "min_levels_left": 2,
+          "output_levels_left": 2,
+          "phases": {
+            "context": 26,
+            "finalize_ms": 109.44187000000238,
+            "finalize_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 6,
+              "diagonal_encodes": 0,
+              "encodes": 10,
+              "host_diag_ms": 0.0,
+              "pt_muls": 5,
+              "rotations": 127
+            },
+            "pairs": 26,
+            "pairs_ms": 469.4466820000016,
+            "pairs_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 182,
+              "diagonal_encodes": 0,
+              "encodes": 260,
+              "host_diag_ms": 0.0,
+              "pt_muls": 130,
+              "rotations": 364
+            },
+            "project_ms": 221.79227399999945,
+            "project_ops": {
+              "bootstrap_ms": 60.914410999997926,
+              "bootstraps": 1,
+              "cached_pt_muls": 4096,
+              "const_muls": 4,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 0,
+              "encodes": 19,
+              "host_diag_ms": 0.0,
+              "pt_muls": 11,
+              "rotations": 144
+            },
+            "tokens": 1
+          }
+        },
+        "online_repeats": {
+          "eval_ms": [
+            802.8944020000054,
+            802.5132499999963,
+            805.4264680000051
+          ],
+          "state_refresh_ms": [
+            null,
+            null,
+            null
+          ]
+        },
+        "on_the_fly": {
+          "eval_ms": 2219.9536030000017,
+          "ops": {
+            "bootstrap_ms": 60.85526799999934,
+            "bootstraps": 1,
+            "cached_pt_muls": 0,
+            "const_muls": 4,
+            "correction_bootstraps": 0,
+            "ct_muls": 205,
+            "diagonal_encodes": 8192,
+            "encodes": 8481,
+            "host_diag_ms": 381.5851529999927,
+            "pt_muls": 8338,
+            "rotations": 635
+          }
+        },
+        "prime_ms": 2189.5924900000027,
+        "setup": {
+          "budget_exhausted": false,
+          "budget_gib": 40.10968326404691,
+          "diagonals_gpu_encoded": 8192,
+          "diagonals_host_built": 0,
+          "diagonals_zero": 0,
+          "gpu_encode_ms": 1058.9221990003643,
+          "gpu_encoded_gib": 32.0,
+          "host_diag_build_ms": 201.59060200000386,
+          "matrices": [
+            {
+              "depth": 23,
+              "diagonals": 4096,
+              "gpu_encoded": 4096,
+              "gpu_gib": 14.0,
+              "host_built": 0,
+              "matrix": "layer12_attention:o_proj"
+            },
+            {
+              "depth": 21,
+              "diagonals": 4096,
+              "gpu_encoded": 4096,
+              "gpu_gib": 18.0,
+              "host_built": 0,
+              "matrix": "layer12_attention:qkv_proj"
+            }
+          ],
+          "memory_after": {
+            "device_free_gib": 12.704345703125,
+            "device_total_gib": 79.19146728515625,
+            "pool_free_gib": 7.40523074939847,
+            "pool_used_gib": 58.27084041759372
+          },
+          "memory_before": {
+            "device_free_gib": 21.526611328125,
+            "device_total_gib": 79.19146728515625,
+            "pool_free_gib": 30.583071935921907,
+            "pool_used_gib": 26.270840417593718
+          },
+          "setup_ms": 1261.2311050000062
+        },
+        "input_encrypt_ms": 0.8866300000008778,
+        "decrypt_ms": 0.3708780000015395
+      },
+      "latency_s": {
+        "online": 0.8054264680000052,
+        "on_the_fly": 2.2199536030000018,
+        "speedup_from_pre_encoding": 2.756246151821258
+      },
+      "errors_vs_pytorch_student": {
+        "max_abs_error": 1.591201927553243e-06,
+        "relative_l2_error": 6.598170909458877e-07,
+        "max_abs_error_over_ref_max_abs": 1.6050092105578484e-07,
+        "rmse": 2.5178962010901696e-07,
+        "ref_max_abs": 9.913973808288574,
+        "ref_rms": 0.38160518053277676,
+        "num_values": 3136
+      },
+      "ssm_state_errors_vs_pytorch_student": null,
+      "ssm_state_refreshed_errors_vs_pytorch_student": null,
+      "fixture_sha256": "df3d7e34cee21f430e5c8a9fc776c12998488933b9ab4a747bf948283759e4f1",
+      "tolerance": 0.0001,
+      "passed": true,
+      "correction_variants": [
+        {
+          "policy": "all",
+          "eval_ms": 863.4149099999995,
+          "bootstraps": 2,
+          "online_diagonal_encodes": 0,
+          "corrected_sites": [
+            "layer12_attention:token0:q|k|v"
+          ],
+          "output_levels_left": 2,
+          "state_refresh": null,
+          "errors_vs_pytorch_student": {
+            "max_abs_error": 2.140359285363047e-06,
+            "relative_l2_error": 7.430762931840324e-07,
+            "max_abs_error_over_ref_max_abs": 2.1589317530510324e-07,
+            "rmse": 2.8356176301011915e-07,
+            "ref_max_abs": 9.913973808288574,
+            "ref_rms": 0.38160518053277676,
+            "num_values": 3136
+          },
+          "ssm_state_errors_vs_pytorch_student": null,
+          "ssm_state_refreshed_errors_vs_pytorch_student": null,
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "all_passed": true
+}

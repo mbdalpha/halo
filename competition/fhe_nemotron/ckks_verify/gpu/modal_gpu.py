@@ -15,7 +15,7 @@ re-runs only the GPU step on fixtures an earlier campaign exported. Never
 more than one GPU container: the workspace's GPU limit is shared, so nothing here fans out.
 
 WS2's runs volume is mounted read-only at /mnt/fhe (the P1c checkpoint is
-/mnt/fhe/runs/pilot2-p1c-norms/checkpoint) and WS2's P1c circuit config is shipped at P1C_CONFIG.
+/mnt/fhe/runs/pilot2-p1c-norms/checkpoint) and WS2's P1c and P2 circuit configs are shipped at P1C_CONFIG and P2_CONFIG.
 Only HF_TOKEN is forwarded.
 """
 
@@ -37,6 +37,7 @@ _PKG = _HERE.parent.parent
 _REMOTE_PKG = "/repo/competition/fhe_nemotron"
 _EXAMPLES = "/heongpu/example/bootstrapping"
 P1C_CONFIG = "/cfg/p1c-recal-fhe-circuit-config.json"
+P2_CONFIG = "/cfg/p2-fhe-circuit-config.json"
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.8.1-devel-ubuntu24.04", add_python="3.12")
@@ -60,6 +61,7 @@ image = (
     )
     .add_local_dir(str(_PKG), _REMOTE_PKG, ignore=["results/**", "writeup/**", "eval_data_prereg/**", "**/__pycache__/**"])
     .add_local_file(str(_PKG / "results/gate/reports/gate-v2/p1c-recal-fhe-circuit-config.json"), P1C_CONFIG)
+    .add_local_file(str(_PKG / "results/gate/reports/gate-p2/p2-fhe-circuit-config.json"), P2_CONFIG)
 )
 hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache", create_if_missing=True)
 fixtures = modal.Volume.from_name("ws5-ckks-fixtures", create_if_missing=True)
@@ -110,6 +112,37 @@ def run_export(args: str, work_dir: str = "/tmp/ckks_work") -> dict[str, str]:
     return files
 
 
+@app.function(cpu=8, memory=65536, timeout=3600, volumes={"/fix": fixtures})
+def run_plaintext(args: str, noise: str = "") -> dict[str, str]:
+    """ws5_gpu_verify built against the plaintext stand-in (gpu/plaintext) from the mounted source, on fixtures in the
+    fixtures volume, through verify_ckks_blocks' receipt path. noise sets WS5_PLAINTEXT_NOISE (empty: exact)."""
+    src = f"{_REMOTE_PKG}/ckks_verify/gpu"
+    build = subprocess.run(["g++", "-O2", "-fopenmp", "-std=c++17", "-I", f"{src}/plaintext", "-I", _EXAMPLES,
+                            f"{src}/ws5_gpu_verify.cpp", "-o", "/tmp/ws5_plaintext"], capture_output=True, text=True)
+    if build.returncode != 0:
+        return {"modal_run.log": f"build failed\n{build.stderr[-6000:]}\nexit=1\n", "nvidia_smi": "no GPU"}
+    out_dir = Path("/tmp/ckks_out")
+    cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary", "/tmp/ws5_plaintext",
+           "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir), *shlex.split(args)]
+    env = {**os.environ, "PYTHONPATH": "/repo", **({"WS5_PLAINTEXT_NOISE": noise} if noise else {})}
+    proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env=env)
+    files = {p.name: p.read_text() for p in out_dir.glob("*") if p.is_file()} if out_dir.exists() else {}
+    files["modal_run.log"] = (f"$ {shlex.join(cmd)}\nWS5_PLAINTEXT_NOISE={noise or '(exact)'}\nexit={proc.returncode}\n"
+                              f"--- stdout ---\n{proc.stdout[-20000:]}\n--- stderr ---\n{proc.stderr[-20000:]}")
+    files["nvidia_smi"] = "no GPU (plaintext stand-in)"
+    return files
+
+
+@app.local_entrypoint()
+def plaintext(spec: str, noise: str = "", dest: str = "/tmp/ws5/plaintext") -> None:
+    """Run ``spec`` (with --fixtures-from) through the plaintext stand-in on a CPU container: layouts and levels in exact
+    arithmetic, or the CKKS noise model with --noise 1. Receipts go to ``dest``, outside the repo."""
+    t0 = time.time()
+    files = run_plaintext.remote(spec, noise)
+    print(f"[ledger] plaintext {_tag(spec)}: cpu container {time.time() - t0:.0f} s")
+    _save(files, Path(dest), "cpu (plaintext stand-in)")
+
+
 @app.function(cpu=4, memory=16384, timeout=1800)
 def run_tests(target: str) -> str:
     proc = subprocess.run(["python", "-m", "unittest", "-v", target], cwd="/repo", capture_output=True, text=True,
@@ -158,6 +191,19 @@ def campaign(runs: str, dest: str = str(_PKG / "results" / "ckks"), gpu: str = "
         result = run_verify.with_options(gpu=gpu).remote(f"{spec} --fixtures-from {fixture_dir}")
         print(f"[ledger] verify {_tag(spec)}: {gpu} container {time.time() - t0:.0f} s")
         _save(result, Path(dest), f"gpu={gpu}")
+
+
+@app.local_entrypoint()
+def export(runs: str, dest: str = str(_PKG / "results" / "ckks")) -> None:
+    """The export half of ``campaign``: per ``;``-separated spec, one CPU container writes the fixtures to the fixtures
+    volume under /fix/<tag>/fixtures_<tag>, for ``verify --spec "... --fixtures-from ..."``."""
+    for spec in [run.strip() for run in runs.split(";") if run.strip()]:
+        t0 = time.time()
+        files = run_export.remote(spec, work_dir=f"/fix/{_tag(spec)}")
+        print(f"[ledger] export {_tag(spec)}: cpu container {time.time() - t0:.0f} s")
+        _save(files, Path(dest) / "exports", "cpu")
+        if "\nexit=0\n" not in files[next(n for n in files if n.startswith("modal_"))]:
+            raise SystemExit(f"export {_tag(spec)} failed")
 
 
 @app.local_entrypoint()

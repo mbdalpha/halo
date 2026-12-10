@@ -371,8 +371,12 @@ def summarize_gpu(configs: dict[str, dict[str, Any]], stacks: dict[str, dict[str
         sums = {}
         for key in ("online_s", "on_the_fly_s"):
             sums[key] = sum(n[k] * per[k][key] for k in n)
+        backend = receipt.get("backend", {})
         out[label] = {
             "preset": by_type["mlp"]["preset"],
+            "bootstrapping": backend.get("preset", "regular(14)"),
+            "corrected_sites": backend.get("corrected_sites", "all" if backend.get("precise_refresh", True) else "none"),
+            "coefficients": by_type["mlp"]["coefficients"].get("path"),
             "mean_refresh_s": state["mean_refresh_s"],
             "norm": by_type["mlp"]["norm"],
             "per_layer": per,
@@ -401,6 +405,9 @@ def summarize_gpu(configs: dict[str, dict[str, Any]], stacks: dict[str, dict[str
                                                        / c["sum_42_layers"]["online_s_per_token_incl_state_refresh"]),
             "mamba_rotations": c["per_layer"]["mamba"]["rotations"],
             "bootstraps_per_token": c["sum_42_layers"]["bootstraps_per_token"],
+            "bootstraps_per_token_incl_state_refresh": c["sum_42_layers"]["bootstraps_per_token_incl_state_refresh"],
+            "bootstrapping": c["bootstrapping"],
+            "corrected_sites": c["corrected_sites"],
             "per_layer_online_s": {k: c["per_layer"][k]["online_s"] for k in n},
             "per_layer_bootstraps": {k: c["per_layer"][k]["bootstraps"] for k in n},
         }
@@ -415,7 +422,11 @@ def summarize_gpu(configs: dict[str, dict[str, Any]], stacks: dict[str, dict[str
                 "online_s": st["stack"]["online_total_s"],
                 "on_the_fly_s": st["stack"]["on_the_fly_total_s"],
                 "bootstraps": st["stack"]["bootstraps"],
+                "bootstrapping": st.get("backend", {}).get("preset", "regular(14)"),
+                "corrected_sites": st.get("backend", {}).get("corrected_sites", "all"),
                 "online_diagonal_encodes": sum(l["gpu"]["online"]["ops"]["diagonal_encodes"] for l in st["stack"]["layers"]),
+                "final_layer_errors": {k: st["stack"]["layers"][-1]["errors_vs_pytorch_student"][k]
+                                       for k in ("max_abs_error", "relative_l2_error")},
                 "passed": st["stack"]["passed"],
                 "per_layer": [_gpu_layer(layer) for layer in st["stack"]["layers"]],
             }
@@ -541,6 +552,30 @@ def _passed(errors: dict[str, float] | None, tol: float) -> bool:
     return errors is None or errors["max_abs_error"] < tol or errors["relative_l2_error"] < tol
 
 
+def _variant_entries(layer: dict[str, Any], run: dict[str, Any], fixture: Path, stem: str, tol: float
+                     ) -> list[dict[str, Any]]:
+    """Errors and cost of the block under each further correction policy of the run (one online pass each)."""
+    out = []
+    for var in run.get("correction_variants", []):
+        vl = next(l for l in var["layers"] if l["block_name"] == layer["block_name"])
+        errors, state_errors, refreshed_errors = _layer_errors(fixture, Path(var["decrypted_dir"]), stem)
+        state = vl.get("state_refresh")
+        out.append({
+            "policy": var["policy"],
+            "eval_ms": vl["eval_ms"],
+            "bootstraps": vl["ops"]["bootstraps"],
+            "online_diagonal_encodes": vl["ops"]["diagonal_encodes"],
+            "corrected_sites": [r["site"] for r in vl["refreshes"] if r["corrected"]],
+            "output_levels_left": vl["output_levels_left"],
+            "state_refresh": {k: state[k] for k in ("ms", "levels_left_before", "levels_left_after")} | {
+                "bootstraps": state["ops"]["bootstraps"]} if state else None,
+            "errors_vs_pytorch_student": errors, "ssm_state_errors_vs_pytorch_student": state_errors,
+            "ssm_state_refreshed_errors_vs_pytorch_student": refreshed_errors,
+            "passed": _passed(errors, tol) and _passed(state_errors, tol) and _passed(refreshed_errors, tol),
+        })
+    return out
+
+
 def _gpu_entry(layer: dict[str, Any], fly: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
     keys = ("eval_ms", "ops", "refreshes", "min_levels_left", "output_levels_left", "phases", "state_refresh")
     repeats = [next(l for l in rep["layers"] if l["block_name"] == layer["block_name"])
@@ -562,10 +597,11 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
         raise SystemExit("--backend heongpu needs --gpu-binary")
     report_path = args.work_dir / f"gpu_report_{tag}.json"
     log_path = args.out_dir / f"verifier_{tag}.log"
+    corrections = args.correct_sites or ("all" if args.precise_refresh else "none")
     cmd = [str(args.gpu_binary), "--mode", "stack" if args.stack else "blocks",
            "--fixtures", ",".join(r["fixture"] for r in records), "--out", str(report_path),
-           "--decrypted-dir", str(decrypted_dir), "--reserve-gb", str(args.reserve_gb),
-           "--precise-refresh", "1" if args.precise_refresh else "0", "--online-repeats", str(args.online_repeats)]
+           "--decrypted-dir", str(decrypted_dir), "--reserve-gb", str(args.reserve_gb), "--preset", args.boot_preset,
+           "--correct-sites", corrections, "--online-repeats", str(args.online_repeats)]
     t0 = time.time()
     with log_path.open("w") as log:
         proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -576,7 +612,7 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
         raise SystemExit(f"ws5_gpu_verify failed: {report.get('error')}; log at {log_path}")
     receipt: dict[str, Any] = {
         "execution": {
-            "scheme": "CKKS, HEonGPU (CUDA) automatic rescale, regular bootstrapping, all on one NVIDIA GPU",
+            "scheme": f"CKKS, HEonGPU (CUDA) automatic rescale, {args.boot_preset} bootstrapping, all on one NVIDIA GPU",
             "encrypted": "block inputs, Mamba conv and SSM states, the attention key/value cache"
                          + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
             "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
@@ -587,7 +623,9 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
                                  "q | k | v stacked, one bootstrap per token; each tile scaled by 2^k >= 1.25 x the site's "
                                  "max |value| in the PyTorch student on this prompt (calibration); plus auto: sites, a "
                                  "Chebyshev argument (in [-1, 1] by calibration) short of levels. A precise refresh "
-                                 "(corrected: true) bootstraps the first bootstrap's residual x 2^12 (by doubling) a second time. A norm's input "
+                                 "(corrected: true) bootstraps the first bootstrap's residual x 2^12 (by doubling) a "
+                                 f"second time, at the sites the correction policy {corrections!r} names (kinds: the "
+                                 "site's last ':' field; correction_variants: the same pass under other policies). A norm's input "
                                  "is refreshed first only if it lacks the levels for the whole soft norm (Chebyshev "
                                  "series, Newton steps) and the matvec after it",
             "phases": "prime: one pass on an all-zero token (Galois keys, diagonal depths); on_the_fly: timed pass on "
@@ -604,6 +642,9 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
             "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
             "pass_rule": "a block passes when its output (and its new and refreshed SSM state) has max_abs_error < "
                          "tol or relative_l2_error < tol",
+            "variant_timing": "a correction variant reuses the diagonals encoded at the first policy's depths; where it "
+                              "moves a matvec to another depth it encodes that matrix online "
+                              "(online_diagonal_encodes > 0), so compare its errors, not its time",
         },
         "backend": report["backend"],
         "self_check": report["self_check"],
@@ -634,12 +675,17 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
             "ssm_state_refreshed_errors_vs_pytorch_student": refreshed_errors,
             "fixture_sha256": _fixture_sha(Path(record["fixture"])), "tolerance": args.tol,
             "passed": _passed(errors, args.tol) and _passed(state_errors, args.tol) and _passed(refreshed_errors, args.tol),
+            "correction_variants": _variant_entries(layer, run, Path(record["fixture"]), stem, args.tol),
         })
     for b in blocks:
         e = b["errors_vs_pytorch_student"]
         print(f"gpu {b['block_name']}: max_abs={e['max_abs_error']:.3e} rel_l2={e['relative_l2_error']:.3e} "
               f"online={b['latency_s']['online']:.2f}s on_the_fly={b['latency_s']['on_the_fly']:.2f}s "
               f"bootstraps={b['gpu']['online']['ops']['bootstraps']} passed={b['passed']}")
+        for v in b["correction_variants"]:
+            ve = v["errors_vs_pytorch_student"]
+            print(f"    [{v['policy']}] max_abs={ve['max_abs_error']:.3e} rel_l2={ve['relative_l2_error']:.3e} "
+                  f"eval={v['eval_ms'] / 1000:.2f}s bootstraps={v['bootstraps']} passed={v['passed']}")
     if args.stack:
         run = report["runs"][0]
         receipt["stack"] = {
@@ -746,6 +792,12 @@ def main() -> int:
                         help="heongpu: GPU memory left free when pre-encoding weight diagonals")
     parser.add_argument("--precise-refresh", type=int, default=1, choices=[0, 1],
                         help="heongpu: correct each bootstrap with a second bootstrap of its residual (scaled by doubling, no level)")
+    parser.add_argument("--correct-sites", default=None,
+                        help="heongpu: correction policies separated by ';' (overrides --precise-refresh): comma lists of "
+                             "all, none, site kinds and -kinds; the first is recorded, each further one runs one more "
+                             "online pass (correction_variants)")
+    parser.add_argument("--boot-preset", default="regular", choices=["regular", "slim"],
+                        help="heongpu: bootstrapping preset (slim: SlotToCoeff first, real slots only)")
     parser.add_argument("--online-repeats", type=int, default=1,
                         help="heongpu: timed online passes; the last one is recorded and decrypted, all are timed")
     parser.add_argument("--export-only", action="store_true",

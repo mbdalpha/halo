@@ -11,7 +11,10 @@
 //
 // WS5_PLAINTEXT_NOISE=<factor> adds Gaussian noise of CKKS-like size (times factor) instead: a plaintext's encoding
 // error, a product's rescale and relinearization, a rotation's key switch, a fresh encryption, and a bootstrap's error
-// (sigma from HEonGPU's measured max 1.2e-5 at |m| <= 0.8 over 32768 slots). It is a model for comparing how circuits
+// (regular preset: sigma from HEonGPU's measured max 1.2e-5 at |m| <= 0.8 over 32768 slots). A slim bootstrap returns
+// (r / 2 pi) sin(2 pi m / r), r = 1024, as HEonGPU's EvalMod does (its H100 error at 0.8, 3.3e-6, is that term), even
+// without noise, plus noise with sigma 4e-8 (the H100's residual after fitting gain and cubic per input level has max
+// 1.6-2.2e-7 over 32768 slots). HEonGPU's level-dependent gain is not modelled. It is a model for comparing how circuits
 // amplify noise, not a substitute for the GPU run. WS5_PLAINTEXT_SEED sets the noise seed.
 #pragma once
 
@@ -66,7 +69,11 @@ struct Noise
         return n;
     }
 
-    static constexpr double encode = 7e-11, rescale = 1e-9, key_switch = 1e-9, fresh = 1e-9, bootstrap = 2.7e-6;
+    static constexpr double encode = 7e-11, rescale = 1e-9, key_switch = 1e-9, fresh = 1e-9, regular_bootstrap = 2.7e-6,
+                            slim_bootstrap = 4e-8;
+    double bootstrap = regular_bootstrap;
+    // A slim session's message ratio: its bootstrap applies the sine.
+    double sine_ratio = 0;
 
     void add(std::vector<double>& v, double sigma)
     {
@@ -97,6 +104,14 @@ struct CKKSBootstrappingPreset
     int sparse_secret_key_hamming_weight = 32;
     double scale = std::ldexp(1.0, 40);
     int usable = 14;
+    bool is_slim = false;
+    struct
+    {
+        struct
+        {
+            double message_ratio_ = 1024.0;
+        } eval_mod_config_;
+    } config;
 
     static CKKSBootstrappingPreset regular(int usable_levels)
     {
@@ -104,11 +119,19 @@ struct CKKSBootstrappingPreset
         p.usable = usable_levels;
         return p;
     }
+
+    static CKKSBootstrappingPreset slim(int usable_levels)
+    {
+        CKKSBootstrappingPreset p = regular(usable_levels);
+        p.is_slim = true;
+        return p;
+    }
 };
 
+// The level numbers are HEonGPU's: slim bootstrapping takes its input at level 3, its SlotToCoeff start.
 struct BootstrappingLevels
 {
-    int usable;
+    int usable, input_level, output_level;
     int usable_levels() const { return usable; }
 };
 
@@ -179,7 +202,10 @@ template <Scheme S> class SessionCiphertext
             if (!(std::abs(x) <= 1.0))
                 throw std::runtime_error("plaintext stand-in: bootstrap input outside [-1, 1]: " + std::to_string(x));
         std::vector<double> out(raw_.v);
-        Noise::get().add(out, Noise::bootstrap);
+        if (Noise::get().sine_ratio > 0)
+            for (double& x : out)
+                x = Noise::get().sine_ratio / (2 * M_PI) * std::sin(2 * M_PI * x / Noise::get().sine_ratio);
+        Noise::get().add(out, Noise::get().bootstrap);
         return {std::move(out), 0, usable_};
     }
 
@@ -259,13 +285,19 @@ template <Scheme S> class HESession
     };
 
     explicit HESession(const CKKSBootstrappingPreset& preset)
-        : slots_(preset.poly_modulus_degree / 2), usable_(preset.usable), ops_{preset.usable}
+        : slots_(preset.poly_modulus_degree / 2), usable_(preset.usable), slim_(preset.is_slim), ops_{preset.usable}
     {
+        Noise::get().bootstrap = slim_ ? Noise::slim_bootstrap : Noise::regular_bootstrap;
+        Noise::get().sine_ratio = slim_ ? preset.config.eval_mod_config_.message_ratio_ : 0;
     }
 
     void synchronize() const {}
     int slot_count() const { return slots_; }
-    BootstrappingLevels bootstrapping_levels() const { return {usable_}; }
+    BootstrappingLevels bootstrapping_levels() const
+    {
+        const int input = slim_ ? 3 : 0;
+        return {usable_, input, input + usable_};
+    }
     const Encoder& encoder() const { return enc_; }
     const Operators& operators() const { return ops_; }
 
@@ -281,6 +313,7 @@ template <Scheme S> class HESession
 
   private:
     int slots_, usable_;
+    bool slim_;
     Encoder enc_;
     Operators ops_;
 };
