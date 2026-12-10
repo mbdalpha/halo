@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nemotron Under CKKS</title>
+<meta name="description" content="Measured results for mbdalpha/nemotron-3-nano-4b-fhe: accuracy under CKKS polynomial circuits, encrypted H100 latency, per-layer encrypted error, and data provenance.">
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+  --good: #0ca30c; --critical: #d03b3b; --good-ink: #006300;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-ink: #0ca30c;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-ink: #0ca30c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 64px; }
+header h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--ink-2); max-width: 760px; }
+h2 { font-size: 19px; margin: 0 0 4px; }
+h3 { font-size: 14px; margin: 18px 0 6px; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
+section { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 20px; margin-top: 18px; }
+section > p.lede { margin: 0 0 12px; color: var(--ink-2); }
+code { font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.muted, .note { color: var(--muted); }
+.note { font-size: 13px; margin: 6px 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 18px; }
+.tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
+.tile-label { font-size: 12.5px; color: var(--ink-2); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.tile-value { font-size: 24px; font-weight: 650; margin: 4px 0 2px; }
+.tile-detail { font-size: 13px; color: var(--ink-2); }
+.badge { flex: none; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: #fff; }
+.badge.good { background: var(--good); } .badge.good::before { content: "✓ "; }
+.badge.bad { background: var(--critical); } .badge.bad::before { content: "✕ "; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.tabs button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--axis); background: transparent; color: var(--ink-2); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-2); margin: 4px 0; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: currentColor; }
+.legend .k1::before { background: var(--s1); } .legend .k2::before { background: var(--s2); } .legend .k3::before { background: var(--s3); }
+.legend .hollow::before { background: transparent; border: 2px solid var(--muted); width: 6px; height: 6px; }
+.legend .dash::before { border-radius: 0; height: 0; width: 16px; border-top: 2px dashed var(--muted); background: transparent; }
+.legend .ring::before { background: transparent; border: 2px solid var(--critical); width: 8px; height: 8px; }
+.legend .hatched::before { border-radius: 2px; background: repeating-linear-gradient(45deg, var(--s1) 0 3px, var(--surface) 3px 5px); }
+.pane, .chart-box { overflow-x: auto; }
+svg.chart { width: 100%; min-width: 620px; height: auto; display: block; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+.chart .axis { stroke: var(--axis); stroke-width: 1; }
+.chart .tick, .chart .glyph { fill: var(--muted); font-size: 11px; }
+.chart .axis-label { fill: var(--ink-2); font-size: 12px; }
+.chart .label, .chart .direct { fill: var(--ink-2); font-size: 12px; }
+.chart .value { fill: var(--ink-2); font-size: 12px; }
+.chart .value.strong { fill: var(--ink); font-weight: 650; }
+.chart .s1 { fill: var(--s1); stroke: var(--s1); } .chart .s2 { fill: var(--s2); stroke: var(--s2); } .chart .s3 { fill: var(--s3); stroke: var(--s3); }
+.chart .band { stroke: none; opacity: 0.12; }
+.chart .ref { stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+.chart .err { stroke-width: 1.5; fill: none; }
+.chart .dot { stroke: var(--surface); stroke-width: 2; }
+.chart .dot.hollow { fill: var(--surface); stroke-width: 2; }
+.chart .dot.s1.hollow { stroke: var(--s1); } .chart .dot.s2.hollow { stroke: var(--s2); } .chart .dot.s3.hollow { stroke: var(--s3); }
+.chart .dot.small { stroke-width: 1; }
+.chart .line { fill: none; stroke-width: 2; }
+.chart .tol { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .fail { fill: none; stroke: var(--critical); stroke-width: 2; }
+.chart .bar { stroke: none; }
+.chart .hatch { stroke: var(--surface); stroke-width: 2.5; }
+.chart .hit { fill: transparent; }
+.chart .mark { outline: none; cursor: default; }
+.chart .mark:hover .dot, .chart .mark:focus .dot { stroke: var(--ink); }
+.chart .mark:hover .bar, .chart .mark:focus .bar { opacity: 0.85; }
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12.5px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; white-space: pre-line; max-width: 340px; box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; }
+.num { text-align: right; white-space: nowrap; }
+table.kv th { width: 34%; font-weight: 600; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid2 > div { min-width: 0; }
+table.kv td { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .tile-value { font-size: 21px; } }
+ul.facts, ul.caveats, ul.sources { margin: 8px 0 0; padding-left: 20px; }
+ul.facts li, ul.caveats li { margin: 4px 0; }
+ul.facts code { margin-right: 6px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--grid); }
+ul.sources { font-size: 13px; }
+footer { margin-top: 24px; font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Nemotron-3-Nano-4B, post-trained to run under CKKS</h1>
+  <p><code>mbdalpha/nemotron-3-nano-4b-fhe</code> is <code>nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16</code> post-trained so that its norms, activations and Mamba-2 decays run as fixed polynomials, the form a CKKS homomorphic circuit can evaluate. Every number below is read from a measured receipt at build time.</p>
+</header>
+
+<div class="tiles"><div class="tile"><div class="tile-label">Composite under the submitted P2 circuit</div><div class="tile-value">67.3 ± 1.4</div><div class="tile-detail">Base under the same circuit: 40.5 ± 1.2 (+26.8 pts, seeds 0,1,2)</div></div><div class="tile"><div class="tile-label">Halo check #4: stock ops within 3 pts of base<span class="badge bad">miss</span></div><div class="tile-value">3 of 4 benchmarks</div><div class="tile-detail">Misses: IFEval strict -5.0 ± 4.0</div></div><div class="tile"><div class="tile-label">All 42 layers encrypted, one H100</div><div class="tile-value">40.2 s/token</div><div class="tile-detail">35.8 s online + amortized state refresh; peak 48.5 GiB in use</div></div><div class="tile"><div class="tile-label">Decrypted next token vs PyTorch</div><div class="tile-value">Top-5 identical</div><div class="tile-detail">top-1 &lt;|im_end|&gt;; KL 1.4e-8, logits rel L2 1.4e-4</div></div><div class="tile"><div class="tile-label">Fastest configuration</div><div class="tile-value">17.4 s/token</div><div class="tile-detail">Cheddar port, P2, h=192 secret: 7.42× the first H100 circuit (sum of per-layer latencies)</div></div><div class="tile"><div class="tile-label">Distillation corpus</div><div class="tile-value">86,974 rows</div><div class="tile-detail">0 exact / 13-gram / Jaccard overlaps with the eval sets after decontamination</div></div></div>
+
+<section id="pareto">
+  <h2>Accuracy against CKKS depth</h2>
+  <p class="lede">Each point is one model under one polynomial circuit, judged with no clamps. Dashed lines are the same models with stock (non-polynomial) ops, which CKKS cannot evaluate. More levels means more of the network is polynomial and more bootstraps per token.</p>
+  <div class="legend"><span class="k1">Trained</span><span class="k2">Base</span><span class="k3">Base, circuit calibrated on itself (control)</span><span class="dash">Stock ops ± std</span><span class="hollow">one seed</span></div>
+  <div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-pane="pareto-composite_fhe_accuracy">Composite</button><button type="button" role="tab" aria-selected="false" data-pane="pareto-gsm8k_acc">GSM8K</button><button type="button" role="tab" aria-selected="false" data-pane="pareto-arc_challenge_acc">ARC-Challenge</button><button type="button" role="tab" aria-selected="false" data-pane="pareto-ifeval_strict_acc">IFEval strict</button><button type="button" role="tab" aria-selected="false" data-pane="pareto-fresh_prereg_acc">fresh_eval_v1</button><button type="button" role="tab" aria-selected="false" data-pane="pareto-wikitext103_ppl">WikiText-103 ppl</button></div>
+  <div class="pane" id="pareto-composite_fhe_accuracy"><p class="note">Composite, higher is better. Mean ± sample std over seeds.</p><svg viewBox="0 0 760 430" class="chart" role="img" aria-label="Composite against CKKS levels per token"><line class="grid" x1="58" x2="550" y1="378.0" y2="378.0"/><text class="tick" x="50" y="382.0" text-anchor="end">30</text><line class="grid" x1="58" x2="550" y1="307.2" y2="307.2"/><text class="tick" x="50" y="311.2" text-anchor="end">40</text><line class="grid" x1="58" x2="550" y1="236.4" y2="236.4"/><text class="tick" x="50" y="240.4" text-anchor="end">50</text><line class="grid" x1="58" x2="550" y1="165.6" y2="165.6"/><text class="tick" x="50" y="169.6" text-anchor="end">60</text><line class="grid" x1="58" x2="550" y1="94.8" y2="94.8"/><text class="tick" x="50" y="98.8" text-anchor="end">70</text><line class="grid" x1="58" x2="550" y1="24.0" y2="24.0"/><text class="tick" x="50" y="28.0" text-anchor="end">80</text><text class="tick" x="58.0" y="396" text-anchor="middle">600</text><text class="tick" x="181.0" y="396" text-anchor="middle">700</text><text class="tick" x="304.0" y="396" text-anchor="middle">800</text><text class="tick" x="427.0" y="396" text-anchor="middle">900</text><text class="tick" x="550.0" y="396" text-anchor="middle">1000</text><line class="axis" x1="58" x2="550" y1="378" y2="378"/><text class="axis-label" x="304.0" y="420" text-anchor="middle">CKKS levels per token (polynomial ops kept)</text><text class="axis-label" transform="translate(14 201.0) rotate(-90)" text-anchor="middle">Composite (%)</text><g class="mark" tabindex="0" data-tip="Base, stock ops
+Composite: 72.69 ± 1.26
+stock ops: not CKKS-evaluable"><title>Base, stock ops
+Composite: 72.69 ± 1.26
+stock ops: not CKKS-evaluable</title><rect class="band s2" x="58" width="492" y="66.8" height="17.9"/><line class="ref s2" x1="58" x2="550" y1="75.7" y2="75.7"/><text class="direct" x="558" y="79.7">Base, stock ops</text></g><g class="mark" tabindex="0" data-tip="Trained, stock ops (Halo check #4)
+Composite: 70.86 ± 1.72
+stock ops: not CKKS-evaluable"><title>Trained, stock ops (Halo check #4)
+Composite: 70.86 ± 1.72
+stock ops: not CKKS-evaluable</title><rect class="band s1" x="58" width="492" y="76.5" height="24.4"/><line class="ref s1" x1="58" x2="550" y1="88.7" y2="88.7"/><text class="direct" x="558" y="92.7">Trained, stock ops</text></g><g class="mark" tabindex="0" data-tip="Base, P1 circuit
+Composite: 39.92 ± 1.10  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Base, P1 circuit
+Composite: 39.92 ± 1.10  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s2" x1="160.5" x2="160.5" y1="315.6" y2="300.0"/><line class="err s2" x1="156.5" x2="164.5" y1="315.6" y2="315.6"/><line class="err s2" x1="156.5" x2="164.5" y1="300.0" y2="300.0"/><circle class="dot s2" cx="160.5" cy="307.8" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 circuit
+Composite: 40.48 ± 1.22  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Base, P2 circuit
+Composite: 40.48 ± 1.22  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s2" x1="487.6" x2="487.6" y1="312.5" y2="295.2"/><line class="err s2" x1="483.6" x2="491.6" y1="312.5" y2="312.5"/><line class="err s2" x1="483.6" x2="491.6" y1="295.2" y2="295.2"/><circle class="dot s2" cx="487.6" cy="303.8" r="5"/></g><g class="mark" tabindex="0" data-tip="Trained, P1 circuit
+Composite: 67.79 ± 1.14  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Trained, P1 circuit
+Composite: 67.79 ± 1.14  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s1" x1="167.5" x2="167.5" y1="118.5" y2="102.4"/><line class="err s1" x1="163.5" x2="171.5" y1="118.5" y2="118.5"/><line class="err s1" x1="163.5" x2="171.5" y1="102.4" y2="102.4"/><circle class="dot s1" cx="167.5" cy="110.4" r="5"/><text class="direct" x="175.5" y="102.4">P1</text></g><g class="mark" tabindex="0" data-tip="Trained, P1.5 circuit
+Composite: 67.67  (n=1 seed)
+808 levels, 74 ref/tok"><title>Trained, P1.5 circuit
+Composite: 67.67  (n=1 seed)
+808 levels, 74 ref/tok</title><circle class="dot s1 hollow" cx="313.8" cy="111.3" r="5"/><text class="direct" x="321.8" y="103.3">P1.5 (n=1)</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 circuit
+Composite: 67.28 ± 1.38  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Trained, P2 circuit
+Composite: 67.28 ± 1.38  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s1" x1="494.6" x2="494.6" y1="123.8" y2="104.4"/><line class="err s1" x1="490.6" x2="498.6" y1="123.8" y2="123.8"/><line class="err s1" x1="490.6" x2="498.6" y1="104.4" y2="104.4"/><circle class="dot s1" cx="494.6" cy="114.1" r="5"/><text class="direct" x="502.6" y="106.1">P2</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 without Newton steps
+Composite: 65.69 ± 0.56  (n=3 seeds)
+763 levels, 70 ref/tok"><title>Trained, P2 without Newton steps
+Composite: 65.69 ± 0.56  (n=3 seeds)
+763 levels, 70 ref/tok</title><line class="err s1" x1="258.5" x2="258.5" y1="129.3" y2="121.3"/><line class="err s1" x1="254.5" x2="262.5" y1="129.3" y2="129.3"/><line class="err s1" x1="254.5" x2="262.5" y1="121.3" y2="121.3"/><circle class="dot s1" cx="258.5" cy="125.3" r="5"/><text class="direct" x="266.5" y="117.3">P2n0</text></g><g class="mark" tabindex="0" data-tip="Base, P1 recipe calibrated on base
+Composite: 36.80  (n=1 seed)
+689 levels, 63 ref/tok"><title>Base, P1 recipe calibrated on base
+Composite: 36.80  (n=1 seed)
+689 levels, 63 ref/tok</title><circle class="dot s3 hollow" cx="174.5" cy="329.9" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 recipe calibrated on base
+Composite: 38.38  (n=1 seed)
+955 levels, 87 ref/tok"><title>Base, P2 recipe calibrated on base
+Composite: 38.38  (n=1 seed)
+955 levels, 87 ref/tok</title><circle class="dot s3 hollow" cx="501.6" cy="318.7" r="5"/></g></svg></div><div class="pane" id="pareto-gsm8k_acc" hidden><p class="note">GSM8K, higher is better. Mean ± sample std over seeds.</p><svg viewBox="0 0 760 430" class="chart" role="img" aria-label="GSM8K against CKKS levels per token"><line class="grid" x1="58" x2="550" y1="378.0" y2="378.0"/><text class="tick" x="50" y="382.0" text-anchor="end">40</text><line class="grid" x1="58" x2="550" y1="319.0" y2="319.0"/><text class="tick" x="50" y="323.0" text-anchor="end">50</text><line class="grid" x1="58" x2="550" y1="260.0" y2="260.0"/><text class="tick" x="50" y="264.0" text-anchor="end">60</text><line class="grid" x1="58" x2="550" y1="201.0" y2="201.0"/><text class="tick" x="50" y="205.0" text-anchor="end">70</text><line class="grid" x1="58" x2="550" y1="142.0" y2="142.0"/><text class="tick" x="50" y="146.0" text-anchor="end">80</text><line class="grid" x1="58" x2="550" y1="83.0" y2="83.0"/><text class="tick" x="50" y="87.0" text-anchor="end">90</text><line class="grid" x1="58" x2="550" y1="24.0" y2="24.0"/><text class="tick" x="50" y="28.0" text-anchor="end">100</text><text class="tick" x="58.0" y="396" text-anchor="middle">600</text><text class="tick" x="181.0" y="396" text-anchor="middle">700</text><text class="tick" x="304.0" y="396" text-anchor="middle">800</text><text class="tick" x="427.0" y="396" text-anchor="middle">900</text><text class="tick" x="550.0" y="396" text-anchor="middle">1000</text><line class="axis" x1="58" x2="550" y1="378" y2="378"/><text class="axis-label" x="304.0" y="420" text-anchor="middle">CKKS levels per token (polynomial ops kept)</text><text class="axis-label" transform="translate(14 201.0) rotate(-90)" text-anchor="middle">GSM8K (%)</text><g class="mark" tabindex="0" data-tip="Base, stock ops
+GSM8K: 90.17 ± 1.26
+stock ops: not CKKS-evaluable"><title>Base, stock ops
+GSM8K: 90.17 ± 1.26
+stock ops: not CKKS-evaluable</title><rect class="band s2" x="58" width="492" y="74.6" height="14.8"/><line class="ref s2" x1="58" x2="550" y1="82.0" y2="82.0"/><text class="direct" x="558" y="86.0">Base, stock ops</text></g><g class="mark" tabindex="0" data-tip="Trained, stock ops (Halo check #4)
+GSM8K: 89.83 ± 1.53
+stock ops: not CKKS-evaluable"><title>Trained, stock ops (Halo check #4)
+GSM8K: 89.83 ± 1.53
+stock ops: not CKKS-evaluable</title><rect class="band s1" x="58" width="492" y="75.0" height="18.0"/><line class="ref s1" x1="58" x2="550" y1="84.0" y2="84.0"/><text class="direct" x="558" y="88.0">Trained, stock ops</text></g><g class="mark" tabindex="0" data-tip="Base, P1 circuit
+GSM8K: 54.33 ± 5.53  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Base, P1 circuit
+GSM8K: 54.33 ± 5.53  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s2" x1="160.5" x2="160.5" y1="326.1" y2="260.8"/><line class="err s2" x1="156.5" x2="164.5" y1="326.1" y2="326.1"/><line class="err s2" x1="156.5" x2="164.5" y1="260.8" y2="260.8"/><circle class="dot s2" cx="160.5" cy="293.4" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 circuit
+GSM8K: 53.50 ± 4.09  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Base, P2 circuit
+GSM8K: 53.50 ± 4.09  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s2" x1="487.6" x2="487.6" y1="322.5" y2="274.2"/><line class="err s2" x1="483.6" x2="491.6" y1="322.5" y2="322.5"/><line class="err s2" x1="483.6" x2="491.6" y1="274.2" y2="274.2"/><circle class="dot s2" cx="487.6" cy="298.4" r="5"/></g><g class="mark" tabindex="0" data-tip="Trained, P1 circuit
+GSM8K: 85.50 ± 2.29  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Trained, P1 circuit
+GSM8K: 85.50 ± 2.29  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s1" x1="167.5" x2="167.5" y1="123.1" y2="96.0"/><line class="err s1" x1="163.5" x2="171.5" y1="123.1" y2="123.1"/><line class="err s1" x1="163.5" x2="171.5" y1="96.0" y2="96.0"/><circle class="dot s1" cx="167.5" cy="109.6" r="5"/><text class="direct" x="175.5" y="101.6">P1</text></g><g class="mark" tabindex="0" data-tip="Trained, P1.5 circuit
+GSM8K: 87.50  (n=1 seed)
+808 levels, 74 ref/tok"><title>Trained, P1.5 circuit
+GSM8K: 87.50  (n=1 seed)
+808 levels, 74 ref/tok</title><circle class="dot s1 hollow" cx="313.8" cy="97.8" r="5"/><text class="direct" x="321.8" y="89.8">P1.5 (n=1)</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 circuit
+GSM8K: 86.17 ± 0.29  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Trained, P2 circuit
+GSM8K: 86.17 ± 0.29  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s1" x1="494.6" x2="494.6" y1="107.3" y2="103.9"/><line class="err s1" x1="490.6" x2="498.6" y1="107.3" y2="107.3"/><line class="err s1" x1="490.6" x2="498.6" y1="103.9" y2="103.9"/><circle class="dot s1" cx="494.6" cy="105.6" r="5"/><text class="direct" x="502.6" y="97.6">P2</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 without Newton steps
+GSM8K: 85.83 ± 1.76  (n=3 seeds)
+763 levels, 70 ref/tok"><title>Trained, P2 without Newton steps
+GSM8K: 85.83 ± 1.76  (n=3 seeds)
+763 levels, 70 ref/tok</title><line class="err s1" x1="258.5" x2="258.5" y1="117.9" y2="97.2"/><line class="err s1" x1="254.5" x2="262.5" y1="117.9" y2="117.9"/><line class="err s1" x1="254.5" x2="262.5" y1="97.2" y2="97.2"/><circle class="dot s1" cx="258.5" cy="107.6" r="5"/><text class="direct" x="266.5" y="99.6">P2n0</text></g><g class="mark" tabindex="0" data-tip="Base, P1 recipe calibrated on base
+GSM8K: 51.00  (n=1 seed)
+689 levels, 63 ref/tok"><title>Base, P1 recipe calibrated on base
+GSM8K: 51.00  (n=1 seed)
+689 levels, 63 ref/tok</title><circle class="dot s3 hollow" cx="174.5" cy="313.1" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 recipe calibrated on base
+GSM8K: 56.50  (n=1 seed)
+955 levels, 87 ref/tok"><title>Base, P2 recipe calibrated on base
+GSM8K: 56.50  (n=1 seed)
+955 levels, 87 ref/tok</title><circle class="dot s3 hollow" cx="501.6" cy="280.6" r="5"/></g></svg></div><div class="pane" id="pareto-arc_challenge_acc" hidden><p class="note">ARC-Challenge, higher is better. Mean ± sample std over seeds.</p><svg viewBox="0 0 760 430" class="chart" role="img" aria-label="ARC-Challenge against CKKS levels per token"><line class="grid" x1="58" x2="550" y1="378.0" y2="378.0"/><text class="tick" x="50" y="382.0" text-anchor="end">40</text><line class="grid" x1="58" x2="550" y1="307.2" y2="307.2"/><text class="tick" x="50" y="311.2" text-anchor="end">50</text><line class="grid" x1="58" x2="550" y1="236.4" y2="236.4"/><text class="tick" x="50" y="240.4" text-anchor="end">60</text><line class="grid" x1="58" x2="550" y1="165.6" y2="165.6"/><text class="tick" x="50" y="169.6" text-anchor="end">70</text><line class="grid" x1="58" x2="550" y1="94.8" y2="94.8"/><text class="tick" x="50" y="98.8" text-anchor="end">80</text><line class="grid" x1="58" x2="550" y1="24.0" y2="24.0"/><text class="tick" x="50" y="28.0" text-anchor="end">90</text><text class="tick" x="58.0" y="396" text-anchor="middle">600</text><text class="tick" x="181.0" y="396" text-anchor="middle">700</text><text class="tick" x="304.0" y="396" text-anchor="middle">800</text><text class="tick" x="427.0" y="396" text-anchor="middle">900</text><text class="tick" x="550.0" y="396" text-anchor="middle">1000</text><line class="axis" x1="58" x2="550" y1="378" y2="378"/><text class="axis-label" x="304.0" y="420" text-anchor="middle">CKKS levels per token (polynomial ops kept)</text><text class="axis-label" transform="translate(14 201.0) rotate(-90)" text-anchor="middle">ARC-Challenge (%)</text><g class="mark" tabindex="0" data-tip="Base, stock ops
+ARC-Challenge: 84.00 ± 3.20
+stock ops: not CKKS-evaluable"><title>Base, stock ops
+ARC-Challenge: 84.00 ± 3.20
+stock ops: not CKKS-evaluable</title><rect class="band s2" x="58" width="492" y="43.8" height="45.3"/><line class="ref s2" x1="58" x2="550" y1="66.5" y2="66.5"/><text class="direct" x="558" y="70.5">Base, stock ops</text></g><g class="mark" tabindex="0" data-tip="Trained, stock ops (Halo check #4)
+ARC-Challenge: 83.20 ± 2.62
+stock ops: not CKKS-evaluable"><title>Trained, stock ops (Halo check #4)
+ARC-Challenge: 83.20 ± 2.62
+stock ops: not CKKS-evaluable</title><rect class="band s1" x="58" width="492" y="53.6" height="37.1"/><line class="ref s1" x1="58" x2="550" y1="72.1" y2="72.1"/><text class="direct" x="558" y="76.1">Trained, stock ops</text></g><g class="mark" tabindex="0" data-tip="Base, P1 circuit
+ARC-Challenge: 50.80 ± 0.69  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Base, P1 circuit
+ARC-Challenge: 50.80 ± 0.69  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s2" x1="160.5" x2="160.5" y1="306.4" y2="296.6"/><line class="err s2" x1="156.5" x2="164.5" y1="306.4" y2="306.4"/><line class="err s2" x1="156.5" x2="164.5" y1="296.6" y2="296.6"/><circle class="dot s2" cx="160.5" cy="301.5" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 circuit
+ARC-Challenge: 51.33 ± 1.40  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Base, P2 circuit
+ARC-Challenge: 51.33 ± 1.40  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s2" x1="487.6" x2="487.6" y1="307.7" y2="287.8"/><line class="err s2" x1="483.6" x2="491.6" y1="307.7" y2="307.7"/><line class="err s2" x1="483.6" x2="491.6" y1="287.8" y2="287.8"/><circle class="dot s2" cx="487.6" cy="297.8" r="5"/></g><g class="mark" tabindex="0" data-tip="Trained, P1 circuit
+ARC-Challenge: 79.73 ± 2.66  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Trained, P1 circuit
+ARC-Challenge: 79.73 ± 2.66  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s1" x1="167.5" x2="167.5" y1="115.5" y2="77.8"/><line class="err s1" x1="163.5" x2="171.5" y1="115.5" y2="115.5"/><line class="err s1" x1="163.5" x2="171.5" y1="77.8" y2="77.8"/><circle class="dot s1" cx="167.5" cy="96.7" r="5"/><text class="direct" x="175.5" y="88.7">P1</text></g><g class="mark" tabindex="0" data-tip="Trained, P1.5 circuit
+ARC-Challenge: 82.00  (n=1 seed)
+808 levels, 74 ref/tok"><title>Trained, P1.5 circuit
+ARC-Challenge: 82.00  (n=1 seed)
+808 levels, 74 ref/tok</title><circle class="dot s1 hollow" cx="313.8" cy="80.6" r="5"/><text class="direct" x="321.8" y="72.6">P1.5 (n=1)</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 circuit
+ARC-Challenge: 79.33 ± 3.06  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Trained, P2 circuit
+ARC-Challenge: 79.33 ± 3.06  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s1" x1="494.6" x2="494.6" y1="121.1" y2="77.9"/><line class="err s1" x1="490.6" x2="498.6" y1="121.1" y2="121.1"/><line class="err s1" x1="490.6" x2="498.6" y1="77.9" y2="77.9"/><circle class="dot s1" cx="494.6" cy="99.5" r="5"/><text class="direct" x="502.6" y="91.5">P2</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 without Newton steps
+ARC-Challenge: 78.67 ± 2.41  (n=3 seeds)
+763 levels, 70 ref/tok"><title>Trained, P2 without Newton steps
+ARC-Challenge: 78.67 ± 2.41  (n=3 seeds)
+763 levels, 70 ref/tok</title><line class="err s1" x1="258.5" x2="258.5" y1="121.3" y2="87.2"/><line class="err s1" x1="254.5" x2="262.5" y1="121.3" y2="121.3"/><line class="err s1" x1="254.5" x2="262.5" y1="87.2" y2="87.2"/><circle class="dot s1" cx="258.5" cy="104.2" r="5"/><text class="direct" x="266.5" y="96.2">P2n0</text></g><g class="mark" tabindex="0" data-tip="Base, P1 recipe calibrated on base
+ARC-Challenge: 49.20  (n=1 seed)
+689 levels, 63 ref/tok"><title>Base, P1 recipe calibrated on base
+ARC-Challenge: 49.20  (n=1 seed)
+689 levels, 63 ref/tok</title><circle class="dot s3 hollow" cx="174.5" cy="312.9" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 recipe calibrated on base
+ARC-Challenge: 48.80  (n=1 seed)
+955 levels, 87 ref/tok"><title>Base, P2 recipe calibrated on base
+ARC-Challenge: 48.80  (n=1 seed)
+955 levels, 87 ref/tok</title><circle class="dot s3 hollow" cx="501.6" cy="315.7" r="5"/></g></svg></div><div class="pane" id="pareto-ifeval_strict_acc" hidden><p class="note">IFEval strict, higher is better. Mean ± sample std over seeds.</p><svg viewBox="0 0 760 430" class="chart" role="img" aria-label="IFEval strict against CKKS levels per token"><line class="grid" x1="58" x2="550" y1="378.0" y2="378.0"/><text class="tick" x="50" y="382.0" text-anchor="end">20</text><line class="grid" x1="58" x2="550" y1="289.5" y2="289.5"/><text class="tick" x="50" y="293.5" text-anchor="end">40</text><line class="grid" x1="58" x2="550" y1="201.0" y2="201.0"/><text class="tick" x="50" y="205.0" text-anchor="end">60</text><line class="grid" x1="58" x2="550" y1="112.5" y2="112.5"/><text class="tick" x="50" y="116.5" text-anchor="end">80</text><line class="grid" x1="58" x2="550" y1="24.0" y2="24.0"/><text class="tick" x="50" y="28.0" text-anchor="end">100</text><text class="tick" x="58.0" y="396" text-anchor="middle">600</text><text class="tick" x="181.0" y="396" text-anchor="middle">700</text><text class="tick" x="304.0" y="396" text-anchor="middle">800</text><text class="tick" x="427.0" y="396" text-anchor="middle">900</text><text class="tick" x="550.0" y="396" text-anchor="middle">1000</text><line class="axis" x1="58" x2="550" y1="378" y2="378"/><text class="axis-label" x="304.0" y="420" text-anchor="middle">CKKS levels per token (polynomial ops kept)</text><text class="axis-label" transform="translate(14 201.0) rotate(-90)" text-anchor="middle">IFEval strict (%)</text><g class="mark" tabindex="0" data-tip="Base, stock ops
+IFEval strict: 87.00 ± 1.00
+stock ops: not CKKS-evaluable"><title>Base, stock ops
+IFEval strict: 87.00 ± 1.00
+stock ops: not CKKS-evaluable</title><rect class="band s2" x="58" width="492" y="77.1" height="8.8"/><line class="ref s2" x1="58" x2="550" y1="81.5" y2="81.5"/><text class="direct" x="558" y="85.5">Base, stock ops</text></g><g class="mark" tabindex="0" data-tip="Trained, stock ops (Halo check #4)
+IFEval strict: 82.00 ± 4.58
+stock ops: not CKKS-evaluable"><title>Trained, stock ops (Halo check #4)
+IFEval strict: 82.00 ± 4.58
+stock ops: not CKKS-evaluable</title><rect class="band s1" x="58" width="492" y="83.4" height="40.6"/><line class="ref s1" x1="58" x2="550" y1="103.6" y2="103.6"/><text class="direct" x="558" y="107.6">Trained, stock ops</text></g><g class="mark" tabindex="0" data-tip="Base, P1 circuit
+IFEval strict: 35.33 ± 5.51  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Base, P1 circuit
+IFEval strict: 35.33 ± 5.51  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s2" x1="160.5" x2="160.5" y1="334.5" y2="285.8"/><line class="err s2" x1="156.5" x2="164.5" y1="334.5" y2="334.5"/><line class="err s2" x1="156.5" x2="164.5" y1="285.8" y2="285.8"/><circle class="dot s2" cx="160.5" cy="310.1" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 circuit
+IFEval strict: 36.67 ± 3.06  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Base, P2 circuit
+IFEval strict: 36.67 ± 3.06  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s2" x1="487.6" x2="487.6" y1="317.8" y2="290.7"/><line class="err s2" x1="483.6" x2="491.6" y1="317.8" y2="317.8"/><line class="err s2" x1="483.6" x2="491.6" y1="290.7" y2="290.7"/><circle class="dot s2" cx="487.6" cy="304.2" r="5"/></g><g class="mark" tabindex="0" data-tip="Trained, P1 circuit
+IFEval strict: 80.33 ± 5.13  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Trained, P1 circuit
+IFEval strict: 80.33 ± 5.13  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s1" x1="167.5" x2="167.5" y1="133.7" y2="88.3"/><line class="err s1" x1="163.5" x2="171.5" y1="133.7" y2="133.7"/><line class="err s1" x1="163.5" x2="171.5" y1="88.3" y2="88.3"/><circle class="dot s1" cx="167.5" cy="111.0" r="5"/><text class="direct" x="175.5" y="103.0">P1</text></g><g class="mark" tabindex="0" data-tip="Trained, P1.5 circuit
+IFEval strict: 76.00  (n=1 seed)
+808 levels, 74 ref/tok"><title>Trained, P1.5 circuit
+IFEval strict: 76.00  (n=1 seed)
+808 levels, 74 ref/tok</title><circle class="dot s1 hollow" cx="313.8" cy="130.2" r="5"/><text class="direct" x="321.8" y="122.2">P1.5 (n=1)</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 circuit
+IFEval strict: 78.00 ± 4.36  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Trained, P2 circuit
+IFEval strict: 78.00 ± 4.36  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s1" x1="494.6" x2="494.6" y1="140.6" y2="102.1"/><line class="err s1" x1="490.6" x2="498.6" y1="140.6" y2="140.6"/><line class="err s1" x1="490.6" x2="498.6" y1="102.1" y2="102.1"/><circle class="dot s1" cx="494.6" cy="121.4" r="5"/><text class="direct" x="502.6" y="113.4">P2</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 without Newton steps
+IFEval strict: 76.67 ± 1.53  (n=3 seeds)
+763 levels, 70 ref/tok"><title>Trained, P2 without Newton steps
+IFEval strict: 76.67 ± 1.53  (n=3 seeds)
+763 levels, 70 ref/tok</title><line class="err s1" x1="258.5" x2="258.5" y1="134.0" y2="120.5"/><line class="err s1" x1="254.5" x2="262.5" y1="134.0" y2="134.0"/><line class="err s1" x1="254.5" x2="262.5" y1="120.5" y2="120.5"/><circle class="dot s1" cx="258.5" cy="127.2" r="5"/><text class="direct" x="266.5" y="119.2">P2n0</text></g><g class="mark" tabindex="0" data-tip="Base, P1 recipe calibrated on base
+IFEval strict: 31.00  (n=1 seed)
+689 levels, 63 ref/tok"><title>Base, P1 recipe calibrated on base
+IFEval strict: 31.00  (n=1 seed)
+689 levels, 63 ref/tok</title><circle class="dot s3 hollow" cx="174.5" cy="329.3" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 recipe calibrated on base
+IFEval strict: 33.00  (n=1 seed)
+955 levels, 87 ref/tok"><title>Base, P2 recipe calibrated on base
+IFEval strict: 33.00  (n=1 seed)
+955 levels, 87 ref/tok</title><circle class="dot s3 hollow" cx="501.6" cy="320.5" r="5"/></g></svg></div><div class="pane" id="pareto-fresh_prereg_acc" hidden><p class="note">fresh_eval_v1, higher is better. Mean ± sample std over seeds.</p><svg viewBox="0 0 760 430" class="chart" role="img" aria-label="fresh_eval_v1 against CKKS levels per token"><line class="grid" x1="58" x2="550" y1="378.0" y2="378.0"/><text class="tick" x="50" y="382.0" text-anchor="end">15</text><line class="grid" x1="58" x2="550" y1="260.0" y2="260.0"/><text class="tick" x="50" y="264.0" text-anchor="end">20</text><line class="grid" x1="58" x2="550" y1="142.0" y2="142.0"/><text class="tick" x="50" y="146.0" text-anchor="end">25</text><line class="grid" x1="58" x2="550" y1="24.0" y2="24.0"/><text class="tick" x="50" y="28.0" text-anchor="end">30</text><text class="tick" x="58.0" y="396" text-anchor="middle">600</text><text class="tick" x="181.0" y="396" text-anchor="middle">700</text><text class="tick" x="304.0" y="396" text-anchor="middle">800</text><text class="tick" x="427.0" y="396" text-anchor="middle">900</text><text class="tick" x="550.0" y="396" text-anchor="middle">1000</text><line class="axis" x1="58" x2="550" y1="378" y2="378"/><text class="axis-label" x="304.0" y="420" text-anchor="middle">CKKS levels per token (polynomial ops kept)</text><text class="axis-label" transform="translate(14 201.0) rotate(-90)" text-anchor="middle">fresh_eval_v1 (%)</text><g class="mark" tabindex="0" data-tip="Base, stock ops
+fresh_eval_v1: 29.60 ± 0.00
+stock ops: not CKKS-evaluable"><title>Base, stock ops
+fresh_eval_v1: 29.60 ± 0.00
+stock ops: not CKKS-evaluable</title><line class="ref s2" x1="58" x2="550" y1="33.4" y2="33.4"/><text class="direct" x="558" y="37.4">Base, stock ops</text></g><g class="mark" tabindex="0" data-tip="Trained, stock ops (Halo check #4)
+fresh_eval_v1: 28.40 ± 0.00
+stock ops: not CKKS-evaluable"><title>Trained, stock ops (Halo check #4)
+fresh_eval_v1: 28.40 ± 0.00
+stock ops: not CKKS-evaluable</title><line class="ref s1" x1="58" x2="550" y1="61.8" y2="61.8"/><text class="direct" x="558" y="65.8">Trained, stock ops</text></g><g class="mark" tabindex="0" data-tip="Base, P1 circuit
+fresh_eval_v1: 19.20 ± 0.00  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Base, P1 circuit
+fresh_eval_v1: 19.20 ± 0.00  (n=3 seeds)
+689 levels, 63 ref/tok</title><circle class="dot s2" cx="160.5" cy="278.9" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 circuit
+fresh_eval_v1: 20.40 ± 0.00  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Base, P2 circuit
+fresh_eval_v1: 20.40 ± 0.00  (n=3 seeds)
+955 levels, 87 ref/tok</title><circle class="dot s2" cx="487.6" cy="250.6" r="5"/></g><g class="mark" tabindex="0" data-tip="Trained, P1 circuit
+fresh_eval_v1: 25.60 ± 0.00  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Trained, P1 circuit
+fresh_eval_v1: 25.60 ± 0.00  (n=3 seeds)
+689 levels, 63 ref/tok</title><circle class="dot s1" cx="167.5" cy="127.8" r="5"/><text class="direct" x="175.5" y="119.8">P1</text></g><g class="mark" tabindex="0" data-tip="Trained, P1.5 circuit
+fresh_eval_v1: 25.20  (n=1 seed)
+808 levels, 74 ref/tok"><title>Trained, P1.5 circuit
+fresh_eval_v1: 25.20  (n=1 seed)
+808 levels, 74 ref/tok</title><circle class="dot s1 hollow" cx="313.8" cy="137.3" r="5"/><text class="direct" x="321.8" y="129.3">P1.5 (n=1)</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 circuit
+fresh_eval_v1: 25.60 ± 0.00  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Trained, P2 circuit
+fresh_eval_v1: 25.60 ± 0.00  (n=3 seeds)
+955 levels, 87 ref/tok</title><circle class="dot s1" cx="494.6" cy="127.8" r="5"/><text class="direct" x="502.6" y="119.8">P2</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 without Newton steps
+fresh_eval_v1: 21.60 ± 0.00  (n=3 seeds)
+763 levels, 70 ref/tok"><title>Trained, P2 without Newton steps
+fresh_eval_v1: 21.60 ± 0.00  (n=3 seeds)
+763 levels, 70 ref/tok</title><circle class="dot s1" cx="258.5" cy="222.2" r="5"/><text class="direct" x="266.5" y="214.2">P2n0</text></g><g class="mark" tabindex="0" data-tip="Base, P1 recipe calibrated on base
+fresh_eval_v1: 16.00  (n=1 seed)
+689 levels, 63 ref/tok"><title>Base, P1 recipe calibrated on base
+fresh_eval_v1: 16.00  (n=1 seed)
+689 levels, 63 ref/tok</title><circle class="dot s3 hollow" cx="174.5" cy="354.4" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 recipe calibrated on base
+fresh_eval_v1: 15.20  (n=1 seed)
+955 levels, 87 ref/tok"><title>Base, P2 recipe calibrated on base
+fresh_eval_v1: 15.20  (n=1 seed)
+955 levels, 87 ref/tok</title><circle class="dot s3 hollow" cx="501.6" cy="373.3" r="5"/></g></svg></div><div class="pane" id="pareto-wikitext103_ppl" hidden><p class="note">WikiText-103 ppl, lower is better. Mean ± sample std over seeds.</p><svg viewBox="0 0 760 430" class="chart" role="img" aria-label="WikiText-103 ppl against CKKS levels per token"><line class="grid" x1="58" x2="550" y1="378.0" y2="378.0"/><text class="tick" x="50" y="382.0" text-anchor="end">12</text><line class="grid" x1="58" x2="550" y1="289.5" y2="289.5"/><text class="tick" x="50" y="293.5" text-anchor="end">14</text><line class="grid" x1="58" x2="550" y1="201.0" y2="201.0"/><text class="tick" x="50" y="205.0" text-anchor="end">16</text><line class="grid" x1="58" x2="550" y1="112.5" y2="112.5"/><text class="tick" x="50" y="116.5" text-anchor="end">18</text><line class="grid" x1="58" x2="550" y1="24.0" y2="24.0"/><text class="tick" x="50" y="28.0" text-anchor="end">20</text><text class="tick" x="58.0" y="396" text-anchor="middle">600</text><text class="tick" x="181.0" y="396" text-anchor="middle">700</text><text class="tick" x="304.0" y="396" text-anchor="middle">800</text><text class="tick" x="427.0" y="396" text-anchor="middle">900</text><text class="tick" x="550.0" y="396" text-anchor="middle">1000</text><line class="axis" x1="58" x2="550" y1="378" y2="378"/><text class="axis-label" x="304.0" y="420" text-anchor="middle">CKKS levels per token (polynomial ops kept)</text><text class="axis-label" transform="translate(14 201.0) rotate(-90)" text-anchor="middle">WikiText-103 ppl</text><g class="mark" tabindex="0" data-tip="Base, stock ops
+WikiText-103 ppl: 13.52 ± 0.17
+stock ops: not CKKS-evaluable"><title>Base, stock ops
+WikiText-103 ppl: 13.52 ± 0.17
+stock ops: not CKKS-evaluable</title><rect class="band s2" x="58" width="492" y="303.2" height="14.8"/><line class="ref s2" x1="58" x2="550" y1="310.7" y2="310.7"/><text class="direct" x="558" y="314.7">Base, stock ops</text></g><g class="mark" tabindex="0" data-tip="Trained, stock ops (Halo check #4)
+WikiText-103 ppl: 13.86 ± 0.16
+stock ops: not CKKS-evaluable"><title>Trained, stock ops (Halo check #4)
+WikiText-103 ppl: 13.86 ± 0.16
+stock ops: not CKKS-evaluable</title><rect class="band s1" x="58" width="492" y="288.8" height="13.9"/><line class="ref s1" x1="58" x2="550" y1="295.8" y2="295.8"/><text class="direct" x="558" y="299.8">Trained, stock ops</text></g><g class="mark" tabindex="0" data-tip="Trained, P1 circuit
+WikiText-103 ppl: 14.31 ± 0.19  (n=3 seeds)
+689 levels, 63 ref/tok"><title>Trained, P1 circuit
+WikiText-103 ppl: 14.31 ± 0.19  (n=3 seeds)
+689 levels, 63 ref/tok</title><line class="err s1" x1="167.5" x2="167.5" y1="284.1" y2="267.6"/><line class="err s1" x1="163.5" x2="171.5" y1="284.1" y2="284.1"/><line class="err s1" x1="163.5" x2="171.5" y1="267.6" y2="267.6"/><circle class="dot s1" cx="167.5" cy="275.9" r="5"/><text class="direct" x="175.5" y="267.9">P1</text></g><g class="mark" tabindex="0" data-tip="Trained, P1.5 circuit
+WikiText-103 ppl: 14.12  (n=1 seed)
+808 levels, 74 ref/tok"><title>Trained, P1.5 circuit
+WikiText-103 ppl: 14.12  (n=1 seed)
+808 levels, 74 ref/tok</title><circle class="dot s1 hollow" cx="313.8" cy="284.3" r="5"/><text class="direct" x="321.8" y="276.3">P1.5 (n=1)</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 circuit
+WikiText-103 ppl: 14.34 ± 0.19  (n=3 seeds)
+955 levels, 87 ref/tok"><title>Trained, P2 circuit
+WikiText-103 ppl: 14.34 ± 0.19  (n=3 seeds)
+955 levels, 87 ref/tok</title><line class="err s1" x1="494.6" x2="494.6" y1="283.1" y2="266.3"/><line class="err s1" x1="490.6" x2="498.6" y1="283.1" y2="283.1"/><line class="err s1" x1="490.6" x2="498.6" y1="266.3" y2="266.3"/><circle class="dot s1" cx="494.6" cy="274.7" r="5"/><text class="direct" x="502.6" y="266.7">P2</text></g><g class="mark" tabindex="0" data-tip="Trained, P2 without Newton steps
+WikiText-103 ppl: 14.63 ± 0.18  (n=3 seeds)
+763 levels, 70 ref/tok"><title>Trained, P2 without Newton steps
+WikiText-103 ppl: 14.63 ± 0.18  (n=3 seeds)
+763 levels, 70 ref/tok</title><line class="err s1" x1="258.5" x2="258.5" y1="269.6" y2="253.5"/><line class="err s1" x1="254.5" x2="262.5" y1="269.6" y2="269.6"/><line class="err s1" x1="254.5" x2="262.5" y1="253.5" y2="253.5"/><circle class="dot s1" cx="258.5" cy="261.6" r="5"/><text class="direct" x="266.5" y="253.6">P2n0</text></g><g class="mark" tabindex="0" data-tip="Base, P1 recipe calibrated on base
+WikiText-103 ppl: 18.56  (n=1 seed)
+689 levels, 63 ref/tok"><title>Base, P1 recipe calibrated on base
+WikiText-103 ppl: 18.56  (n=1 seed)
+689 levels, 63 ref/tok</title><circle class="dot s3 hollow" cx="174.5" cy="87.8" r="5"/></g><g class="mark" tabindex="0" data-tip="Base, P2 recipe calibrated on base
+WikiText-103 ppl: 17.61  (n=1 seed)
+955 levels, 87 ref/tok"><title>Base, P2 recipe calibrated on base
+WikiText-103 ppl: 17.61  (n=1 seed)
+955 levels, 87 ref/tok</title><circle class="dot s3 hollow" cx="501.6" cy="129.6" r="5"/></g></svg><p class="note">Not plotted, undefined on this metric: Base, P1 circuit; Base, P2 circuit.</p></div>
+  <details><summary>Table view</summary><div class="scroll"><table><thead><tr><th>Model / circuit</th><th>Seeds</th><th class="num">CKKS levels</th><th class="num">Ref/tok</th><th class="num">Composite</th><th class="num">GSM8K</th><th class="num">ARC-Challenge</th><th class="num">IFEval strict</th><th class="num">fresh_eval_v1</th><th class="num">WikiText-103 ppl</th></tr></thead><tbody><tr><td>Base, stock ops</td><td>0,1,2</td><td class="num">-</td><td class="num">-</td><td class="num">72.69 ± 1.26</td><td class="num">90.17 ± 1.26</td><td class="num">84.00 ± 3.20</td><td class="num">87.00 ± 1.00</td><td class="num">29.60 ± 0.00</td><td class="num">13.52 ± 0.17</td></tr><tr><td>Trained, stock ops (Halo check #4)</td><td>0,1,2</td><td class="num">-</td><td class="num">-</td><td class="num">70.86 ± 1.72</td><td class="num">89.83 ± 1.53</td><td class="num">83.20 ± 2.62</td><td class="num">82.00 ± 4.58</td><td class="num">28.40 ± 0.00</td><td class="num">13.86 ± 0.16</td></tr><tr><td>Base, P1 circuit</td><td>0,1,2</td><td class="num">689</td><td class="num">63</td><td class="num">39.92 ± 1.10</td><td class="num">54.33 ± 5.53</td><td class="num">50.80 ± 0.69</td><td class="num">35.33 ± 5.51</td><td class="num">19.20 ± 0.00</td><td class="num">undefined</td></tr><tr><td>Base, P2 circuit</td><td>0,1,2</td><td class="num">955</td><td class="num">87</td><td class="num">40.48 ± 1.22</td><td class="num">53.50 ± 4.09</td><td class="num">51.33 ± 1.40</td><td class="num">36.67 ± 3.06</td><td class="num">20.40 ± 0.00</td><td class="num">undefined</td></tr><tr><td>Trained, P1 circuit</td><td>0,1,2</td><td class="num">689</td><td class="num">63</td><td class="num">67.79 ± 1.14</td><td class="num">85.50 ± 2.29</td><td class="num">79.73 ± 2.66</td><td class="num">80.33 ± 5.13</td><td class="num">25.60 ± 0.00</td><td class="num">14.31 ± 0.19</td></tr><tr><td>Trained, P1.5 circuit</td><td>0</td><td class="num">808</td><td class="num">74</td><td class="num">67.67</td><td class="num">87.50</td><td class="num">82.00</td><td class="num">76.00</td><td class="num">25.20</td><td class="num">14.12</td></tr><tr><td>Trained, P2 circuit</td><td>0,1,2</td><td class="num">955</td><td class="num">87</td><td class="num">67.28 ± 1.38</td><td class="num">86.17 ± 0.29</td><td class="num">79.33 ± 3.06</td><td class="num">78.00 ± 4.36</td><td class="num">25.60 ± 0.00</td><td class="num">14.34 ± 0.19</td></tr><tr><td>Trained, P2 without Newton steps</td><td>0,1,2</td><td class="num">763</td><td class="num">70</td><td class="num">65.69 ± 0.56</td><td class="num">85.83 ± 1.76</td><td class="num">78.67 ± 2.41</td><td class="num">76.67 ± 1.53</td><td class="num">21.60 ± 0.00</td><td class="num">14.63 ± 0.18</td></tr><tr><td>Base, P1 recipe calibrated on base</td><td>0</td><td class="num">689</td><td class="num">63</td><td class="num">36.80</td><td class="num">51.00</td><td class="num">49.20</td><td class="num">31.00</td><td class="num">16.00</td><td class="num">18.56</td></tr><tr><td>Base, P2 recipe calibrated on base</td><td>0</td><td class="num">955</td><td class="num">87</td><td class="num">38.38</td><td class="num">56.50</td><td class="num">48.80</td><td class="num">33.00</td><td class="num">15.20</td><td class="num">17.61</td></tr></tbody></table></div></details>
+</section>
+
+<section id="latency">
+  <h2>Encrypted latency on one H100</h2>
+  <p class="lede">Seconds per generated token for one encrypted token through all 42 layers, with the periodic Mamba state refresh amortized. Speedup is against the first row.</p>
+  <div class="legend"><span class="k1">HEonGPU</span><span class="k3">Cheddar</span><span class="hatched">measured 42-layer wall-clock run</span></div>
+  <div class="chart-box"><svg viewBox="0 0 760 376" class="chart" role="img" aria-label="Seconds per token by verifier configuration"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatch" x1="0" y1="0" x2="0" y2="6"/></pattern></defs><line class="grid" x1="250.0" x2="250.0" y1="12" y2="336"/><text class="tick" x="250.0" y="352" text-anchor="middle">0</text><line class="grid" x1="356.7" x2="356.7" y1="12" y2="336"/><text class="tick" x="356.7" y="352" text-anchor="middle">50</text><line class="grid" x1="463.3" x2="463.3" y1="12" y2="336"/><text class="tick" x="463.3" y="352" text-anchor="middle">100</text><line class="grid" x1="570.0" x2="570.0" y1="12" y2="336"/><text class="tick" x="570.0" y="352" text-anchor="middle">150</text><text class="axis-label" x="410.0" y="372" text-anchor="middle">seconds per token, one H100, Mamba state refresh amortized</text><g class="mark" tabindex="0" data-tip="P1c, channel-major Mamba packing
+HEonGPU, sum of measured per-layer latencies
+129.3 s/token with state refresh, 68.6 s online
+765 bootstraps/token, 1.00x vs first row, commit 58d716cd"><title>P1c, channel-major Mamba packing
+HEonGPU, sum of measured per-layer latencies
+129.3 s/token with state refresh, 68.6 s online
+765 bootstraps/token, 1.00x vs first row, commit 58d716cd</title><text class="label" x="240" y="34.0" text-anchor="end">P1c, channel-major Mamba packing</text><rect class="bar s1" x="250" y="18" width="275.9" height="24" rx="3"/><text class="value" x="533.9" y="34.0">129.3 s · 765 boots · 1.00×</text></g><g class="mark" tabindex="0" data-tip="P1c, state-major Mamba packing
+HEonGPU, sum of measured per-layer latencies
+49.7 s/token with state refresh, 35.2 s online
+308 bootstraps/token, 2.60x vs first row, commit 080b3252"><title>P1c, state-major Mamba packing
+HEonGPU, sum of measured per-layer latencies
+49.7 s/token with state refresh, 35.2 s online
+308 bootstraps/token, 2.60x vs first row, commit 080b3252</title><text class="label" x="240" y="70.0" text-anchor="end">P1c, state-major Mamba packing</text><rect class="bar s1" x="250" y="54" width="106.1" height="24" rx="3"/><text class="value" x="364.1" y="70.0">49.7 s · 308 boots · 2.60×</text></g><g class="mark" tabindex="0" data-tip="P1c, slim boot + pre-compensation
+HEonGPU, sum of measured per-layer latencies
+31.1 s/token with state refresh, 26.7 s online
+175 bootstraps/token, 4.16x vs first row, commit dc0184e6"><title>P1c, slim boot + pre-compensation
+HEonGPU, sum of measured per-layer latencies
+31.1 s/token with state refresh, 26.7 s online
+175 bootstraps/token, 4.16x vs first row, commit dc0184e6</title><text class="label" x="240" y="106.0" text-anchor="end">P1c, slim boot + pre-compensation</text><rect class="bar s1" x="250" y="90" width="66.3" height="24" rx="3"/><text class="value" x="324.3" y="106.0">31.1 s · 175 boots · 4.16×</text></g><g class="mark" tabindex="0" data-tip="P2 circuit, pilot weights
+HEonGPU, sum of measured per-layer latencies
+37.3 s/token with state refresh, 32.9 s online
+175 bootstraps/token, 3.46x vs first row, commit dc0184e6"><title>P2 circuit, pilot weights
+HEonGPU, sum of measured per-layer latencies
+37.3 s/token with state refresh, 32.9 s online
+175 bootstraps/token, 3.46x vs first row, commit dc0184e6</title><text class="label" x="240" y="142.0" text-anchor="end">P2 circuit, pilot weights</text><rect class="bar s1" x="250" y="126" width="79.7" height="24" rx="3"/><text class="value" x="337.7" y="142.0">37.3 s · 175 boots · 3.46×</text></g><g class="mark" tabindex="0" data-tip="P2, submitted weights
+HEonGPU, sum of measured per-layer latencies
+36.0 s/token with state refresh, 31.7 s online
+175 bootstraps/token, 3.59x vs first row, commit 028bf61e"><title>P2, submitted weights
+HEonGPU, sum of measured per-layer latencies
+36.0 s/token with state refresh, 31.7 s online
+175 bootstraps/token, 3.59x vs first row, commit 028bf61e</title><text class="label" x="240" y="178.0" text-anchor="end">P2, submitted weights</text><rect class="bar s1" x="250" y="162" width="76.9" height="24" rx="3"/><text class="value" x="334.9" y="178.0">36.0 s · 175 boots · 3.59×</text></g><g class="mark" tabindex="0" data-tip="P2 without Newton steps
+HEonGPU, sum of measured per-layer latencies
+37.9 s/token with state refresh, 33.5 s online
+175 bootstraps/token, 3.42x vs first row, commit 028bf61e"><title>P2 without Newton steps
+HEonGPU, sum of measured per-layer latencies
+37.9 s/token with state refresh, 33.5 s online
+175 bootstraps/token, 3.42x vs first row, commit 028bf61e</title><text class="label" x="240" y="214.0" text-anchor="end">P2 without Newton steps</text><rect class="bar s1" x="250" y="198" width="80.8" height="24" rx="3"/><text class="value" x="338.8" y="214.0">37.9 s · 175 boots · 3.42×</text></g><g class="mark" tabindex="0" data-tip="Measured 42-layer run (P2, submitted)
+HEonGPU, measured 42-layer encrypted run, on-GPU bf16 weights, just-in-time diagonals
+40.2 s/token with state refresh, 35.8 s online
+216 bootstraps/token, 3.22x vs first row, commit 028bf61e"><title>Measured 42-layer run (P2, submitted)
+HEonGPU, measured 42-layer encrypted run, on-GPU bf16 weights, just-in-time diagonals
+40.2 s/token with state refresh, 35.8 s online
+216 bootstraps/token, 3.22x vs first row, commit 028bf61e</title><text class="label" x="240" y="250.0" text-anchor="end">Measured 42-layer run (P2, submitted)</text><rect class="bar s1" x="250" y="234" width="85.8" height="24" rx="3"/><rect fill="url(#hatch)" x="250" y="234" width="85.8" height="24" rx="3"/><text class="value" x="343.8" y="250.0">40.2 s · 216 boots · 3.22×</text></g><g class="mark" tabindex="0" data-tip="Cheddar port, P2, h=192 secret
+Cheddar, sum of measured per-layer latencies
+17.4 s/token with state refresh, 16.2 s online
+168 bootstraps/token, 7.42x vs first row, commit -"><title>Cheddar port, P2, h=192 secret
+Cheddar, sum of measured per-layer latencies
+17.4 s/token with state refresh, 16.2 s online
+168 bootstraps/token, 7.42x vs first row, commit -</title><text class="label" x="240" y="286.0" text-anchor="end">Cheddar port, P2, h=192 secret</text><rect class="bar s3" x="250" y="270" width="37.2" height="24" rx="3"/><text class="value strong" x="295.2" y="286.0">17.4 s · 168 boots · 7.42×</text></g><g class="mark" tabindex="0" data-tip="Cheddar port, P2, dense secret
+Cheddar, sum of measured per-layer latencies
+17.7 s/token with state refresh, 16.4 s online
+168 bootstraps/token, 7.31x vs first row, commit -"><title>Cheddar port, P2, dense secret
+Cheddar, sum of measured per-layer latencies
+17.7 s/token with state refresh, 16.4 s online
+168 bootstraps/token, 7.31x vs first row, commit -</title><text class="label" x="240" y="322.0" text-anchor="end">Cheddar port, P2, dense secret</text><rect class="bar s3" x="250" y="306" width="37.7" height="24" rx="3"/><text class="value" x="295.7" y="322.0">17.7 s · 168 boots · 7.31×</text></g><line class="axis" x1="250" x2="250" y1="12" y2="336"/></svg></div>
+  <details><summary>Table view</summary><div class="scroll"><table><thead><tr><th>Configuration</th><th>Library</th><th>Source</th><th class="num">online s</th><th class="num">+ state refresh s</th><th class="num">boots/token</th><th class="num">speedup</th><th>commit</th></tr></thead><tbody><tr><td>P1c, channel-major Mamba packing</td><td>HEonGPU</td><td>sum of measured per-layer latencies</td><td class="num">68.6</td><td class="num">129.3</td><td class="num">765</td><td class="num">1.00×</td><td><code>58d716cd</code></td></tr><tr><td>P1c, state-major Mamba packing</td><td>HEonGPU</td><td>sum of measured per-layer latencies</td><td class="num">35.2</td><td class="num">49.7</td><td class="num">308</td><td class="num">2.60×</td><td><code>080b3252</code></td></tr><tr><td>P1c, slim boot + pre-compensation</td><td>HEonGPU</td><td>sum of measured per-layer latencies</td><td class="num">26.7</td><td class="num">31.1</td><td class="num">175</td><td class="num">4.16×</td><td><code>dc0184e6</code></td></tr><tr><td>P2 circuit, pilot weights</td><td>HEonGPU</td><td>sum of measured per-layer latencies</td><td class="num">32.9</td><td class="num">37.3</td><td class="num">175</td><td class="num">3.46×</td><td><code>dc0184e6</code></td></tr><tr><td>P2, submitted weights</td><td>HEonGPU</td><td>sum of measured per-layer latencies</td><td class="num">31.7</td><td class="num">36.0</td><td class="num">175</td><td class="num">3.59×</td><td><code>028bf61e</code></td></tr><tr><td>P2 without Newton steps</td><td>HEonGPU</td><td>sum of measured per-layer latencies</td><td class="num">33.5</td><td class="num">37.9</td><td class="num">175</td><td class="num">3.42×</td><td><code>028bf61e</code></td></tr><tr><td>Measured 42-layer run (P2, submitted)</td><td>HEonGPU</td><td>measured 42-layer encrypted run, on-GPU bf16 weights, just-in-time diagonals</td><td class="num">35.8</td><td class="num">40.2</td><td class="num">216</td><td class="num">3.22×</td><td><code>028bf61e</code></td></tr><tr><td>Cheddar port, P2, h=192 secret</td><td>Cheddar</td><td>sum of measured per-layer latencies</td><td class="num">16.2</td><td class="num">17.4</td><td class="num">168</td><td class="num">7.42×</td><td><code>-</code></td></tr><tr><td>Cheddar port, P2, dense secret</td><td>Cheddar</td><td>sum of measured per-layer latencies</td><td class="num">16.4</td><td class="num">17.7</td><td class="num">168</td><td class="num">7.31×</td><td><code>-</code></td></tr></tbody></table></div></details>
+</section>
+
+<section id="trajectory">
+  <h2>Error through all 42 encrypted layers</h2>
+  <p class="lede">42 layers, 146 bootstraps and 244,736 just-in-time diagonal encodes per token, 84 bf16 weight matrices (5.9 GiB) resident on the GPU; HEonGPU slim(14), N = 2^16, NVIDIA H100 80GB HBM3. Each layer's decrypted output against the PyTorch reference, next to the same code run in exact arithmetic on the same fixtures. Where the two lines meet, CKKS noise is not the limiting error.</p>
+  <div class="legend"><span class="k1">H100, encrypted</span><span class="k2">exact-arithmetic stand-in</span><span class="ring">misses the per-block gate</span></div>
+  <div class="tabs" role="tablist"><button type="button" role="tab" aria-selected="true" data-pane="traj-rel_l2">relative L2</button><button type="button" role="tab" aria-selected="false" data-pane="traj-max_abs">max abs</button></div>
+  <div class="pane" id="traj-rel_l2"><svg viewBox="0 0 760 380" class="chart" role="img" aria-label="Per-layer relative L2 error, layers 0 to 41"><line class="grid" x1="64" x2="736" y1="306.0" y2="306.0"/><text class="tick" x="56" y="310.0" text-anchor="end">1e-6</text><line class="grid" x1="64" x2="736" y1="210.7" y2="210.7"/><text class="tick" x="56" y="214.7" text-anchor="end">1e-5</text><line class="grid" x1="64" x2="736" y1="115.3" y2="115.3"/><text class="tick" x="56" y="119.3" text-anchor="end">1e-4</text><line class="grid" x1="64" x2="736" y1="20.0" y2="20.0"/><text class="tick" x="56" y="24.0" text-anchor="end">1e-3</text><line class="tol" x1="64" x2="736" y1="115.3" y2="115.3"/><text class="direct" x="70" y="109.3">per-block gate 1.0e-4</text><path class="line s2" d="M72.0,232.6 L88.0,119.2 L104.0,136.9 L120.0,109.3 L136.0,123.5 L152.0,116.9 L168.0,133.0 L184.0,144.8 L200.0,117.6 L216.0,126.7 L232.0,106.2 L248.0,125.8 L264.0,125.5 L280.0,121.8 L296.0,124.9 L312.0,126.0 L328.0,133.9 L344.0,136.3 L360.0,136.3 L376.0,139.5 L392.0,140.9 L408.0,145.0 L424.0,146.6 L440.0,153.6 L456.0,151.0 L472.0,150.8 L488.0,150.2 L504.0,149.8 L520.0,152.0 L536.0,144.4 L552.0,150.7 L568.0,157.9 L584.0,155.8 L600.0,151.8 L616.0,154.5 L632.0,156.2 L648.0,160.6 L664.0,156.7 L680.0,159.9 L696.0,86.3 L712.0,97.1 L728.0,91.4"/><path class="line s1" d="M72.0,174.4 L88.0,118.2 L104.0,133.6 L120.0,108.5 L136.0,121.6 L152.0,114.8 L168.0,129.4 L184.0,140.2 L200.0,116.0 L216.0,125.1 L232.0,105.6 L248.0,125.3 L264.0,125.0 L280.0,121.7 L296.0,124.2 L312.0,125.7 L328.0,116.9 L344.0,118.6 L360.0,118.5 L376.0,120.8 L392.0,122.7 L408.0,126.2 L424.0,128.7 L440.0,134.9 L456.0,132.9 L472.0,133.9 L488.0,129.2 L504.0,131.0 L520.0,131.7 L536.0,129.4 L552.0,134.3 L568.0,133.9 L584.0,134.3 L600.0,138.9 L616.0,142.0 L632.0,143.7 L648.0,147.8 L664.0,145.6 L680.0,148.9 L696.0,85.9 L712.0,96.6 L728.0,91.3"/><g class="mark" tabindex="0" data-tip="layer 0 (mamba): passes the per-block gate
+H100 relative L2 error: 2.4e-5
+exact-arithmetic stand-in: 5.9e-6
+output max abs 0.37; 1.03 s, 4 bootstraps"><title>layer 0 (mamba): passes the per-block gate
+H100 relative L2 error: 2.4e-5
+exact-arithmetic stand-in: 5.9e-6
+output max abs 0.37; 1.03 s, 4 bootstraps</title><rect class="hit" x="65.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="72.0" cy="232.6" r="2.5"/><circle class="dot s1" cx="72.0" cy="174.4" r="4"/><text class="glyph" x="72.0" y="322" text-anchor="middle">M</text><text class="tick" x="72.0" y="338" text-anchor="middle">0</text></g><g class="mark" tabindex="0" data-tip="layer 1 (mlp): passes the per-block gate
+H100 relative L2 error: 9.3e-5
+exact-arithmetic stand-in: 9.1e-5
+output max abs 0.379; 0.58 s, 2 bootstraps"><title>layer 1 (mlp): passes the per-block gate
+H100 relative L2 error: 9.3e-5
+exact-arithmetic stand-in: 9.1e-5
+output max abs 0.379; 0.58 s, 2 bootstraps</title><rect class="hit" x="81.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="88.0" cy="119.2" r="2.5"/><circle class="dot s1" cx="88.0" cy="118.2" r="4"/><text class="glyph" x="88.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 2 (mamba): passes the per-block gate
+H100 relative L2 error: 6.4e-5
+exact-arithmetic stand-in: 5.9e-5
+output max abs 0.849; 1.09 s, 5 bootstraps"><title>layer 2 (mamba): passes the per-block gate
+H100 relative L2 error: 6.4e-5
+exact-arithmetic stand-in: 5.9e-5
+output max abs 0.849; 1.09 s, 5 bootstraps</title><rect class="hit" x="97.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="104.0" cy="136.9" r="2.5"/><circle class="dot s1" cx="104.0" cy="133.6" r="4"/><text class="glyph" x="104.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 3 (mlp): passes the per-block gate
+H100 relative L2 error: 1.2e-4
+exact-arithmetic stand-in: 1.2e-4
+output max abs 0.8; 0.57 s, 2 bootstraps"><title>layer 3 (mlp): passes the per-block gate
+H100 relative L2 error: 1.2e-4
+exact-arithmetic stand-in: 1.2e-4
+output max abs 0.8; 0.57 s, 2 bootstraps</title><rect class="hit" x="113.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="120.0" cy="109.3" r="2.5"/><circle class="dot s1" cx="120.0" cy="108.5" r="4"/><text class="glyph" x="120.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 4 (mamba): passes the per-block gate
+H100 relative L2 error: 8.6e-5
+exact-arithmetic stand-in: 8.2e-5
+output max abs 1.39; 1.09 s, 5 bootstraps"><title>layer 4 (mamba): passes the per-block gate
+H100 relative L2 error: 8.6e-5
+exact-arithmetic stand-in: 8.2e-5
+output max abs 1.39; 1.09 s, 5 bootstraps</title><rect class="hit" x="129.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="136.0" cy="123.5" r="2.5"/><circle class="dot s1" cx="136.0" cy="121.6" r="4"/><text class="glyph" x="136.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 5 (mlp): passes the per-block gate
+H100 relative L2 error: 1.0e-4
+exact-arithmetic stand-in: 9.6e-5
+output max abs 0.927; 0.57 s, 2 bootstraps"><title>layer 5 (mlp): passes the per-block gate
+H100 relative L2 error: 1.0e-4
+exact-arithmetic stand-in: 9.6e-5
+output max abs 0.927; 0.57 s, 2 bootstraps</title><rect class="hit" x="145.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="152.0" cy="116.9" r="2.5"/><circle class="dot s1" cx="152.0" cy="114.8" r="4"/><text class="glyph" x="152.0" y="322" text-anchor="middle">–</text><text class="tick" x="152.0" y="338" text-anchor="middle">5</text></g><g class="mark" tabindex="0" data-tip="layer 6 (mamba): passes the per-block gate
+H100 relative L2 error: 7.1e-5
+exact-arithmetic stand-in: 6.5e-5
+output max abs 1.55; 1.09 s, 5 bootstraps"><title>layer 6 (mamba): passes the per-block gate
+H100 relative L2 error: 7.1e-5
+exact-arithmetic stand-in: 6.5e-5
+output max abs 1.55; 1.09 s, 5 bootstraps</title><rect class="hit" x="161.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="168.0" cy="133.0" r="2.5"/><circle class="dot s1" cx="168.0" cy="129.4" r="4"/><text class="glyph" x="168.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 7 (mamba): passes the per-block gate
+H100 relative L2 error: 5.5e-5
+exact-arithmetic stand-in: 4.9e-5
+output max abs 2.98; 1.11 s, 5 bootstraps"><title>layer 7 (mamba): passes the per-block gate
+H100 relative L2 error: 5.5e-5
+exact-arithmetic stand-in: 4.9e-5
+output max abs 2.98; 1.11 s, 5 bootstraps</title><rect class="hit" x="177.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="184.0" cy="144.8" r="2.5"/><circle class="dot s1" cx="184.0" cy="140.2" r="4"/><text class="glyph" x="184.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 8 (mlp): passes the per-block gate
+H100 relative L2 error: 9.8e-5
+exact-arithmetic stand-in: 9.5e-5
+output max abs 2.4; 0.58 s, 2 bootstraps"><title>layer 8 (mlp): passes the per-block gate
+H100 relative L2 error: 9.8e-5
+exact-arithmetic stand-in: 9.5e-5
+output max abs 2.4; 0.58 s, 2 bootstraps</title><rect class="hit" x="193.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="200.0" cy="117.6" r="2.5"/><circle class="dot s1" cx="200.0" cy="116.0" r="4"/><text class="glyph" x="200.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 9 (mamba): passes the per-block gate
+H100 relative L2 error: 7.9e-5
+exact-arithmetic stand-in: 7.6e-5
+output max abs 3.83; 1.10 s, 5 bootstraps"><title>layer 9 (mamba): passes the per-block gate
+H100 relative L2 error: 7.9e-5
+exact-arithmetic stand-in: 7.6e-5
+output max abs 3.83; 1.10 s, 5 bootstraps</title><rect class="hit" x="209.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="216.0" cy="126.7" r="2.5"/><circle class="dot s1" cx="216.0" cy="125.1" r="4"/><text class="glyph" x="216.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 10 (mlp): misses the per-block gate
+H100 relative L2 error: 1.3e-4
+exact-arithmetic stand-in: 1.2e-4
+output max abs 4.7; 0.58 s, 2 bootstraps"><title>layer 10 (mlp): misses the per-block gate
+H100 relative L2 error: 1.3e-4
+exact-arithmetic stand-in: 1.2e-4
+output max abs 4.7; 0.58 s, 2 bootstraps</title><rect class="hit" x="225.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="232.0" cy="106.2" r="2.5"/><circle class="dot s1" cx="232.0" cy="105.6" r="4"/><circle class="fail" cx="232.0" cy="105.6" r="7.5"/><text class="glyph" x="232.0" y="322" text-anchor="middle">–</text><text class="tick" x="232.0" y="338" text-anchor="middle">10</text></g><g class="mark" tabindex="0" data-tip="layer 11 (mamba): passes the per-block gate
+H100 relative L2 error: 7.9e-5
+exact-arithmetic stand-in: 7.8e-5
+output max abs 13.7; 1.10 s, 5 bootstraps"><title>layer 11 (mamba): passes the per-block gate
+H100 relative L2 error: 7.9e-5
+exact-arithmetic stand-in: 7.8e-5
+output max abs 13.7; 1.10 s, 5 bootstraps</title><rect class="hit" x="241.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="248.0" cy="125.8" r="2.5"/><circle class="dot s1" cx="248.0" cy="125.3" r="4"/><text class="glyph" x="248.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 12 (attention): passes the per-block gate
+H100 relative L2 error: 7.9e-5
+exact-arithmetic stand-in: 7.8e-5
+output max abs 12.7; 0.89 s, 2 bootstraps"><title>layer 12 (attention): passes the per-block gate
+H100 relative L2 error: 7.9e-5
+exact-arithmetic stand-in: 7.8e-5
+output max abs 12.7; 0.89 s, 2 bootstraps</title><rect class="hit" x="257.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="264.0" cy="125.5" r="2.5"/><circle class="dot s1" cx="264.0" cy="125.0" r="4"/><text class="glyph" x="264.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 13 (mlp): passes the per-block gate
+H100 relative L2 error: 8.6e-5
+exact-arithmetic stand-in: 8.6e-5
+output max abs 10.9; 0.56 s, 2 bootstraps"><title>layer 13 (mlp): passes the per-block gate
+H100 relative L2 error: 8.6e-5
+exact-arithmetic stand-in: 8.6e-5
+output max abs 10.9; 0.56 s, 2 bootstraps</title><rect class="hit" x="273.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="280.0" cy="121.8" r="2.5"/><circle class="dot s1" cx="280.0" cy="121.7" r="4"/><text class="glyph" x="280.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 14 (mamba): passes the per-block gate
+H100 relative L2 error: 8.1e-5
+exact-arithmetic stand-in: 7.9e-5
+output max abs 11.8; 1.09 s, 5 bootstraps"><title>layer 14 (mamba): passes the per-block gate
+H100 relative L2 error: 8.1e-5
+exact-arithmetic stand-in: 7.9e-5
+output max abs 11.8; 1.09 s, 5 bootstraps</title><rect class="hit" x="289.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="296.0" cy="124.9" r="2.5"/><circle class="dot s1" cx="296.0" cy="124.2" r="4"/><text class="glyph" x="296.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 15 (mlp): passes the per-block gate
+H100 relative L2 error: 7.8e-5
+exact-arithmetic stand-in: 7.7e-5
+output max abs 14.2; 0.56 s, 2 bootstraps"><title>layer 15 (mlp): passes the per-block gate
+H100 relative L2 error: 7.8e-5
+exact-arithmetic stand-in: 7.7e-5
+output max abs 14.2; 0.56 s, 2 bootstraps</title><rect class="hit" x="305.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="312.0" cy="126.0" r="2.5"/><circle class="dot s1" cx="312.0" cy="125.7" r="4"/><text class="glyph" x="312.0" y="322" text-anchor="middle">–</text><text class="tick" x="312.0" y="338" text-anchor="middle">15</text></g><g class="mark" tabindex="0" data-tip="layer 16 (mamba): passes the per-block gate
+H100 relative L2 error: 9.6e-5
+exact-arithmetic stand-in: 6.4e-5
+output max abs 23.5; 1.08 s, 5 bootstraps"><title>layer 16 (mamba): passes the per-block gate
+H100 relative L2 error: 9.6e-5
+exact-arithmetic stand-in: 6.4e-5
+output max abs 23.5; 1.08 s, 5 bootstraps</title><rect class="hit" x="321.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="328.0" cy="133.9" r="2.5"/><circle class="dot s1" cx="328.0" cy="116.9" r="4"/><text class="glyph" x="328.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 17 (attention): passes the per-block gate
+H100 relative L2 error: 9.2e-5
+exact-arithmetic stand-in: 6.0e-5
+output max abs 20; 0.86 s, 2 bootstraps"><title>layer 17 (attention): passes the per-block gate
+H100 relative L2 error: 9.2e-5
+exact-arithmetic stand-in: 6.0e-5
+output max abs 20; 0.86 s, 2 bootstraps</title><rect class="hit" x="337.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="344.0" cy="136.3" r="2.5"/><circle class="dot s1" cx="344.0" cy="118.6" r="4"/><text class="glyph" x="344.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 18 (mlp): passes the per-block gate
+H100 relative L2 error: 9.3e-5
+exact-arithmetic stand-in: 6.0e-5
+output max abs 19.2; 0.56 s, 2 bootstraps"><title>layer 18 (mlp): passes the per-block gate
+H100 relative L2 error: 9.3e-5
+exact-arithmetic stand-in: 6.0e-5
+output max abs 19.2; 0.56 s, 2 bootstraps</title><rect class="hit" x="353.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="360.0" cy="136.3" r="2.5"/><circle class="dot s1" cx="360.0" cy="118.5" r="4"/><text class="glyph" x="360.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 19 (mamba): passes the per-block gate
+H100 relative L2 error: 8.8e-5
+exact-arithmetic stand-in: 5.6e-5
+output max abs 22.2; 1.07 s, 5 bootstraps"><title>layer 19 (mamba): passes the per-block gate
+H100 relative L2 error: 8.8e-5
+exact-arithmetic stand-in: 5.6e-5
+output max abs 22.2; 1.07 s, 5 bootstraps</title><rect class="hit" x="369.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="376.0" cy="139.5" r="2.5"/><circle class="dot s1" cx="376.0" cy="120.8" r="4"/><text class="glyph" x="376.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 20 (mlp): passes the per-block gate
+H100 relative L2 error: 8.4e-5
+exact-arithmetic stand-in: 5.4e-5
+output max abs 29.4; 0.56 s, 2 bootstraps"><title>layer 20 (mlp): passes the per-block gate
+H100 relative L2 error: 8.4e-5
+exact-arithmetic stand-in: 5.4e-5
+output max abs 29.4; 0.56 s, 2 bootstraps</title><rect class="hit" x="385.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="392.0" cy="140.9" r="2.5"/><circle class="dot s1" cx="392.0" cy="122.7" r="4"/><text class="glyph" x="392.0" y="322" text-anchor="middle">–</text><text class="tick" x="392.0" y="338" text-anchor="middle">20</text></g><g class="mark" tabindex="0" data-tip="layer 21 (mamba): passes the per-block gate
+H100 relative L2 error: 7.7e-5
+exact-arithmetic stand-in: 4.9e-5
+output max abs 36.1; 1.08 s, 5 bootstraps"><title>layer 21 (mamba): passes the per-block gate
+H100 relative L2 error: 7.7e-5
+exact-arithmetic stand-in: 4.9e-5
+output max abs 36.1; 1.08 s, 5 bootstraps</title><rect class="hit" x="401.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="408.0" cy="145.0" r="2.5"/><circle class="dot s1" cx="408.0" cy="126.2" r="4"/><text class="glyph" x="408.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 22 (mlp): passes the per-block gate
+H100 relative L2 error: 7.2e-5
+exact-arithmetic stand-in: 4.7e-5
+output max abs 45.7; 0.57 s, 2 bootstraps"><title>layer 22 (mlp): passes the per-block gate
+H100 relative L2 error: 7.2e-5
+exact-arithmetic stand-in: 4.7e-5
+output max abs 45.7; 0.57 s, 2 bootstraps</title><rect class="hit" x="417.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="424.0" cy="146.6" r="2.5"/><circle class="dot s1" cx="424.0" cy="128.7" r="4"/><text class="glyph" x="424.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 23 (mamba): passes the per-block gate
+H100 relative L2 error: 6.2e-5
+exact-arithmetic stand-in: 4.0e-5
+output max abs 64.6; 1.08 s, 5 bootstraps"><title>layer 23 (mamba): passes the per-block gate
+H100 relative L2 error: 6.2e-5
+exact-arithmetic stand-in: 4.0e-5
+output max abs 64.6; 1.08 s, 5 bootstraps</title><rect class="hit" x="433.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="440.0" cy="153.6" r="2.5"/><circle class="dot s1" cx="440.0" cy="134.9" r="4"/><text class="glyph" x="440.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 24 (attention): passes the per-block gate
+H100 relative L2 error: 6.5e-5
+exact-arithmetic stand-in: 4.2e-5
+output max abs 69.8; 0.86 s, 2 bootstraps"><title>layer 24 (attention): passes the per-block gate
+H100 relative L2 error: 6.5e-5
+exact-arithmetic stand-in: 4.2e-5
+output max abs 69.8; 0.86 s, 2 bootstraps</title><rect class="hit" x="449.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="456.0" cy="151.0" r="2.5"/><circle class="dot s1" cx="456.0" cy="132.9" r="4"/><text class="glyph" x="456.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 25 (mlp): passes the per-block gate
+H100 relative L2 error: 6.4e-5
+exact-arithmetic stand-in: 4.2e-5
+output max abs 81.6; 0.55 s, 2 bootstraps"><title>layer 25 (mlp): passes the per-block gate
+H100 relative L2 error: 6.4e-5
+exact-arithmetic stand-in: 4.2e-5
+output max abs 81.6; 0.55 s, 2 bootstraps</title><rect class="hit" x="465.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="472.0" cy="150.8" r="2.5"/><circle class="dot s1" cx="472.0" cy="133.9" r="4"/><text class="glyph" x="472.0" y="322" text-anchor="middle">–</text><text class="tick" x="472.0" y="338" text-anchor="middle">25</text></g><g class="mark" tabindex="0" data-tip="layer 26 (mamba): passes the per-block gate
+H100 relative L2 error: 7.1e-5
+exact-arithmetic stand-in: 4.3e-5
+output max abs 67.1; 1.07 s, 5 bootstraps"><title>layer 26 (mamba): passes the per-block gate
+H100 relative L2 error: 7.1e-5
+exact-arithmetic stand-in: 4.3e-5
+output max abs 67.1; 1.07 s, 5 bootstraps</title><rect class="hit" x="481.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="488.0" cy="150.2" r="2.5"/><circle class="dot s1" cx="488.0" cy="129.2" r="4"/><text class="glyph" x="488.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 27 (mlp): passes the per-block gate
+H100 relative L2 error: 6.9e-5
+exact-arithmetic stand-in: 4.3e-5
+output max abs 93.6; 0.56 s, 2 bootstraps"><title>layer 27 (mlp): passes the per-block gate
+H100 relative L2 error: 6.9e-5
+exact-arithmetic stand-in: 4.3e-5
+output max abs 93.6; 0.56 s, 2 bootstraps</title><rect class="hit" x="497.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="504.0" cy="149.8" r="2.5"/><circle class="dot s1" cx="504.0" cy="131.0" r="4"/><text class="glyph" x="504.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 28 (mamba): passes the per-block gate
+H100 relative L2 error: 6.7e-5
+exact-arithmetic stand-in: 4.1e-5
+output max abs 118; 1.07 s, 5 bootstraps"><title>layer 28 (mamba): passes the per-block gate
+H100 relative L2 error: 6.7e-5
+exact-arithmetic stand-in: 4.1e-5
+output max abs 118; 1.07 s, 5 bootstraps</title><rect class="hit" x="513.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="520.0" cy="152.0" r="2.5"/><circle class="dot s1" cx="520.0" cy="131.7" r="4"/><text class="glyph" x="520.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 29 (mlp): passes the per-block gate
+H100 relative L2 error: 7.1e-5
+exact-arithmetic stand-in: 5.0e-5
+output max abs 137; 0.55 s, 2 bootstraps"><title>layer 29 (mlp): passes the per-block gate
+H100 relative L2 error: 7.1e-5
+exact-arithmetic stand-in: 5.0e-5
+output max abs 137; 0.55 s, 2 bootstraps</title><rect class="hit" x="529.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="536.0" cy="144.4" r="2.5"/><circle class="dot s1" cx="536.0" cy="129.4" r="4"/><text class="glyph" x="536.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 30 (mamba): passes the per-block gate
+H100 relative L2 error: 6.3e-5
+exact-arithmetic stand-in: 4.3e-5
+output max abs 224; 1.07 s, 5 bootstraps"><title>layer 30 (mamba): passes the per-block gate
+H100 relative L2 error: 6.3e-5
+exact-arithmetic stand-in: 4.3e-5
+output max abs 224; 1.07 s, 5 bootstraps</title><rect class="hit" x="545.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="552.0" cy="150.7" r="2.5"/><circle class="dot s1" cx="552.0" cy="134.3" r="4"/><text class="glyph" x="552.0" y="322" text-anchor="middle">M</text><text class="tick" x="552.0" y="338" text-anchor="middle">30</text></g><g class="mark" tabindex="0" data-tip="layer 31 (mamba): passes the per-block gate
+H100 relative L2 error: 6.4e-5
+exact-arithmetic stand-in: 3.6e-5
+output max abs 389; 1.09 s, 5 bootstraps"><title>layer 31 (mamba): passes the per-block gate
+H100 relative L2 error: 6.4e-5
+exact-arithmetic stand-in: 3.6e-5
+output max abs 389; 1.09 s, 5 bootstraps</title><rect class="hit" x="561.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="568.0" cy="157.9" r="2.5"/><circle class="dot s1" cx="568.0" cy="133.9" r="4"/><text class="glyph" x="568.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 32 (attention): passes the per-block gate
+H100 relative L2 error: 6.3e-5
+exact-arithmetic stand-in: 3.8e-5
+output max abs 339; 0.86 s, 2 bootstraps"><title>layer 32 (attention): passes the per-block gate
+H100 relative L2 error: 6.3e-5
+exact-arithmetic stand-in: 3.8e-5
+output max abs 339; 0.86 s, 2 bootstraps</title><rect class="hit" x="577.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="584.0" cy="155.8" r="2.5"/><circle class="dot s1" cx="584.0" cy="134.3" r="4"/><text class="glyph" x="584.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 33 (mlp): passes the per-block gate
+H100 relative L2 error: 5.7e-5
+exact-arithmetic stand-in: 4.1e-5
+output max abs 355; 0.56 s, 2 bootstraps"><title>layer 33 (mlp): passes the per-block gate
+H100 relative L2 error: 5.7e-5
+exact-arithmetic stand-in: 4.1e-5
+output max abs 355; 0.56 s, 2 bootstraps</title><rect class="hit" x="593.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="600.0" cy="151.8" r="2.5"/><circle class="dot s1" cx="600.0" cy="138.9" r="4"/><text class="glyph" x="600.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 34 (mamba): passes the per-block gate
+H100 relative L2 error: 5.3e-5
+exact-arithmetic stand-in: 3.9e-5
+output max abs 399; 1.07 s, 5 bootstraps"><title>layer 34 (mamba): passes the per-block gate
+H100 relative L2 error: 5.3e-5
+exact-arithmetic stand-in: 3.9e-5
+output max abs 399; 1.07 s, 5 bootstraps</title><rect class="hit" x="609.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="616.0" cy="154.5" r="2.5"/><circle class="dot s1" cx="616.0" cy="142.0" r="4"/><text class="glyph" x="616.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 35 (mamba): passes the per-block gate
+H100 relative L2 error: 5.0e-5
+exact-arithmetic stand-in: 3.7e-5
+output max abs 438; 1.10 s, 5 bootstraps"><title>layer 35 (mamba): passes the per-block gate
+H100 relative L2 error: 5.0e-5
+exact-arithmetic stand-in: 3.7e-5
+output max abs 438; 1.10 s, 5 bootstraps</title><rect class="hit" x="625.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="632.0" cy="156.2" r="2.5"/><circle class="dot s1" cx="632.0" cy="143.7" r="4"/><text class="glyph" x="632.0" y="322" text-anchor="middle">M</text><text class="tick" x="632.0" y="338" text-anchor="middle">35</text></g><g class="mark" tabindex="0" data-tip="layer 36 (mamba): passes the per-block gate
+H100 relative L2 error: 4.6e-5
+exact-arithmetic stand-in: 3.3e-5
+output max abs 561; 1.08 s, 5 bootstraps"><title>layer 36 (mamba): passes the per-block gate
+H100 relative L2 error: 4.6e-5
+exact-arithmetic stand-in: 3.3e-5
+output max abs 561; 1.08 s, 5 bootstraps</title><rect class="hit" x="641.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="648.0" cy="160.6" r="2.5"/><circle class="dot s1" cx="648.0" cy="147.8" r="4"/><text class="glyph" x="648.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 37 (mlp): passes the per-block gate
+H100 relative L2 error: 4.8e-5
+exact-arithmetic stand-in: 3.7e-5
+output max abs 556; 0.56 s, 2 bootstraps"><title>layer 37 (mlp): passes the per-block gate
+H100 relative L2 error: 4.8e-5
+exact-arithmetic stand-in: 3.7e-5
+output max abs 556; 0.56 s, 2 bootstraps</title><rect class="hit" x="657.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="664.0" cy="156.7" r="2.5"/><circle class="dot s1" cx="664.0" cy="145.6" r="4"/><text class="glyph" x="664.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 38 (mamba): passes the per-block gate
+H100 relative L2 error: 4.4e-5
+exact-arithmetic stand-in: 3.4e-5
+output max abs 663; 1.07 s, 5 bootstraps"><title>layer 38 (mamba): passes the per-block gate
+H100 relative L2 error: 4.4e-5
+exact-arithmetic stand-in: 3.4e-5
+output max abs 663; 1.07 s, 5 bootstraps</title><rect class="hit" x="673.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="680.0" cy="159.9" r="2.5"/><circle class="dot s1" cx="680.0" cy="148.9" r="4"/><text class="glyph" x="680.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 39 (mlp): misses the per-block gate
+H100 relative L2 error: 2.0e-4
+exact-arithmetic stand-in: 2.0e-4
+output max abs 633; 0.56 s, 2 bootstraps"><title>layer 39 (mlp): misses the per-block gate
+H100 relative L2 error: 2.0e-4
+exact-arithmetic stand-in: 2.0e-4
+output max abs 633; 0.56 s, 2 bootstraps</title><rect class="hit" x="689.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="696.0" cy="86.3" r="2.5"/><circle class="dot s1" cx="696.0" cy="85.9" r="4"/><circle class="fail" cx="696.0" cy="85.9" r="7.5"/><text class="glyph" x="696.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 40 (mamba): misses the per-block gate
+H100 relative L2 error: 1.6e-4
+exact-arithmetic stand-in: 1.6e-4
+output max abs 971; 1.07 s, 5 bootstraps"><title>layer 40 (mamba): misses the per-block gate
+H100 relative L2 error: 1.6e-4
+exact-arithmetic stand-in: 1.6e-4
+output max abs 971; 1.07 s, 5 bootstraps</title><rect class="hit" x="705.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="712.0" cy="97.1" r="2.5"/><circle class="dot s1" cx="712.0" cy="96.6" r="4"/><circle class="fail" cx="712.0" cy="96.6" r="7.5"/><text class="glyph" x="712.0" y="322" text-anchor="middle">M</text><text class="tick" x="712.0" y="338" text-anchor="middle">40</text></g><g class="mark" tabindex="0" data-tip="layer 41 (mlp): misses the per-block gate
+H100 relative L2 error: 1.8e-4
+exact-arithmetic stand-in: 1.8e-4
+output max abs 646; 0.56 s, 2 bootstraps"><title>layer 41 (mlp): misses the per-block gate
+H100 relative L2 error: 1.8e-4
+exact-arithmetic stand-in: 1.8e-4
+output max abs 646; 0.56 s, 2 bootstraps</title><rect class="hit" x="721.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="728.0" cy="91.4" r="2.5"/><circle class="dot s1" cx="728.0" cy="91.3" r="4"/><circle class="fail" cx="728.0" cy="91.3" r="7.5"/><text class="glyph" x="728.0" y="322" text-anchor="middle">–</text></g><text class="axis-label" x="400.0" y="366" text-anchor="middle">layer (M Mamba-2, – ReLU² MLP, A attention)</text><text class="axis-label" transform="translate(16 163.0) rotate(-90)" text-anchor="middle">relative L2 error vs PyTorch</text></svg></div><div class="pane" id="traj-max_abs" hidden><svg viewBox="0 0 760 380" class="chart" role="img" aria-label="Per-layer max abs error, layers 0 to 41"><line class="grid" x1="64" x2="736" y1="306.0" y2="306.0"/><text class="tick" x="56" y="310.0" text-anchor="end">1e-7</text><line class="grid" x1="64" x2="736" y1="258.3" y2="258.3"/><text class="tick" x="56" y="262.3" text-anchor="end">1e-6</text><line class="grid" x1="64" x2="736" y1="210.7" y2="210.7"/><text class="tick" x="56" y="214.7" text-anchor="end">1e-5</text><line class="grid" x1="64" x2="736" y1="163.0" y2="163.0"/><text class="tick" x="56" y="167.0" text-anchor="end">1e-4</text><line class="grid" x1="64" x2="736" y1="115.3" y2="115.3"/><text class="tick" x="56" y="119.3" text-anchor="end">1e-3</text><line class="grid" x1="64" x2="736" y1="67.7" y2="67.7"/><text class="tick" x="56" y="71.7" text-anchor="end">1e-2</text><line class="grid" x1="64" x2="736" y1="20.0" y2="20.0"/><text class="tick" x="56" y="24.0" text-anchor="end">1e-1</text><line class="tol" x1="64" x2="736" y1="163.0" y2="163.0"/><text class="direct" x="70" y="157.0">per-block gate 1.0e-4</text><path class="line s2" d="M72.0,274.0 L88.0,212.7 L104.0,200.2 L120.0,204.1 L136.0,202.5 L152.0,198.1 L168.0,191.4 L184.0,190.1 L200.0,177.4 L216.0,173.1 L232.0,161.7 L248.0,149.0 L264.0,147.7 L280.0,144.7 L296.0,143.1 L312.0,144.0 L328.0,128.8 L344.0,128.9 L360.0,129.4 L376.0,128.3 L392.0,128.1 L408.0,128.1 L424.0,129.1 L440.0,121.0 L456.0,124.9 L472.0,124.6 L488.0,116.8 L504.0,118.2 L520.0,114.4 L536.0,108.0 L552.0,99.8 L568.0,72.2 L584.0,74.5 L600.0,96.4 L616.0,105.8 L632.0,105.0 L648.0,103.5 L664.0,101.6 L680.0,100.2 L696.0,62.6 L712.0,59.2 L728.0,39.5"/><path class="line s1" d="M72.0,240.9 L88.0,210.6 L104.0,205.9 L120.0,204.0 L136.0,199.6 L152.0,197.0 L168.0,186.5 L184.0,186.9 L200.0,176.1 L216.0,171.8 L232.0,161.0 L248.0,151.0 L264.0,149.8 L280.0,144.2 L296.0,145.8 L312.0,146.3 L328.0,119.6 L344.0,119.8 L360.0,117.1 L376.0,117.7 L392.0,118.5 L408.0,118.0 L424.0,116.6 L440.0,102.0 L456.0,112.8 L472.0,112.5 L488.0,89.9 L504.0,94.2 L520.0,80.5 L536.0,84.6 L552.0,73.3 L568.0,50.9 L584.0,54.8 L600.0,79.0 L616.0,94.0 L632.0,93.7 L648.0,92.4 L664.0,92.7 L680.0,90.8 L696.0,62.1 L712.0,59.5 L728.0,43.1"/><g class="mark" tabindex="0" data-tip="layer 0 (mamba): passes the per-block gate
+H100 max abs error: 2.3e-6
+exact-arithmetic stand-in: 4.7e-7
+output max abs 0.37; 1.03 s, 4 bootstraps"><title>layer 0 (mamba): passes the per-block gate
+H100 max abs error: 2.3e-6
+exact-arithmetic stand-in: 4.7e-7
+output max abs 0.37; 1.03 s, 4 bootstraps</title><rect class="hit" x="65.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="72.0" cy="274.0" r="2.5"/><circle class="dot s1" cx="72.0" cy="240.9" r="4"/><text class="glyph" x="72.0" y="322" text-anchor="middle">M</text><text class="tick" x="72.0" y="338" text-anchor="middle">0</text></g><g class="mark" tabindex="0" data-tip="layer 1 (mlp): passes the per-block gate
+H100 max abs error: 1.0e-5
+exact-arithmetic stand-in: 9.1e-6
+output max abs 0.379; 0.58 s, 2 bootstraps"><title>layer 1 (mlp): passes the per-block gate
+H100 max abs error: 1.0e-5
+exact-arithmetic stand-in: 9.1e-6
+output max abs 0.379; 0.58 s, 2 bootstraps</title><rect class="hit" x="81.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="88.0" cy="212.7" r="2.5"/><circle class="dot s1" cx="88.0" cy="210.6" r="4"/><text class="glyph" x="88.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 2 (mamba): passes the per-block gate
+H100 max abs error: 1.3e-5
+exact-arithmetic stand-in: 1.7e-5
+output max abs 0.849; 1.09 s, 5 bootstraps"><title>layer 2 (mamba): passes the per-block gate
+H100 max abs error: 1.3e-5
+exact-arithmetic stand-in: 1.7e-5
+output max abs 0.849; 1.09 s, 5 bootstraps</title><rect class="hit" x="97.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="104.0" cy="200.2" r="2.5"/><circle class="dot s1" cx="104.0" cy="205.9" r="4"/><text class="glyph" x="104.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 3 (mlp): passes the per-block gate
+H100 max abs error: 1.4e-5
+exact-arithmetic stand-in: 1.4e-5
+output max abs 0.8; 0.57 s, 2 bootstraps"><title>layer 3 (mlp): passes the per-block gate
+H100 max abs error: 1.4e-5
+exact-arithmetic stand-in: 1.4e-5
+output max abs 0.8; 0.57 s, 2 bootstraps</title><rect class="hit" x="113.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="120.0" cy="204.1" r="2.5"/><circle class="dot s1" cx="120.0" cy="204.0" r="4"/><text class="glyph" x="120.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 4 (mamba): passes the per-block gate
+H100 max abs error: 1.7e-5
+exact-arithmetic stand-in: 1.5e-5
+output max abs 1.39; 1.09 s, 5 bootstraps"><title>layer 4 (mamba): passes the per-block gate
+H100 max abs error: 1.7e-5
+exact-arithmetic stand-in: 1.5e-5
+output max abs 1.39; 1.09 s, 5 bootstraps</title><rect class="hit" x="129.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="136.0" cy="202.5" r="2.5"/><circle class="dot s1" cx="136.0" cy="199.6" r="4"/><text class="glyph" x="136.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 5 (mlp): passes the per-block gate
+H100 max abs error: 1.9e-5
+exact-arithmetic stand-in: 1.8e-5
+output max abs 0.927; 0.57 s, 2 bootstraps"><title>layer 5 (mlp): passes the per-block gate
+H100 max abs error: 1.9e-5
+exact-arithmetic stand-in: 1.8e-5
+output max abs 0.927; 0.57 s, 2 bootstraps</title><rect class="hit" x="145.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="152.0" cy="198.1" r="2.5"/><circle class="dot s1" cx="152.0" cy="197.0" r="4"/><text class="glyph" x="152.0" y="322" text-anchor="middle">–</text><text class="tick" x="152.0" y="338" text-anchor="middle">5</text></g><g class="mark" tabindex="0" data-tip="layer 6 (mamba): passes the per-block gate
+H100 max abs error: 3.2e-5
+exact-arithmetic stand-in: 2.5e-5
+output max abs 1.55; 1.09 s, 5 bootstraps"><title>layer 6 (mamba): passes the per-block gate
+H100 max abs error: 3.2e-5
+exact-arithmetic stand-in: 2.5e-5
+output max abs 1.55; 1.09 s, 5 bootstraps</title><rect class="hit" x="161.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="168.0" cy="191.4" r="2.5"/><circle class="dot s1" cx="168.0" cy="186.5" r="4"/><text class="glyph" x="168.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 7 (mamba): passes the per-block gate
+H100 max abs error: 3.2e-5
+exact-arithmetic stand-in: 2.7e-5
+output max abs 2.98; 1.11 s, 5 bootstraps"><title>layer 7 (mamba): passes the per-block gate
+H100 max abs error: 3.2e-5
+exact-arithmetic stand-in: 2.7e-5
+output max abs 2.98; 1.11 s, 5 bootstraps</title><rect class="hit" x="177.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="184.0" cy="190.1" r="2.5"/><circle class="dot s1" cx="184.0" cy="186.9" r="4"/><text class="glyph" x="184.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 8 (mlp): passes the per-block gate
+H100 max abs error: 5.3e-5
+exact-arithmetic stand-in: 5.0e-5
+output max abs 2.4; 0.58 s, 2 bootstraps"><title>layer 8 (mlp): passes the per-block gate
+H100 max abs error: 5.3e-5
+exact-arithmetic stand-in: 5.0e-5
+output max abs 2.4; 0.58 s, 2 bootstraps</title><rect class="hit" x="193.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="200.0" cy="177.4" r="2.5"/><circle class="dot s1" cx="200.0" cy="176.1" r="4"/><text class="glyph" x="200.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 9 (mamba): passes the per-block gate
+H100 max abs error: 6.6e-5
+exact-arithmetic stand-in: 6.1e-5
+output max abs 3.83; 1.10 s, 5 bootstraps"><title>layer 9 (mamba): passes the per-block gate
+H100 max abs error: 6.6e-5
+exact-arithmetic stand-in: 6.1e-5
+output max abs 3.83; 1.10 s, 5 bootstraps</title><rect class="hit" x="209.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="216.0" cy="173.1" r="2.5"/><circle class="dot s1" cx="216.0" cy="171.8" r="4"/><text class="glyph" x="216.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 10 (mlp): misses the per-block gate
+H100 max abs error: 1.1e-4
+exact-arithmetic stand-in: 1.1e-4
+output max abs 4.7; 0.58 s, 2 bootstraps"><title>layer 10 (mlp): misses the per-block gate
+H100 max abs error: 1.1e-4
+exact-arithmetic stand-in: 1.1e-4
+output max abs 4.7; 0.58 s, 2 bootstraps</title><rect class="hit" x="225.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="232.0" cy="161.7" r="2.5"/><circle class="dot s1" cx="232.0" cy="161.0" r="4"/><circle class="fail" cx="232.0" cy="161.0" r="7.5"/><text class="glyph" x="232.0" y="322" text-anchor="middle">–</text><text class="tick" x="232.0" y="338" text-anchor="middle">10</text></g><g class="mark" tabindex="0" data-tip="layer 11 (mamba): passes the per-block gate
+H100 max abs error: 1.8e-4
+exact-arithmetic stand-in: 2.0e-4
+output max abs 13.7; 1.10 s, 5 bootstraps"><title>layer 11 (mamba): passes the per-block gate
+H100 max abs error: 1.8e-4
+exact-arithmetic stand-in: 2.0e-4
+output max abs 13.7; 1.10 s, 5 bootstraps</title><rect class="hit" x="241.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="248.0" cy="149.0" r="2.5"/><circle class="dot s1" cx="248.0" cy="151.0" r="4"/><text class="glyph" x="248.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 12 (attention): passes the per-block gate
+H100 max abs error: 1.9e-4
+exact-arithmetic stand-in: 2.1e-4
+output max abs 12.7; 0.89 s, 2 bootstraps"><title>layer 12 (attention): passes the per-block gate
+H100 max abs error: 1.9e-4
+exact-arithmetic stand-in: 2.1e-4
+output max abs 12.7; 0.89 s, 2 bootstraps</title><rect class="hit" x="257.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="264.0" cy="147.7" r="2.5"/><circle class="dot s1" cx="264.0" cy="149.8" r="4"/><text class="glyph" x="264.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 13 (mlp): passes the per-block gate
+H100 max abs error: 2.5e-4
+exact-arithmetic stand-in: 2.4e-4
+output max abs 10.9; 0.56 s, 2 bootstraps"><title>layer 13 (mlp): passes the per-block gate
+H100 max abs error: 2.5e-4
+exact-arithmetic stand-in: 2.4e-4
+output max abs 10.9; 0.56 s, 2 bootstraps</title><rect class="hit" x="273.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="280.0" cy="144.7" r="2.5"/><circle class="dot s1" cx="280.0" cy="144.2" r="4"/><text class="glyph" x="280.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 14 (mamba): passes the per-block gate
+H100 max abs error: 2.3e-4
+exact-arithmetic stand-in: 2.6e-4
+output max abs 11.8; 1.09 s, 5 bootstraps"><title>layer 14 (mamba): passes the per-block gate
+H100 max abs error: 2.3e-4
+exact-arithmetic stand-in: 2.6e-4
+output max abs 11.8; 1.09 s, 5 bootstraps</title><rect class="hit" x="289.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="296.0" cy="143.1" r="2.5"/><circle class="dot s1" cx="296.0" cy="145.8" r="4"/><text class="glyph" x="296.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 15 (mlp): passes the per-block gate
+H100 max abs error: 2.2e-4
+exact-arithmetic stand-in: 2.5e-4
+output max abs 14.2; 0.56 s, 2 bootstraps"><title>layer 15 (mlp): passes the per-block gate
+H100 max abs error: 2.2e-4
+exact-arithmetic stand-in: 2.5e-4
+output max abs 14.2; 0.56 s, 2 bootstraps</title><rect class="hit" x="305.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="312.0" cy="144.0" r="2.5"/><circle class="dot s1" cx="312.0" cy="146.3" r="4"/><text class="glyph" x="312.0" y="322" text-anchor="middle">–</text><text class="tick" x="312.0" y="338" text-anchor="middle">15</text></g><g class="mark" tabindex="0" data-tip="layer 16 (mamba): passes the per-block gate
+H100 max abs error: 8.1e-4
+exact-arithmetic stand-in: 5.2e-4
+output max abs 23.5; 1.08 s, 5 bootstraps"><title>layer 16 (mamba): passes the per-block gate
+H100 max abs error: 8.1e-4
+exact-arithmetic stand-in: 5.2e-4
+output max abs 23.5; 1.08 s, 5 bootstraps</title><rect class="hit" x="321.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="328.0" cy="128.8" r="2.5"/><circle class="dot s1" cx="328.0" cy="119.6" r="4"/><text class="glyph" x="328.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 17 (attention): passes the per-block gate
+H100 max abs error: 8.1e-4
+exact-arithmetic stand-in: 5.2e-4
+output max abs 20; 0.86 s, 2 bootstraps"><title>layer 17 (attention): passes the per-block gate
+H100 max abs error: 8.1e-4
+exact-arithmetic stand-in: 5.2e-4
+output max abs 20; 0.86 s, 2 bootstraps</title><rect class="hit" x="337.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="344.0" cy="128.9" r="2.5"/><circle class="dot s1" cx="344.0" cy="119.8" r="4"/><text class="glyph" x="344.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 18 (mlp): passes the per-block gate
+H100 max abs error: 9.2e-4
+exact-arithmetic stand-in: 5.1e-4
+output max abs 19.2; 0.56 s, 2 bootstraps"><title>layer 18 (mlp): passes the per-block gate
+H100 max abs error: 9.2e-4
+exact-arithmetic stand-in: 5.1e-4
+output max abs 19.2; 0.56 s, 2 bootstraps</title><rect class="hit" x="353.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="360.0" cy="129.4" r="2.5"/><circle class="dot s1" cx="360.0" cy="117.1" r="4"/><text class="glyph" x="360.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 19 (mamba): passes the per-block gate
+H100 max abs error: 8.9e-4
+exact-arithmetic stand-in: 5.3e-4
+output max abs 22.2; 1.07 s, 5 bootstraps"><title>layer 19 (mamba): passes the per-block gate
+H100 max abs error: 8.9e-4
+exact-arithmetic stand-in: 5.3e-4
+output max abs 22.2; 1.07 s, 5 bootstraps</title><rect class="hit" x="369.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="376.0" cy="128.3" r="2.5"/><circle class="dot s1" cx="376.0" cy="117.7" r="4"/><text class="glyph" x="376.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 20 (mlp): passes the per-block gate
+H100 max abs error: 8.6e-4
+exact-arithmetic stand-in: 5.4e-4
+output max abs 29.4; 0.56 s, 2 bootstraps"><title>layer 20 (mlp): passes the per-block gate
+H100 max abs error: 8.6e-4
+exact-arithmetic stand-in: 5.4e-4
+output max abs 29.4; 0.56 s, 2 bootstraps</title><rect class="hit" x="385.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="392.0" cy="128.1" r="2.5"/><circle class="dot s1" cx="392.0" cy="118.5" r="4"/><text class="glyph" x="392.0" y="322" text-anchor="middle">–</text><text class="tick" x="392.0" y="338" text-anchor="middle">20</text></g><g class="mark" tabindex="0" data-tip="layer 21 (mamba): passes the per-block gate
+H100 max abs error: 8.8e-4
+exact-arithmetic stand-in: 5.4e-4
+output max abs 36.1; 1.08 s, 5 bootstraps"><title>layer 21 (mamba): passes the per-block gate
+H100 max abs error: 8.8e-4
+exact-arithmetic stand-in: 5.4e-4
+output max abs 36.1; 1.08 s, 5 bootstraps</title><rect class="hit" x="401.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="408.0" cy="128.1" r="2.5"/><circle class="dot s1" cx="408.0" cy="118.0" r="4"/><text class="glyph" x="408.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 22 (mlp): passes the per-block gate
+H100 max abs error: 9.4e-4
+exact-arithmetic stand-in: 5.2e-4
+output max abs 45.7; 0.57 s, 2 bootstraps"><title>layer 22 (mlp): passes the per-block gate
+H100 max abs error: 9.4e-4
+exact-arithmetic stand-in: 5.2e-4
+output max abs 45.7; 0.57 s, 2 bootstraps</title><rect class="hit" x="417.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="424.0" cy="129.1" r="2.5"/><circle class="dot s1" cx="424.0" cy="116.6" r="4"/><text class="glyph" x="424.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 23 (mamba): passes the per-block gate
+H100 max abs error: 1.9e-3
+exact-arithmetic stand-in: 7.6e-4
+output max abs 64.6; 1.08 s, 5 bootstraps"><title>layer 23 (mamba): passes the per-block gate
+H100 max abs error: 1.9e-3
+exact-arithmetic stand-in: 7.6e-4
+output max abs 64.6; 1.08 s, 5 bootstraps</title><rect class="hit" x="433.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="440.0" cy="121.0" r="2.5"/><circle class="dot s1" cx="440.0" cy="102.0" r="4"/><text class="glyph" x="440.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 24 (attention): passes the per-block gate
+H100 max abs error: 1.1e-3
+exact-arithmetic stand-in: 6.3e-4
+output max abs 69.8; 0.86 s, 2 bootstraps"><title>layer 24 (attention): passes the per-block gate
+H100 max abs error: 1.1e-3
+exact-arithmetic stand-in: 6.3e-4
+output max abs 69.8; 0.86 s, 2 bootstraps</title><rect class="hit" x="449.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="456.0" cy="124.9" r="2.5"/><circle class="dot s1" cx="456.0" cy="112.8" r="4"/><text class="glyph" x="456.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 25 (mlp): passes the per-block gate
+H100 max abs error: 1.1e-3
+exact-arithmetic stand-in: 6.4e-4
+output max abs 81.6; 0.55 s, 2 bootstraps"><title>layer 25 (mlp): passes the per-block gate
+H100 max abs error: 1.1e-3
+exact-arithmetic stand-in: 6.4e-4
+output max abs 81.6; 0.55 s, 2 bootstraps</title><rect class="hit" x="465.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="472.0" cy="124.6" r="2.5"/><circle class="dot s1" cx="472.0" cy="112.5" r="4"/><text class="glyph" x="472.0" y="322" text-anchor="middle">–</text><text class="tick" x="472.0" y="338" text-anchor="middle">25</text></g><g class="mark" tabindex="0" data-tip="layer 26 (mamba): passes the per-block gate
+H100 max abs error: 3.4e-3
+exact-arithmetic stand-in: 9.3e-4
+output max abs 67.1; 1.07 s, 5 bootstraps"><title>layer 26 (mamba): passes the per-block gate
+H100 max abs error: 3.4e-3
+exact-arithmetic stand-in: 9.3e-4
+output max abs 67.1; 1.07 s, 5 bootstraps</title><rect class="hit" x="481.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="488.0" cy="116.8" r="2.5"/><circle class="dot s1" cx="488.0" cy="89.9" r="4"/><text class="glyph" x="488.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 27 (mlp): passes the per-block gate
+H100 max abs error: 2.8e-3
+exact-arithmetic stand-in: 8.7e-4
+output max abs 93.6; 0.56 s, 2 bootstraps"><title>layer 27 (mlp): passes the per-block gate
+H100 max abs error: 2.8e-3
+exact-arithmetic stand-in: 8.7e-4
+output max abs 93.6; 0.56 s, 2 bootstraps</title><rect class="hit" x="497.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="504.0" cy="118.2" r="2.5"/><circle class="dot s1" cx="504.0" cy="94.2" r="4"/><text class="glyph" x="504.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 28 (mamba): passes the per-block gate
+H100 max abs error: 5.4e-3
+exact-arithmetic stand-in: 1.0e-3
+output max abs 118; 1.07 s, 5 bootstraps"><title>layer 28 (mamba): passes the per-block gate
+H100 max abs error: 5.4e-3
+exact-arithmetic stand-in: 1.0e-3
+output max abs 118; 1.07 s, 5 bootstraps</title><rect class="hit" x="513.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="520.0" cy="114.4" r="2.5"/><circle class="dot s1" cx="520.0" cy="80.5" r="4"/><text class="glyph" x="520.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 29 (mlp): passes the per-block gate
+H100 max abs error: 4.4e-3
+exact-arithmetic stand-in: 1.4e-3
+output max abs 137; 0.55 s, 2 bootstraps"><title>layer 29 (mlp): passes the per-block gate
+H100 max abs error: 4.4e-3
+exact-arithmetic stand-in: 1.4e-3
+output max abs 137; 0.55 s, 2 bootstraps</title><rect class="hit" x="529.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="536.0" cy="108.0" r="2.5"/><circle class="dot s1" cx="536.0" cy="84.6" r="4"/><text class="glyph" x="536.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 30 (mamba): passes the per-block gate
+H100 max abs error: 7.6e-3
+exact-arithmetic stand-in: 2.1e-3
+output max abs 224; 1.07 s, 5 bootstraps"><title>layer 30 (mamba): passes the per-block gate
+H100 max abs error: 7.6e-3
+exact-arithmetic stand-in: 2.1e-3
+output max abs 224; 1.07 s, 5 bootstraps</title><rect class="hit" x="545.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="552.0" cy="99.8" r="2.5"/><circle class="dot s1" cx="552.0" cy="73.3" r="4"/><text class="glyph" x="552.0" y="322" text-anchor="middle">M</text><text class="tick" x="552.0" y="338" text-anchor="middle">30</text></g><g class="mark" tabindex="0" data-tip="layer 31 (mamba): passes the per-block gate
+H100 max abs error: 2.3e-2
+exact-arithmetic stand-in: 8.0e-3
+output max abs 389; 1.09 s, 5 bootstraps"><title>layer 31 (mamba): passes the per-block gate
+H100 max abs error: 2.3e-2
+exact-arithmetic stand-in: 8.0e-3
+output max abs 389; 1.09 s, 5 bootstraps</title><rect class="hit" x="561.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="568.0" cy="72.2" r="2.5"/><circle class="dot s1" cx="568.0" cy="50.9" r="4"/><text class="glyph" x="568.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 32 (attention): passes the per-block gate
+H100 max abs error: 1.9e-2
+exact-arithmetic stand-in: 7.2e-3
+output max abs 339; 0.86 s, 2 bootstraps"><title>layer 32 (attention): passes the per-block gate
+H100 max abs error: 1.9e-2
+exact-arithmetic stand-in: 7.2e-3
+output max abs 339; 0.86 s, 2 bootstraps</title><rect class="hit" x="577.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="584.0" cy="74.5" r="2.5"/><circle class="dot s1" cx="584.0" cy="54.8" r="4"/><text class="glyph" x="584.0" y="322" text-anchor="middle">A</text></g><g class="mark" tabindex="0" data-tip="layer 33 (mlp): passes the per-block gate
+H100 max abs error: 5.8e-3
+exact-arithmetic stand-in: 2.5e-3
+output max abs 355; 0.56 s, 2 bootstraps"><title>layer 33 (mlp): passes the per-block gate
+H100 max abs error: 5.8e-3
+exact-arithmetic stand-in: 2.5e-3
+output max abs 355; 0.56 s, 2 bootstraps</title><rect class="hit" x="593.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="600.0" cy="96.4" r="2.5"/><circle class="dot s1" cx="600.0" cy="79.0" r="4"/><text class="glyph" x="600.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 34 (mamba): passes the per-block gate
+H100 max abs error: 2.8e-3
+exact-arithmetic stand-in: 1.6e-3
+output max abs 399; 1.07 s, 5 bootstraps"><title>layer 34 (mamba): passes the per-block gate
+H100 max abs error: 2.8e-3
+exact-arithmetic stand-in: 1.6e-3
+output max abs 399; 1.07 s, 5 bootstraps</title><rect class="hit" x="609.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="616.0" cy="105.8" r="2.5"/><circle class="dot s1" cx="616.0" cy="94.0" r="4"/><text class="glyph" x="616.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 35 (mamba): passes the per-block gate
+H100 max abs error: 2.8e-3
+exact-arithmetic stand-in: 1.6e-3
+output max abs 438; 1.10 s, 5 bootstraps"><title>layer 35 (mamba): passes the per-block gate
+H100 max abs error: 2.8e-3
+exact-arithmetic stand-in: 1.6e-3
+output max abs 438; 1.10 s, 5 bootstraps</title><rect class="hit" x="625.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="632.0" cy="105.0" r="2.5"/><circle class="dot s1" cx="632.0" cy="93.7" r="4"/><text class="glyph" x="632.0" y="322" text-anchor="middle">M</text><text class="tick" x="632.0" y="338" text-anchor="middle">35</text></g><g class="mark" tabindex="0" data-tip="layer 36 (mamba): passes the per-block gate
+H100 max abs error: 3.0e-3
+exact-arithmetic stand-in: 1.8e-3
+output max abs 561; 1.08 s, 5 bootstraps"><title>layer 36 (mamba): passes the per-block gate
+H100 max abs error: 3.0e-3
+exact-arithmetic stand-in: 1.8e-3
+output max abs 561; 1.08 s, 5 bootstraps</title><rect class="hit" x="641.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="648.0" cy="103.5" r="2.5"/><circle class="dot s1" cx="648.0" cy="92.4" r="4"/><text class="glyph" x="648.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 37 (mlp): passes the per-block gate
+H100 max abs error: 3.0e-3
+exact-arithmetic stand-in: 1.9e-3
+output max abs 556; 0.56 s, 2 bootstraps"><title>layer 37 (mlp): passes the per-block gate
+H100 max abs error: 3.0e-3
+exact-arithmetic stand-in: 1.9e-3
+output max abs 556; 0.56 s, 2 bootstraps</title><rect class="hit" x="657.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="664.0" cy="101.6" r="2.5"/><circle class="dot s1" cx="664.0" cy="92.7" r="4"/><text class="glyph" x="664.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 38 (mamba): passes the per-block gate
+H100 max abs error: 3.3e-3
+exact-arithmetic stand-in: 2.1e-3
+output max abs 663; 1.07 s, 5 bootstraps"><title>layer 38 (mamba): passes the per-block gate
+H100 max abs error: 3.3e-3
+exact-arithmetic stand-in: 2.1e-3
+output max abs 663; 1.07 s, 5 bootstraps</title><rect class="hit" x="673.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="680.0" cy="100.2" r="2.5"/><circle class="dot s1" cx="680.0" cy="90.8" r="4"/><text class="glyph" x="680.0" y="322" text-anchor="middle">M</text></g><g class="mark" tabindex="0" data-tip="layer 39 (mlp): misses the per-block gate
+H100 max abs error: 1.3e-2
+exact-arithmetic stand-in: 1.3e-2
+output max abs 633; 0.56 s, 2 bootstraps"><title>layer 39 (mlp): misses the per-block gate
+H100 max abs error: 1.3e-2
+exact-arithmetic stand-in: 1.3e-2
+output max abs 633; 0.56 s, 2 bootstraps</title><rect class="hit" x="689.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="696.0" cy="62.6" r="2.5"/><circle class="dot s1" cx="696.0" cy="62.1" r="4"/><circle class="fail" cx="696.0" cy="62.1" r="7.5"/><text class="glyph" x="696.0" y="322" text-anchor="middle">–</text></g><g class="mark" tabindex="0" data-tip="layer 40 (mamba): misses the per-block gate
+H100 max abs error: 1.5e-2
+exact-arithmetic stand-in: 1.5e-2
+output max abs 971; 1.07 s, 5 bootstraps"><title>layer 40 (mamba): misses the per-block gate
+H100 max abs error: 1.5e-2
+exact-arithmetic stand-in: 1.5e-2
+output max abs 971; 1.07 s, 5 bootstraps</title><rect class="hit" x="705.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="712.0" cy="59.2" r="2.5"/><circle class="dot s1" cx="712.0" cy="59.5" r="4"/><circle class="fail" cx="712.0" cy="59.5" r="7.5"/><text class="glyph" x="712.0" y="322" text-anchor="middle">M</text><text class="tick" x="712.0" y="338" text-anchor="middle">40</text></g><g class="mark" tabindex="0" data-tip="layer 41 (mlp): misses the per-block gate
+H100 max abs error: 3.3e-2
+exact-arithmetic stand-in: 3.9e-2
+output max abs 646; 0.56 s, 2 bootstraps"><title>layer 41 (mlp): misses the per-block gate
+H100 max abs error: 3.3e-2
+exact-arithmetic stand-in: 3.9e-2
+output max abs 646; 0.56 s, 2 bootstraps</title><rect class="hit" x="721.0" y="20" width="14" height="286"/><circle class="dot s2 small" cx="728.0" cy="39.5" r="2.5"/><circle class="dot s1" cx="728.0" cy="43.1" r="4"/><circle class="fail" cx="728.0" cy="43.1" r="7.5"/><text class="glyph" x="728.0" y="322" text-anchor="middle">–</text></g><text class="axis-label" x="400.0" y="366" text-anchor="middle">layer (M Mamba-2, – ReLU² MLP, A attention)</text><text class="axis-label" transform="translate(16 163.0) rotate(-90)" text-anchor="middle">max abs error vs PyTorch</text></svg></div>
+  <h3>Next token</h3>
+  <ul class="facts"><li>Decrypted top-5, in order: <code>&lt;|im_end|&gt;</code><code> This</code><code> The</code><code> That</code><code> </code></li><li>PyTorch chain reference top-5: identical, same order (5/5 overlap); top-1 margin 0.84 logits</li><li>KL(PyTorch ‖ decrypted) = 1.4e-8; logits max abs error 2.1e-3 on a max logit of 15.9</li><li>Top-1 differs from the circuit student reference: that forward keeps attention exact, while the encrypted circuit and its PyTorch chain run decode attention as polynomials.</li></ul>
+  <details><summary>Table view</summary><div class="scroll"><table><thead><tr><th class="num">Layer</th><th>Type</th><th class="num">rel L2 (H100)</th><th class="num">rel L2 (exact)</th><th class="num">max abs</th><th class="num">output max abs</th><th class="num">s</th><th class="num">boots</th><th>gate</th></tr></thead><tbody><tr><td class="num">0</td><td>mamba</td><td class="num">2.4e-5</td><td class="num">5.9e-6</td><td class="num">2.3e-6</td><td class="num">0.37</td><td class="num">1.03</td><td class="num">4</td><td>yes</td></tr><tr><td class="num">1</td><td>mlp</td><td class="num">9.3e-5</td><td class="num">9.1e-5</td><td class="num">1.0e-5</td><td class="num">0.379</td><td class="num">0.58</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">2</td><td>mamba</td><td class="num">6.4e-5</td><td class="num">5.9e-5</td><td class="num">1.3e-5</td><td class="num">0.849</td><td class="num">1.09</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">3</td><td>mlp</td><td class="num">1.2e-4</td><td class="num">1.2e-4</td><td class="num">1.4e-5</td><td class="num">0.8</td><td class="num">0.57</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">4</td><td>mamba</td><td class="num">8.6e-5</td><td class="num">8.2e-5</td><td class="num">1.7e-5</td><td class="num">1.39</td><td class="num">1.09</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">5</td><td>mlp</td><td class="num">1.0e-4</td><td class="num">9.6e-5</td><td class="num">1.9e-5</td><td class="num">0.927</td><td class="num">0.57</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">6</td><td>mamba</td><td class="num">7.1e-5</td><td class="num">6.5e-5</td><td class="num">3.2e-5</td><td class="num">1.55</td><td class="num">1.09</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">7</td><td>mamba</td><td class="num">5.5e-5</td><td class="num">4.9e-5</td><td class="num">3.2e-5</td><td class="num">2.98</td><td class="num">1.11</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">8</td><td>mlp</td><td class="num">9.8e-5</td><td class="num">9.5e-5</td><td class="num">5.3e-5</td><td class="num">2.4</td><td class="num">0.58</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">9</td><td>mamba</td><td class="num">7.9e-5</td><td class="num">7.6e-5</td><td class="num">6.6e-5</td><td class="num">3.83</td><td class="num">1.10</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">10</td><td>mlp</td><td class="num">1.3e-4</td><td class="num">1.2e-4</td><td class="num">1.1e-4</td><td class="num">4.7</td><td class="num">0.58</td><td class="num">2</td><td>no</td></tr><tr><td class="num">11</td><td>mamba</td><td class="num">7.9e-5</td><td class="num">7.8e-5</td><td class="num">1.8e-4</td><td class="num">13.7</td><td class="num">1.10</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">12</td><td>attention</td><td class="num">7.9e-5</td><td class="num">7.8e-5</td><td class="num">1.9e-4</td><td class="num">12.7</td><td class="num">0.89</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">13</td><td>mlp</td><td class="num">8.6e-5</td><td class="num">8.6e-5</td><td class="num">2.5e-4</td><td class="num">10.9</td><td class="num">0.56</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">14</td><td>mamba</td><td class="num">8.1e-5</td><td class="num">7.9e-5</td><td class="num">2.3e-4</td><td class="num">11.8</td><td class="num">1.09</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">15</td><td>mlp</td><td class="num">7.8e-5</td><td class="num">7.7e-5</td><td class="num">2.2e-4</td><td class="num">14.2</td><td class="num">0.56</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">16</td><td>mamba</td><td class="num">9.6e-5</td><td class="num">6.4e-5</td><td class="num">8.1e-4</td><td class="num">23.5</td><td class="num">1.08</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">17</td><td>attention</td><td class="num">9.2e-5</td><td class="num">6.0e-5</td><td class="num">8.1e-4</td><td class="num">20</td><td class="num">0.86</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">18</td><td>mlp</td><td class="num">9.3e-5</td><td class="num">6.0e-5</td><td class="num">9.2e-4</td><td class="num">19.2</td><td class="num">0.56</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">19</td><td>mamba</td><td class="num">8.8e-5</td><td class="num">5.6e-5</td><td class="num">8.9e-4</td><td class="num">22.2</td><td class="num">1.07</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">20</td><td>mlp</td><td class="num">8.4e-5</td><td class="num">5.4e-5</td><td class="num">8.6e-4</td><td class="num">29.4</td><td class="num">0.56</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">21</td><td>mamba</td><td class="num">7.7e-5</td><td class="num">4.9e-5</td><td class="num">8.8e-4</td><td class="num">36.1</td><td class="num">1.08</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">22</td><td>mlp</td><td class="num">7.2e-5</td><td class="num">4.7e-5</td><td class="num">9.4e-4</td><td class="num">45.7</td><td class="num">0.57</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">23</td><td>mamba</td><td class="num">6.2e-5</td><td class="num">4.0e-5</td><td class="num">1.9e-3</td><td class="num">64.6</td><td class="num">1.08</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">24</td><td>attention</td><td class="num">6.5e-5</td><td class="num">4.2e-5</td><td class="num">1.1e-3</td><td class="num">69.8</td><td class="num">0.86</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">25</td><td>mlp</td><td class="num">6.4e-5</td><td class="num">4.2e-5</td><td class="num">1.1e-3</td><td class="num">81.6</td><td class="num">0.55</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">26</td><td>mamba</td><td class="num">7.1e-5</td><td class="num">4.3e-5</td><td class="num">3.4e-3</td><td class="num">67.1</td><td class="num">1.07</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">27</td><td>mlp</td><td class="num">6.9e-5</td><td class="num">4.3e-5</td><td class="num">2.8e-3</td><td class="num">93.6</td><td class="num">0.56</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">28</td><td>mamba</td><td class="num">6.7e-5</td><td class="num">4.1e-5</td><td class="num">5.4e-3</td><td class="num">118</td><td class="num">1.07</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">29</td><td>mlp</td><td class="num">7.1e-5</td><td class="num">5.0e-5</td><td class="num">4.4e-3</td><td class="num">137</td><td class="num">0.55</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">30</td><td>mamba</td><td class="num">6.3e-5</td><td class="num">4.3e-5</td><td class="num">7.6e-3</td><td class="num">224</td><td class="num">1.07</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">31</td><td>mamba</td><td class="num">6.4e-5</td><td class="num">3.6e-5</td><td class="num">2.3e-2</td><td class="num">389</td><td class="num">1.09</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">32</td><td>attention</td><td class="num">6.3e-5</td><td class="num">3.8e-5</td><td class="num">1.9e-2</td><td class="num">339</td><td class="num">0.86</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">33</td><td>mlp</td><td class="num">5.7e-5</td><td class="num">4.1e-5</td><td class="num">5.8e-3</td><td class="num">355</td><td class="num">0.56</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">34</td><td>mamba</td><td class="num">5.3e-5</td><td class="num">3.9e-5</td><td class="num">2.8e-3</td><td class="num">399</td><td class="num">1.07</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">35</td><td>mamba</td><td class="num">5.0e-5</td><td class="num">3.7e-5</td><td class="num">2.8e-3</td><td class="num">438</td><td class="num">1.10</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">36</td><td>mamba</td><td class="num">4.6e-5</td><td class="num">3.3e-5</td><td class="num">3.0e-3</td><td class="num">561</td><td class="num">1.08</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">37</td><td>mlp</td><td class="num">4.8e-5</td><td class="num">3.7e-5</td><td class="num">3.0e-3</td><td class="num">556</td><td class="num">0.56</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">38</td><td>mamba</td><td class="num">4.4e-5</td><td class="num">3.4e-5</td><td class="num">3.3e-3</td><td class="num">663</td><td class="num">1.07</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">39</td><td>mlp</td><td class="num">2.0e-4</td><td class="num">2.0e-4</td><td class="num">1.3e-2</td><td class="num">633</td><td class="num">0.56</td><td class="num">2</td><td>no</td></tr><tr><td class="num">40</td><td>mamba</td><td class="num">1.6e-4</td><td class="num">1.6e-4</td><td class="num">1.5e-2</td><td class="num">971</td><td class="num">1.07</td><td class="num">5</td><td>no</td></tr><tr><td class="num">41</td><td>mlp</td><td class="num">1.8e-4</td><td class="num">1.8e-4</td><td class="num">3.3e-2</td><td class="num">646</td><td class="num">0.56</td><td class="num">2</td><td>no</td></tr></tbody></table></div></details>
+</section>
+
+<section id="provenance">
+  <h2>Data, decontamination and provenance</h2>
+  <div class="grid2"><div><h3>Corpus and decontamination</h3><table class="kv"><tbody><tr><th>Rows</th><td>86,974 (train 85,036, calib 1,938)</td></tr><tr><th>Sources</th><td>HuggingFaceFW/fineweb-edu 7,999, nebius_synthetic 33,306, wikimedia/wikipedia 4,966, HuggingFaceFW/fineweb-2 3,516, HuggingFaceTB/smoltalk2 35,195, Salesforce/wikitext 1,992</td></tr><tr><th>Audited against</th><td>arc_challenge_test (1,172), fresh_eval_v1 (300), gsm8k_test (1,319), ifeval (541), wikitext103_test (4,358)</td></tr><tr><th>Removed before release</th><td>10 rows by 13-gram match (2 ifeval, 8 wikitext103_test)</td></tr><tr><th>Final re-audit</th><td>train: 0 exact, 0 13-gram, 0 Jaccard; calib: 0 exact, 0 13-gram, 0 Jaccard; train/calib row-hash overlap 0</td></tr></tbody></table></div><div><h3>Pins</h3><table class="kv"><tbody><tr><th>Base model</th><td><code>nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16@dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f</code></td></tr><tr><th>Trained model</th><td><code>mbdalpha/nemotron-3-nano-4b-fhe@028bf61efe95ac2543b7d01eaa7e7c9d4381da48</code></td></tr><tr><th>Distillation dataset</th><td><code>mbdalpha/nemotron-4b-fhe-distill@b55c8ee8b92937ddf5533fd90e77efc7f3699095</code></td></tr><tr><th>Encrypted run circuit (sha256)</th><td><code>4de5848ff3ae720be0d99b17e4f56594f13971653afba56902df735d3d85e8ba</code></td></tr><tr><th>fresh_eval_v1 (normalized sha256)</th><td><code>7e8e7e2292b8455a3874291f361160d2db0b4109be9516ca34e867f0405fd946</code></td></tr><tr><th>Halo base_commit</th><td><code>f46dfdbb0bd1217101ed308fd449485d0602d01e</code> <span class="muted">(competition/submission.yaml)</span></td></tr><tr><th>HEonGPU commit</th><td><code>62fa9b92735db2f39952353c9eca87686cb8b9a5</code> <span class="muted">(competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py)</span></td></tr><tr><th>Cheddar commit</th><td><code>ddca3f3ce0032158dc9067d5a7f5ebb4f73adf4a</code> <span class="muted">(competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py)</span></td></tr></tbody></table><h3>Spend receipts</h3><table class="kv"><tbody><tr><th>Nebius Token Factory</th><td>$39.39 of a $42 cap; 54,479 requests, 66,187,965 completion tokens (live /v1/models list prices (USD/token); cached input billed at full prompt price, so the total is an upper bound)</td></tr><tr><th>Modal, training and eval jobs</th><td>$66.01 over 87 ledger entries (list price from client wall time, an upper bound). CKKS verifier runs are billed separately and itemized in the writeup.</td></tr></tbody></table></div></div>
+  <h3>Caveats</h3>
+  <ul class="caveats"><li>Halo check #4 fails on IFEval strict: trained stock ops -5.0 ± 4.0 pts vs base (7 items gained, 20 lost, sign test p = 0.019).</li><li>Single-seed rows, no std: Trained, P1.5 circuit; Base, P1 recipe calibrated on base; Base, P2 recipe calibrated on base.</li><li>Evaluation decodes with greedy, reasoning off, alpha 1, no clamps, attention exact, FHE_FUSED_CHEBYSHEV=1. The P2 circuit keeps the 4 attention layers exact in these accuracy numbers; the encrypted run evaluates decode attention as polynomials refit on the decode row.</li><li>The 42-layer run is one prompt (26 tokens), one decoded token. 38 of 42 layers pass the per-block 1.0e-4 gate. Layers 10, 39, 40, 41 miss it; 4 of those 4 miss it in exact arithmetic too.</li><li>Only the measured 42-layer row is one wall-clock run. The other 8 latency rows are sums of measured per-layer latencies (21 Mamba + 17 MLP + 4 attention) with pre-encoded diagonals, and the rows mix circuits and weights (P1c pilot to P2 submitted). State refresh is amortized over the tokens one refresh serves.</li><li>Cheddar&#x27;s fast row uses a sparse h=192 secret, HEonGPU&#x27;s setting, not Cheddar&#x27;s own dense-secret 128-bit chain; neither chain was rerun through the lattice estimator. Under the dense secret the 4-layer stack exceeds the gate at layer 2 (1.8e-4 max abs).</li></ul>
+</section>
+
+<footer>
+  <p>Built by <code>competition/fhe_nemotron/writeup/build_dashboard.py</code> from:</p>
+  <ul class="sources"><li><code>competition/fhe_nemotron/results/final/eval_3seed_summary.json</code> <span class="muted">sha256 13cb536cf7e6</span></li><li><code>competition/fhe_nemotron/results/final/pareto_frontier.json</code> <span class="muted">sha256 2ab5fa532888</span></li><li><code>competition/fhe_nemotron/results/ckks/gpu_summary_final.json</code> <span class="muted">sha256 420b7987db28</span></li><li><code>competition/fhe_nemotron/results/ckks/gpu_summary_cheddar.json</code> <span class="muted">sha256 d589d9ff7821</span></li><li><code>competition/fhe_nemotron/results/ckks/receipt_final-p2-42layer-gpu.json</code> <span class="muted">sha256 599e5c2cc6e9</span></li><li><code>competition/fhe_nemotron/results/ckks/receipt_final-p2-42layer-plaintext.json</code> <span class="muted">sha256 63d56964fc34</span></li><li><code>competition/fhe_nemotron/results/data/corpus_manifest.json</code> <span class="muted">sha256 969ab4022612</span></li><li><code>competition/fhe_nemotron/results/data/dedup_report.json</code> <span class="muted">sha256 38a70aa9cf1a</span></li><li><code>competition/fhe_nemotron/results/data/nebius_receipt.json</code> <span class="muted">sha256 2cc832abe347</span></li><li><code>competition/fhe_nemotron/results/gate/modal_ledger.jsonl</code> <span class="muted">sha256 6cc0216638b1</span></li></ul>
+</footer>
+</main>
+<div id="tip" hidden></div>
+<script id="dashboard-data" type="application/json">{"sources":[{"path":"competition/fhe_nemotron/results/final/eval_3seed_summary.json","sha256":"13cb536cf7e6b6f0c14e968b4a85bbdf4497b7bf02ad066b7ff7231069464239"},{"path":"competition/fhe_nemotron/results/final/pareto_frontier.json","sha256":"2ab5fa532888f7fbb2be9eed74397289663c4909107d9552a9d96c1c47b4d00a"},{"path":"competition/fhe_nemotron/results/ckks/gpu_summary_final.json","sha256":"420b7987db28176f59fc9b060f2a652e88937e1f734683d6bd7fc2ba35e00437"},{"path":"competition/fhe_nemotron/results/ckks/gpu_summary_cheddar.json","sha256":"d589d9ff7821f4969ba7f79a969acd146e8ee3c863d5c2b5ef7b36fcffcbc773"},{"path":"competition/fhe_nemotron/results/ckks/receipt_final-p2-42layer-gpu.json","sha256":"599e5c2cc6e918e2a104aa5ea3882320657e7d42a64bf8401a57a02fba8b57d5"},{"path":"competition/fhe_nemotron/results/ckks/receipt_final-p2-42layer-plaintext.json","sha256":"63d56964fc34c06805c5256a901b76205cd79e156f37eb97d5637eea20828485"},{"path":"competition/fhe_nemotron/results/data/corpus_manifest.json","sha256":"969ab4022612bd9b40b761c8ff0e5df2f414ae9c6ee77215f1c40cece894f8a3"},{"path":"competition/fhe_nemotron/results/data/dedup_report.json","sha256":"38a70aa9cf1a1909bf0ffae7b223b975483194055cf9a76aa58180347fdf6168"},{"path":"competition/fhe_nemotron/results/data/nebius_receipt.json","sha256":"2cc832abe3473dad9c155cc88540800e7b6547db4e80e0641746d4efae567ad2"},{"path":"competition/fhe_nemotron/results/gate/modal_ledger.jsonl","sha256":"6cc0216638b166a00cd081043cd67f6469d61021b31d392dad08ec4e66658dea"}],"pins":[{"label":"Halo base_commit","value":"f46dfdbb0bd1217101ed308fd449485d0602d01e","source":"competition/submission.yaml"},{"label":"HEonGPU commit","value":"62fa9b92735db2f39952353c9eca87686cb8b9a5","source":"competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py"},{"label":"Cheddar commit","value":"ddca3f3ce0032158dc9067d5a7f5ebb4f73adf4a","source":"competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py"}],"pareto":{"frontier":{"schema_version":1,"base_model":"nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16","ours_model":"mbdalpha/nemotron-3-nano-4b-fhe@028bf61efe95ac2543b7d01eaa7e7c9d4381da48","seeds":[0,1,2],"headline_metric":"composite_fhe_accuracy","plaintext_base":{"gsm8k_acc":90.16666666666667,"arc_challenge_acc":84.0,"ifeval_strict_acc":87.0,"fresh_prereg_acc":29.600000000000005,"composite_fhe_accuracy":72.69166666666666,"wikitext103_ppl":13.521841116615434},"plaintext_ours":{"gsm8k_acc":89.83333333333333,"arc_challenge_acc":83.2,"ifeval_strict_acc":82.0,"fresh_prereg_acc":28.399999999999995,"composite_fhe_accuracy":70.85833333333333,"wikitext103_ppl":13.85823004013819},"points":[{"series":"base_fhe","preset":"p1","label":"Base, P1 circuit","seeds":[0,1,2],"total_ckks_levels":689,"refreshes_per_token":63,"metrics":{"gsm8k_acc":54.333333333333336,"arc_challenge_acc":50.800000000000004,"ifeval_strict_acc":35.333333333333336,"fresh_prereg_acc":19.2,"composite_fhe_accuracy":39.916666666666664,"wikitext103_ppl":null},"stds":{"gsm8k_acc":5.530220007679019,"arc_challenge_acc":0.6928203230275526,"ifeval_strict_acc":5.507570547286102,"fresh_prereg_acc":0.0,"composite_fhe_accuracy":1.1000946928939062,"wikitext103_ppl":null}},{"series":"base_fhe","preset":"p2","label":"Base, P2 circuit","seeds":[0,1,2],"total_ckks_levels":955,"refreshes_per_token":87,"metrics":{"gsm8k_acc":53.5,"arc_challenge_acc":51.333333333333336,"ifeval_strict_acc":36.666666666666664,"fresh_prereg_acc":20.4,"composite_fhe_accuracy":40.475,"wikitext103_ppl":null},"stds":{"gsm8k_acc":4.092676385936225,"arc_challenge_acc":1.4047538337136969,"ifeval_strict_acc":3.0550504633038935,"fresh_prereg_acc":0.0,"composite_fhe_accuracy":1.2193748398257178,"wikitext103_ppl":null}},{"series":"ours_fhe","preset":"p1","label":"Trained, P1 circuit","seeds":[0,1,2],"total_ckks_levels":689,"refreshes_per_token":63,"metrics":{"gsm8k_acc":85.5,"arc_challenge_acc":79.73333333333333,"ifeval_strict_acc":80.33333333333333,"fresh_prereg_acc":25.600000000000005,"composite_fhe_accuracy":67.79166666666667,"wikitext103_ppl":14.308404564274673},"stds":{"gsm8k_acc":2.29128784747792,"arc_challenge_acc":2.6633312473917594,"ifeval_strict_acc":5.131601439446884,"fresh_prereg_acc":0.0,"composite_fhe_accuracy":1.1413624898923833,"wikitext103_ppl":0.18679582832042316}},{"series":"ours_fhe","preset":"p15","label":"Trained, P1.5 circuit","seeds":[0],"total_ckks_levels":808,"refreshes_per_token":74,"metrics":{"gsm8k_acc":87.5,"arc_challenge_acc":82.0,"ifeval_strict_acc":76.0,"fresh_prereg_acc":25.2,"composite_fhe_accuracy":67.675,"wikitext103_ppl":14.118157850798319},"stds":{"gsm8k_acc":null,"arc_challenge_acc":null,"ifeval_strict_acc":null,"fresh_prereg_acc":null,"composite_fhe_accuracy":null,"wikitext103_ppl":null}},{"series":"ours_fhe","preset":"p2","label":"Trained, P2 circuit","seeds":[0,1,2],"total_ckks_levels":955,"refreshes_per_token":87,"metrics":{"gsm8k_acc":86.16666666666667,"arc_challenge_acc":79.33333333333333,"ifeval_strict_acc":78.0,"fresh_prereg_acc":25.600000000000005,"composite_fhe_accuracy":67.275,"wikitext103_ppl":14.33526440542238},"stds":{"gsm8k_acc":0.28867513459481287,"arc_challenge_acc":3.0550504633038935,"ifeval_strict_acc":4.358898943540674,"fresh_prereg_acc":0.0,"composite_fhe_accuracy":1.375,"wikitext103_ppl":0.19003142259550032}},{"series":"ours_fhe","preset":"p2n0","label":"Trained, P2 without Newton steps","seeds":[0,1,2],"total_ckks_levels":763,"refreshes_per_token":70,"metrics":{"gsm8k_acc":85.83333333333333,"arc_challenge_acc":78.66666666666667,"ifeval_strict_acc":76.66666666666667,"fresh_prereg_acc":21.600000000000005,"composite_fhe_accuracy":65.69166666666666,"wikitext103_ppl":14.631285779721578},"stds":{"gsm8k_acc":1.755942292142123,"arc_challenge_acc":2.4110855093366816,"ifeval_strict_acc":1.5275252316519468,"fresh_prereg_acc":0.0,"composite_fhe_accuracy":0.5625462943912574,"wikitext103_ppl":0.18206211427279095}},{"series":"base_fhe","preset":"p1self","label":"Base, P1 recipe calibrated on base","seeds":[0],"total_ckks_levels":689,"refreshes_per_token":63,"metrics":{"gsm8k_acc":51.0,"arc_challenge_acc":49.2,"ifeval_strict_acc":31.0,"fresh_prereg_acc":16.0,"composite_fhe_accuracy":36.8,"wikitext103_ppl":18.558328346581398},"stds":{"gsm8k_acc":null,"arc_challenge_acc":null,"ifeval_strict_acc":null,"fresh_prereg_acc":null,"composite_fhe_accuracy":null,"wikitext103_ppl":null}},{"series":"base_fhe","preset":"p2self","label":"Base, P2 recipe calibrated on base","seeds":[0],"total_ckks_levels":955,"refreshes_per_token":87,"metrics":{"gsm8k_acc":56.5,"arc_challenge_acc":48.8,"ifeval_strict_acc":33.0,"fresh_prereg_acc":15.2,"composite_fhe_accuracy":38.375,"wikitext103_ppl":17.61298450120195},"stds":{"gsm8k_acc":null,"arc_challenge_acc":null,"ifeval_strict_acc":null,"fresh_prereg_acc":null,"composite_fhe_accuracy":null,"wikitext103_ppl":null}}]},"stock":[{"series":"base","label":"Base, stock ops","metrics":{"gsm8k_acc":90.16666666666667,"arc_challenge_acc":84.0,"ifeval_strict_acc":87.0,"fresh_prereg_acc":29.600000000000005,"composite_fhe_accuracy":72.69166666666666,"wikitext103_ppl":13.521841116615434},"stds":{"gsm8k_acc":1.2583057392117916,"arc_challenge_acc":3.200000000000003,"ifeval_strict_acc":1.0,"fresh_prereg_acc":0.0,"composite_fhe_accuracy":1.2630155712948838,"wikitext103_ppl":0.16751039865687267},"seeds":[0,1,2]},{"series":"trained","label":"Trained, stock ops (Halo check #4)","metrics":{"gsm8k_acc":89.83333333333333,"arc_challenge_acc":83.2,"ifeval_strict_acc":82.0,"fresh_prereg_acc":28.399999999999995,"composite_fhe_accuracy":70.85833333333333,"wikitext103_ppl":13.85823004013819},"stds":{"gsm8k_acc":1.5275252316519468,"arc_challenge_acc":2.6229754097208016,"ifeval_strict_acc":4.58257569495584,"fresh_prereg_acc":0.0,"composite_fhe_accuracy":1.7214335111567132,"wikitext103_ppl":0.1565506314499695},"seeds":[0,1,2]}]},"latency":[{"key":"p1c_channel_major","library":"HEonGPU","kind":"sum of measured per-layer latencies","s":129.3191126114002,"online_s":68.55027858900016,"bootstraps":765.3333333333333,"commit":"58d716cd","name":"P1c, channel-major Mamba packing","speedup":1.0},{"key":"p1c_state_major","library":"HEonGPU","kind":"sum of measured per-layer latencies","s":49.714446993000145,"online_s":35.22058253100013,"bootstraps":308.0,"commit":"080b3252","name":"P1c, state-major Mamba packing","speedup":2.601238079337551},{"key":"p1c_tier12","library":"HEonGPU","kind":"sum of measured per-layer latencies","s":31.056283180000012,"online_s":26.65224607400001,"bootstraps":175.0,"commit":"dc0184e6","name":"P1c, slim boot + pre-compensation","speedup":4.164024131988873},{"key":"p2_tier12","library":"HEonGPU","kind":"sum of measured per-layer latencies","s":37.33900386100008,"online_s":32.897953359000084,"bootstraps":175.0,"commit":"dc0184e6","name":"P2 circuit, pilot weights","speedup":3.463378752491886},{"key":"final_p2","library":"HEonGPU","kind":"sum of measured per-layer latencies","s":36.04202073466662,"online_s":31.68167338199996,"bootstraps":175.0,"commit":"028bf61e","name":"P2, submitted weights","speedup":3.5880094949009345},{"key":"final_p2n0","library":"HEonGPU","kind":"sum of measured per-layer latencies","s":37.86393177399992,"online_s":33.517353285999924,"bootstraps":175.0,"commit":"028bf61e","name":"P2 without Newton steps","speedup":3.4153640827178946},{"key":"measured_42_layer","library":"HEonGPU","kind":"measured 42-layer encrypted run, on-GPU bf16 weights, just-in-time diagonals","s":40.21724868499999,"online_s":35.825931784999995,"bootstraps":216.0,"commit":"028bf61e","name":"Measured 42-layer run (P2, submitted)","speedup":3.2155136624160203},{"key":"cheddar_p2_h192","library":"Cheddar","kind":"sum of measured per-layer latencies","s":17.42619503829997,"online_s":16.152434235999955,"bootstraps":168.0,"commit":"-","name":"Cheddar port, P2, h=192 secret","speedup":7.42096093422446},{"key":"cheddar_p2_dense","library":"Cheddar","kind":"sum of measured per-layer latencies","s":17.688083080599966,"online_s":16.425237252999985,"bootstraps":168.0,"commit":"-","name":"Cheddar port, P2, dense secret","speedup":7.31108690648539}],"layers":[{"layer":0,"type":"mamba","rel_l2":2.4024037214964247e-05,"max_abs":2.3178784245127607e-06,"ref_max_abs":0.37040773034095764,"exact_rel_l2":5.88607872762378e-06,"exact_max_abs":4.6918719676103393e-07,"passed":true,"latency_s":1.0273763699999836,"bootstraps":4},{"layer":1,"type":"mlp","rel_l2":9.339108470168744e-05,"max_abs":1.0011925865749394e-05,"ref_max_abs":0.379150390625,"exact_rel_l2":9.113285977928731e-05,"exact_max_abs":9.083240251339664e-06,"passed":true,"latency_s":0.5754962649999943,"bootstraps":2},{"layer":2,"type":"mamba","rel_l2":6.43204230160905e-05,"max_abs":1.2618911674810995e-05,"ref_max_abs":0.8487682342529297,"exact_rel_l2":5.942706203972272e-05,"exact_max_abs":1.657923668885175e-05,"passed":true,"latency_s":1.0878133199999866,"bootstraps":5},{"layer":3,"type":"mlp","rel_l2":0.00011794166431332057,"max_abs":1.3814533444565444e-05,"ref_max_abs":0.7995656132698059,"exact_rel_l2":0.00011560916815458002,"exact_max_abs":1.3702390803950817e-05,"passed":true,"latency_s":0.5716481519999798,"bootstraps":2},{"layer":4,"type":"mamba","rel_l2":8.59249369768221e-05,"max_abs":1.7076432895570502e-05,"ref_max_abs":1.3892078399658203,"exact_rel_l2":8.202648495332763e-05,"exact_max_abs":1.4847057534767005e-05,"passed":true,"latency_s":1.087559340000007,"bootstraps":5},{"layer":5,"type":"mlp","rel_l2":0.00010129085035476844,"max_abs":1.93188261303906e-05,"ref_max_abs":0.9268046617507935,"exact_rel_l2":9.625540889121347e-05,"exact_max_abs":1.831539396096246e-05,"passed":true,"latency_s":0.5743621430000058,"bootstraps":2},{"layer":6,"type":"mamba","rel_l2":7.126475377768459e-05,"max_abs":3.210013845138249e-05,"ref_max_abs":1.551180124282837,"exact_rel_l2":6.527898726445821e-05,"exact_max_abs":2.5324424698616732e-05,"passed":true,"latency_s":1.0949142989999965,"bootstraps":5},{"layer":7,"type":"mamba","rel_l2":5.4899111270327734e-05,"max_abs":3.1542412880281034e-05,"ref_max_abs":2.9785962104797363,"exact_rel_l2":4.913371783454809e-05,"exact_max_abs":2.6997402811534954e-05,"passed":true,"latency_s":1.1071279550000035,"bootstraps":5},{"layer":8,"type":"mlp","rel_l2":9.844029914358105e-05,"max_abs":5.312010061072486e-05,"ref_max_abs":2.4002468585968018,"exact_rel_l2":9.476241784937661e-05,"exact_max_abs":4.995187487281255e-05,"passed":true,"latency_s":0.5837283480000042,"bootstraps":2},{"layer":9,"type":"mamba","rel_l2":7.897583706847062e-05,"max_abs":6.551458146106248e-05,"ref_max_abs":3.8281288146972656,"exact_rel_l2":7.602526754286763e-05,"exact_max_abs":6.142711144800639e-05,"passed":true,"latency_s":1.1032641020000156,"bootstraps":5},{"layer":10,"type":"mlp","rel_l2":0.00012646258863636256,"max_abs":0.00010992356280525861,"ref_max_abs":4.698882579803467,"exact_rel_l2":0.00012478262921621232,"exact_max_abs":0.00010656460667135548,"passed":false,"latency_s":0.5759965719999746,"bootstraps":2},{"layer":11,"type":"mamba","rel_l2":7.869807855538297e-05,"max_abs":0.0001786784317594492,"ref_max_abs":13.697307586669922,"exact_rel_l2":7.763456597448865e-05,"exact_max_abs":0.0001962773836399201,"passed":true,"latency_s":1.0955549520000059,"bootstraps":5},{"layer":12,"type":"attention","rel_l2":7.92333221473936e-05,"max_abs":0.00018907997203954086,"ref_max_abs":12.722955703735352,"exact_rel_l2":7.831459116075682e-05,"exact_max_abs":0.00020933640845727242,"passed":true,"latency_s":0.8880797719999973,"bootstraps":2},{"layer":13,"type":"mlp","rel_l2":8.570870622541974e-05,"max_abs":0.00024804165299485703,"ref_max_abs":10.945627212524414,"exact_rel_l2":8.555109188546719e-05,"exact_max_abs":0.0002423129618378539,"passed":true,"latency_s":0.5609431189999741,"bootstraps":2},{"layer":14,"type":"mamba","rel_l2":8.063499268097372e-05,"max_abs":0.0002294215487568252,"ref_max_abs":11.812362670898438,"exact_rel_l2":7.93637165243835e-05,"exact_max_abs":0.00026158545989835025,"passed":true,"latency_s":1.0926262120000028,"bootstraps":5},{"layer":15,"type":"mlp","rel_l2":7.789736033692995e-05,"max_abs":0.0002236662175078563,"ref_max_abs":14.227493286132812,"exact_rel_l2":7.732186222093419e-05,"exact_max_abs":0.000250387562317822,"passed":true,"latency_s":0.5635147759999963,"bootstraps":2},{"layer":16,"type":"mamba","rel_l2":9.634276080225886e-05,"max_abs":0.0008145418035869767,"ref_max_abs":23.46504020690918,"exact_rel_l2":6.391056065444864e-05,"exact_max_abs":0.0005229658236189372,"passed":true,"latency_s":1.0797263990000066,"bootstraps":5},{"layer":17,"type":"attention","rel_l2":9.246359900863223e-05,"max_abs":0.0008058951018464766,"ref_max_abs":20.023054122924805,"exact_rel_l2":6.020323747904327e-05,"exact_max_abs":0.0005198539239523181,"passed":true,"latency_s":0.85956243000002,"bootstraps":2},{"layer":18,"type":"mlp","rel_l2":9.257553357708482e-05,"max_abs":0.0009200772312638605,"ref_max_abs":19.213823318481445,"exact_rel_l2":6.0245427659958285e-05,"exact_max_abs":0.0005074259155979366,"passed":true,"latency_s":0.5589668299999903,"bootstraps":2},{"layer":19,"type":"mamba","rel_l2":8.76658236826001e-05,"max_abs":0.0008902963762600358,"ref_max_abs":22.179176330566406,"exact_rel_l2":5.573159831776597e-05,"exact_max_abs":0.0005343281705512126,"passed":true,"latency_s":1.0717819759999985,"bootstraps":5},{"layer":20,"type":"mlp","rel_l2":8.377339120848488e-05,"max_abs":0.0008599900217848289,"ref_max_abs":29.415794372558594,"exact_rel_l2":5.3981842204192397e-05,"exact_max_abs":0.0005403992966285243,"passed":true,"latency_s":0.5632481660000048,"bootstraps":2},{"layer":21,"type":"mamba","rel_l2":7.699303172206763e-05,"max_abs":0.0008782554293097489,"ref_max_abs":36.097904205322266,"exact_rel_l2":4.887830352596104e-05,"exact_max_abs":0.0005403632183940132,"passed":true,"latency_s":1.0764362719999918,"bootstraps":5},{"layer":22,"type":"mlp","rel_l2":7.237927958720653e-05,"max_abs":0.0009399812967080257,"ref_max_abs":45.653350830078125,"exact_rel_l2":4.694261715418203e-05,"exact_max_abs":0.000515165949690255,"passed":true,"latency_s":0.5682316599999904,"bootstraps":2},{"layer":23,"type":"mamba","rel_l2":6.240907619472482e-05,"max_abs":0.001901133137096167,"ref_max_abs":64.64435577392578,"exact_rel_l2":3.97280610268854e-05,"exact_max_abs":0.0007613509278883157,"passed":true,"latency_s":1.0776505259999831,"bootstraps":5},{"layer":24,"type":"attention","rel_l2":6.546633243462056e-05,"max_abs":0.0011312378227756811,"ref_max_abs":69.83680725097656,"exact_rel_l2":4.226486209719142e-05,"exact_max_abs":0.0006312610710494937,"passed":true,"latency_s":0.8589429820000077,"bootstraps":2},{"layer":25,"type":"mlp","rel_l2":6.386022127746846e-05,"max_abs":0.0011456032829499918,"ref_max_abs":81.59957885742188,"exact_rel_l2":4.2420537453220855e-05,"exact_max_abs":0.0006385574432092866,"passed":true,"latency_s":0.5471613139999972,"bootstraps":2},{"layer":26,"type":"mamba","rel_l2":7.146756034223535e-05,"max_abs":0.003414072230739862,"ref_max_abs":67.14287567138672,"exact_rel_l2":4.305840964007623e-05,"exact_max_abs":0.0009327121047562059,"passed":true,"latency_s":1.0727934209999803,"bootstraps":5},{"layer":27,"type":"mlp","rel_l2":6.853788509314951e-05,"max_abs":0.0027751383429261978,"ref_max_abs":93.57437896728516,"exact_rel_l2":4.349044056248023e-05,"exact_max_abs":0.0008698481216433684,"passed":true,"latency_s":0.5647372719999985,"bootstraps":2},{"layer":28,"type":"mamba","rel_l2":6.737053913483145e-05,"max_abs":0.005382701543922508,"ref_max_abs":118.29826354980469,"exact_rel_l2":4.1267194368282547e-05,"exact_max_abs":0.0010483776281304813,"passed":true,"latency_s":1.071134675999987,"bootstraps":5},{"layer":29,"type":"mlp","rel_l2":7.113043010665796e-05,"max_abs":0.004422863685590528,"ref_max_abs":137.2603759765625,"exact_rel_l2":4.955903507390563e-05,"exact_max_abs":0.0014228048986444364,"passed":true,"latency_s":0.550787526,"bootstraps":2},{"layer":30,"type":"mamba","rel_l2":6.329640516335409e-05,"max_abs":0.007619247592032252,"ref_max_abs":223.546630859375,"exact_rel_l2":4.2514316891686116e-05,"exact_max_abs":0.002119790494788276,"passed":true,"latency_s":1.0690007510000141,"bootstraps":5},{"layer":31,"type":"mamba","rel_l2":6.379122799146215e-05,"max_abs":0.022504582970952924,"ref_max_abs":388.79022216796875,"exact_rel_l2":3.5750894015099034e-05,"exact_max_abs":0.008044131902011031,"passed":true,"latency_s":1.0870927680000022,"bootstraps":5},{"layer":32,"type":"attention","rel_l2":6.32376924722192e-05,"max_abs":0.01861390711258082,"ref_max_abs":338.795654296875,"exact_rel_l2":3.766020987026281e-05,"exact_max_abs":0.007199860728292151,"passed":true,"latency_s":0.8591276639999996,"bootstraps":2},{"layer":33,"type":"mlp","rel_l2":5.662580345797395e-05,"max_abs":0.005786180753716508,"ref_max_abs":354.8589782714844,"exact_rel_l2":4.1429667728712904e-05,"exact_max_abs":0.0024955631433272174,"passed":true,"latency_s":0.5616066410000203,"bootstraps":2},{"layer":34,"type":"mamba","rel_l2":5.2556988726352645e-05,"max_abs":0.0027989860419666,"ref_max_abs":398.8982849121094,"exact_rel_l2":3.8792623513256675e-05,"exact_max_abs":0.0015872417048239384,"passed":true,"latency_s":1.072179822999984,"bootstraps":5},{"layer":35,"type":"mamba","rel_l2":5.042610793459511e-05,"max_abs":0.002837593533630667,"ref_max_abs":438.0295104980469,"exact_rel_l2":3.725192948142383e-05,"exact_max_abs":0.0016451846138236803,"passed":true,"latency_s":1.1020131899999979,"bootstraps":5},{"layer":36,"type":"mamba","rel_l2":4.563378682997458e-05,"max_abs":0.00303146784752073,"ref_max_abs":560.6826782226562,"exact_rel_l2":3.3487831372341826e-05,"exact_max_abs":0.001769000549034061,"passed":true,"latency_s":1.0840868469999987,"bootstraps":5},{"layer":37,"type":"mlp","rel_l2":4.8194142689265514e-05,"max_abs":0.0029904532718774135,"ref_max_abs":556.452392578125,"exact_rel_l2":3.682433656543292e-05,"exact_max_abs":0.001939918052347167,"passed":true,"latency_s":0.5632172370000044,"bootstraps":2},{"layer":38,"type":"mamba","rel_l2":4.4465566585259296e-05,"max_abs":0.003274966864054818,"ref_max_abs":662.633544921875,"exact_rel_l2":3.411564591927722e-05,"exact_max_abs":0.002076275825253049,"passed":true,"latency_s":1.0732859999999929,"bootstraps":5},{"layer":39,"type":"mlp","rel_l2":0.0002036348413401563,"max_abs":0.013065534021469816,"ref_max_abs":632.5459594726562,"exact_rel_l2":0.0002014601537912784,"exact_max_abs":0.012780307140696223,"passed":false,"latency_s":0.5616451529999904,"bootstraps":2},{"layer":40,"type":"mamba","rel_l2":0.00015719322410300915,"max_abs":0.014802820852509058,"ref_max_abs":971.096923828125,"exact_rel_l2":0.00015544097511782328,"exact_max_abs":0.015027795241763897,"passed":false,"latency_s":1.0728442050000013,"bootstraps":5},{"layer":41,"type":"mlp","rel_l2":0.00017868431192361647,"max_abs":0.032789698014767055,"ref_max_abs":645.79638671875,"exact_rel_l2":0.00017810098798417388,"exact_max_abs":0.03903584801548732,"passed":false,"latency_s":0.5607316290000163,"bootstraps":2}],"next_token":{"method":"the circuit's polynomial final norm (Chebyshev series + Newton steps, as the CKKS circuit evaluates it) and lm_head, in float64 on the client's decrypted layer-41 output and on the PyTorch chain's","head_vs_pytorch_logits_max_abs":5.502599658591123e-06,"logits_errors":{"max_abs_error":0.002058495546311767,"relative_l2_error":0.0001379132488419681,"max_abs_error_over_ref_max_abs":0.00012956863609875897,"rmse":0.00033168944465171614,"ref_max_abs":15.887298101546381,"ref_rms":2.40505859615991,"num_values":131072},"top1":{"decrypted":11,"pytorch_chain":11,"agree":true,"decrypted_token":"<|im_end|>"},"top5":{"decrypted":[11,2409,1531,5646,1032],"pytorch_chain":[11,2409,1531,5646,1032],"same_order":true,"overlap":5,"decrypted_tokens":["<|im_end|>"," This"," The"," That"," "]},"top1_logit_margin_pytorch":0.8447731663066413,"kl_pytorch_to_decrypted":1.4153078230853059e-08,"decrypted_top1_agrees_with":{"chain":true,"stock":true,"circuit_student":false},"references_top10":{"chain":{"ids":[11,2409,1531,5646,1032,1256,4159,2157,1656,4493],"logits":[15.887297630310059,15.042523384094238,14.891288757324219,14.7135648727417,14.125543594360352,13.849138259887695,13.497047424316406,13.048336029052734,12.918280601501465,12.901151657104492],"tokens":["<|im_end|>"," This"," The"," That"," ","  "," They"," It"," In"," So"]},"stock":{"ids":[11,1531,2409,1032,1256,5646,2837,1656,9825,2157],"logits":[14.96897029876709,14.76034164428711,14.566704750061035,13.912302017211914,13.268669128417969,13.187769889831543,12.839527130126953,12.520588874816895,12.464661598205566,12.282361030578613],"tokens":["<|im_end|>"," The"," This"," ","  "," That"," We"," In"," Your"," It"]},"circuit_student":{"ids":[2409,1531,11,5646,1032,1256,2837,2157,3626,1656],"logits":[14.580541610717773,14.56782341003418,14.195148468017578,13.678997993469238,13.57470417022705,13.482927322387695,12.771854400634766,12.497013092041016,12.1920166015625,12.156736373901367],"tokens":[" This"," The","<|im_end|>"," That"," ","  "," We"," It"," But"," In"]}}},"caveats":["Halo check #4 fails on IFEval strict: trained stock ops -5.0 \u00b1 4.0 pts vs base (7 items gained, 20 lost, sign test p = 0.019).","Single-seed rows, no std: Trained, P1.5 circuit; Base, P1 recipe calibrated on base; Base, P2 recipe calibrated on base.","Evaluation decodes with greedy, reasoning off, alpha 1, no clamps, attention exact, FHE_FUSED_CHEBYSHEV=1. The P2 circuit keeps the 4 attention layers exact in these accuracy numbers; the encrypted run evaluates decode attention as polynomials refit on the decode row.","The 42-layer run is one prompt (26 tokens), one decoded token. 38 of 42 layers pass the per-block 1.0e-4 gate. Layers 10, 39, 40, 41 miss it; 4 of those 4 miss it in exact arithmetic too.","Only the measured 42-layer row is one wall-clock run. The other 8 latency rows are sums of measured per-layer latencies (21 Mamba + 17 MLP + 4 attention) with pre-encoded diagonals, and the rows mix circuits and weights (P1c pilot to P2 submitted). State refresh is amortized over the tokens one refresh serves.","Cheddar's fast row uses a sparse h=192 secret, HEonGPU's setting, not Cheddar's own dense-secret 128-bit chain; neither chain was rerun through the lattice estimator. Under the dense secret the 4-layer stack exceeds the gate at layer 2 (1.8e-4 max abs)."]}</script>
+<script>
+(function () {
+  document.querySelectorAll(".tabs").forEach(function (tabs) {
+    tabs.addEventListener("click", function (e) {
+      var btn = e.target.closest("button[data-pane]");
+      if (!btn) return;
+      tabs.querySelectorAll("button").forEach(function (b) {
+        var on = b === btn;
+        b.setAttribute("aria-selected", on ? "true" : "false");
+        document.getElementById(b.dataset.pane).hidden = !on;
+      });
+    });
+  });
+  var tip = document.getElementById("tip");
+  document.querySelectorAll(".mark title").forEach(function (t) { t.remove(); });
+  function show(mark, x, y) {
+    tip.textContent = mark.getAttribute("data-tip");
+    tip.hidden = false;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(x + 14, window.innerWidth - w - 8)) + "px";
+    tip.style.top = Math.max(8, y - h - 12) + "px";
+  }
+  document.addEventListener("pointermove", function (e) {
+    var mark = e.target.closest && e.target.closest(".mark");
+    if (mark) show(mark, e.clientX, e.clientY); else tip.hidden = true;
+  });
+  document.addEventListener("focusin", function (e) {
+    var mark = e.target.closest && e.target.closest(".mark");
+    if (!mark) { tip.hidden = true; return; }
+    var r = mark.getBoundingClientRect();
+    show(mark, r.left + r.width / 2, r.top);
+  });
+  document.addEventListener("focusout", function () { tip.hidden = true; });
+})();
+</script>
+</body>
+</html>

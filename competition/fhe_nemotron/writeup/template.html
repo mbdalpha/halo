@@ -1,986 +1,192 @@
-<!DOCTYPE html>
-<html lang="en" data-theme="light">
+<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{PAGE_TITLE}}</title>
+<title>Nemotron Under CKKS</title>
+<meta name="description" content="Measured results for {{MODEL_ID}}: accuracy under CKKS polynomial circuits, encrypted H100 latency, per-layer encrypted error, and data provenance.">
 <style>
-  :root {
-    --bg: #f8f9fa;
-    --surface: #ffffff;
-    --surface-alt: #f1f4f7;
-    --ink: #111827;
-    --ink-muted: #4b5563;
-    --ink-subtle: #6b7280;
-    --border: #dde2e8;
-    --border-strong: #c2cad4;
-
-    --mamba: #0f766e;
-    --mamba-soft: #e6f4f1;
-    --mlp: #3748a5;
-    --mlp-soft: #ebeefa;
-    --attn: #b45309;
-    --attn-soft: #fef3c7;
-
-    --ours: #0f766e;
-    --base: #c23934;
-    --oracle: #475569;
-    --wc: #1d4ed8;
-    --pass-bg: #e6f5ee;
-    --pass-fg: #0b6e4f;
-    --warn-bg: #fef3c7;
-    --warn-fg: #92400e;
-    --fail-bg: #fee2e2;
-    --fail-fg: #991b1b;
-
-    --shadow: 0 1px 2px rgba(17, 24, 39, 0.05);
-    --radius: 8px;
-    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+  --good: #0ca30c; --critical: #d03b3b; --good-ink: #006300;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-ink: #0ca30c;
   }
-
-  html[data-theme="dark"] {
-    --bg: #0f1318;
-    --surface: #161b22;
-    --surface-alt: #1d242e;
-    --ink: #e6edf3;
-    --ink-muted: #9da7b3;
-    --ink-subtle: #7d8590;
-    --border: #2b3440;
-    --border-strong: #3d4857;
-
-    --mamba: #2dd4bf;
-    --mamba-soft: rgba(45, 212, 191, 0.14);
-    --mlp: #818cf8;
-    --mlp-soft: rgba(129, 140, 248, 0.14);
-    --attn: #f59e0b;
-    --attn-soft: rgba(245, 158, 11, 0.15);
-
-    --ours: #2dd4bf;
-    --base: #f87171;
-    --oracle: #94a3b8;
-    --wc: #60a5fa;
-    --pass-bg: rgba(16, 185, 129, 0.15);
-    --pass-fg: #34d399;
-    --warn-bg: rgba(245, 158, 11, 0.16);
-    --warn-fg: #fbbf24;
-    --fail-bg: rgba(239, 68, 68, 0.16);
-    --fail-fg: #f87171;
-
-    --shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
-  }
-
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  body {
-    font-family: var(--font-sans);
-    background: var(--bg);
-    color: var(--ink);
-    line-height: 1.5;
-    font-size: 14px;
-    -webkit-font-smoothing: antialiased;
-  }
-
-  .container {
-    max-width: 1180px;
-    margin: 0 auto;
-    padding: 24px 20px 64px;
-  }
-
-  .provenance-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 10px 14px;
-    border-radius: var(--radius);
-    font-size: 12px;
-    font-family: var(--font-mono);
-    margin-bottom: 18px;
-    border: 1px solid var(--border);
-  }
-  .provenance-banner.is-mock {
-    background: var(--warn-bg);
-    color: var(--warn-fg);
-    border-color: var(--attn);
-    font-weight: 600;
-  }
-  .provenance-banner.is-verified {
-    background: var(--pass-bg);
-    color: var(--pass-fg);
-    border-color: var(--mamba);
-  }
-
-  .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 16px;
-    padding-bottom: 18px;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 20px;
-  }
-  .header h1 {
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.25;
-    margin-bottom: 6px;
-  }
-  .header-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 14px;
-    font-size: 12px;
-    color: var(--ink-muted);
-    font-family: var(--font-mono);
-  }
-  .header-meta strong { color: var(--ink); font-weight: 600; }
-
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 11px;
-    border-radius: 6px;
-    border: 1px solid var(--border-strong);
-    background: var(--surface);
-    color: var(--ink);
-    font-size: 12px;
-    font-family: var(--font-sans);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.12s ease, border-color 0.12s ease;
-  }
-  .btn:hover { background: var(--surface-alt); }
-  .btn.active {
-    background: var(--ink);
-    color: var(--surface);
-    border-color: var(--ink);
-  }
-
-  .kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
-    margin-bottom: 22px;
-  }
-  @media (max-width: 820px) {
-    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  .kpi-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 16px;
-    box-shadow: var(--shadow);
-  }
-  .kpi-label {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--ink-subtle);
-    font-weight: 600;
-    margin-bottom: 6px;
-  }
-  .kpi-value {
-    font-family: var(--font-mono);
-    font-size: 22px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--ink);
-  }
-  .kpi-delta {
-    margin-top: 4px;
-    font-size: 12px;
-    font-family: var(--font-mono);
-    color: var(--ours);
-  }
-  .kpi-delta.neutral { color: var(--ink-muted); }
-
-  .panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 18px 20px;
-    margin-bottom: 20px;
-    box-shadow: var(--shadow);
-  }
-  .panel-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-    flex-wrap: wrap;
-    margin-bottom: 12px;
-  }
-  .panel-title {
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-  }
-  .panel-sub {
-    font-size: 12.5px;
-    color: var(--ink-muted);
-    margin-top: 2px;
-  }
-
-  .controls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-  }
-
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 14px;
-    font-size: 12px;
-    color: var(--ink-muted);
-    margin-bottom: 10px;
-  }
-  .legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .swatch {
-    width: 11px;
-    height: 11px;
-    border-radius: 2px;
-    display: inline-block;
-  }
-  .swatch-line {
-    width: 16px;
-    height: 2px;
-    display: inline-block;
-  }
-
-  .svg-wrap {
-    width: 100%;
-    overflow-x: auto;
-    position: relative;
-  }
-  svg.chart {
-    width: 100%;
-    height: auto;
-    display: block;
-    font-family: var(--font-sans);
-  }
-
-  .inspector {
-    margin-top: 12px;
-    padding: 12px 14px;
-    background: var(--surface-alt);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px 14px;
-    font-size: 12px;
-  }
-  @media (max-width: 780px) {
-    .inspector { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  .insp-k {
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--ink-subtle);
-    margin-bottom: 2px;
-  }
-  .insp-v {
-    font-family: var(--font-mono);
-    font-weight: 600;
-    color: var(--ink);
-    word-break: break-word;
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12.5px;
-    margin-top: 12px;
-  }
-  th, td {
-    padding: 8px 10px;
-    border-bottom: 1px solid var(--border);
-    text-align: left;
-    vertical-align: middle;
-  }
-  th {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--ink-subtle);
-    font-weight: 600;
-    background: var(--surface-alt);
-  }
-  th.num, td.num {
-    text-align: right;
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-  tr.highlight td {
-    background: var(--mamba-soft);
-    font-weight: 600;
-  }
-  tr.highlight-wc td {
-    background: rgba(29, 78, 216, 0.08);
-    font-weight: 600;
-  }
-
-  .receipt-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
-  }
-  @media (max-width: 900px) {
-    .receipt-grid { grid-template-columns: 1fr; }
-  }
-  .receipt-card {
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 16px;
-    background: var(--surface-alt);
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .receipt-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 8px;
-  }
-  .receipt-title {
-    font-size: 13.5px;
-    font-weight: 700;
-  }
-  .receipt-ops {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--ink-muted);
-    line-height: 1.45;
-  }
-  .receipt-kv {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 5px 10px;
-    font-size: 12px;
-    border-top: 1px solid var(--border);
-    padding-top: 8px;
-  }
-  .receipt-kv dt { color: var(--ink-muted); }
-  .receipt-kv dd {
-    font-family: var(--font-mono);
-    font-weight: 600;
-    text-align: right;
-  }
-  .digest-pill {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--ink-subtle);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 4px 7px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .badge {
-    display: inline-block;
-    padding: 2px 7px;
-    border-radius: 4px;
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-  .b-pass { background: var(--pass-bg); color: var(--pass-fg); }
-  .b-warn { background: var(--warn-bg); color: var(--warn-fg); }
-  .b-fail { background: var(--fail-bg); color: var(--fail-fg); }
-  .b-mamba { background: var(--mamba-soft); color: var(--mamba); }
-  .b-mlp { background: var(--mlp-soft); color: var(--mlp); }
-  .b-attn { background: var(--attn-soft); color: var(--attn); }
-
-  .code-strip {
-    margin-top: 12px;
-    padding: 10px 12px;
-    background: var(--surface-alt);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    overflow-x: auto;
-    white-space: pre;
-    color: var(--ink);
-  }
-
-  .summary-strip {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px 22px;
-    padding: 10px 14px;
-    background: var(--surface-alt);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    font-family: var(--font-mono);
-    font-size: 12px;
-    margin-top: 12px;
-  }
-
-  .tooltip {
-    position: fixed;
-    pointer-events: none;
-    z-index: 9999;
-    background: var(--ink);
-    color: var(--surface);
-    padding: 8px 11px;
-    border-radius: 6px;
-    font-size: 11.5px;
-    font-family: var(--font-mono);
-    line-height: 1.45;
-    max-width: 310px;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
-    opacity: 0;
-    transition: opacity 0.08s ease;
-  }
-  .tooltip.visible { opacity: 1; }
-
-  .footer {
-    margin-top: 28px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--ink-subtle);
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-ink: #0ca30c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 64px; }
+header h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--ink-2); max-width: 760px; }
+h2 { font-size: 19px; margin: 0 0 4px; }
+h3 { font-size: 14px; margin: 18px 0 6px; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
+section { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 20px; margin-top: 18px; }
+section > p.lede { margin: 0 0 12px; color: var(--ink-2); }
+code { font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.muted, .note { color: var(--muted); }
+.note { font-size: 13px; margin: 6px 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 18px; }
+.tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
+.tile-label { font-size: 12.5px; color: var(--ink-2); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.tile-value { font-size: 24px; font-weight: 650; margin: 4px 0 2px; }
+.tile-detail { font-size: 13px; color: var(--ink-2); }
+.badge { flex: none; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: #fff; }
+.badge.good { background: var(--good); } .badge.good::before { content: "✓ "; }
+.badge.bad { background: var(--critical); } .badge.bad::before { content: "✕ "; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.tabs button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--axis); background: transparent; color: var(--ink-2); cursor: pointer; }
+.tabs button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-2); margin: 4px 0; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: currentColor; }
+.legend .k1::before { background: var(--s1); } .legend .k2::before { background: var(--s2); } .legend .k3::before { background: var(--s3); }
+.legend .hollow::before { background: transparent; border: 2px solid var(--muted); width: 6px; height: 6px; }
+.legend .dash::before { border-radius: 0; height: 0; width: 16px; border-top: 2px dashed var(--muted); background: transparent; }
+.legend .ring::before { background: transparent; border: 2px solid var(--critical); width: 8px; height: 8px; }
+.legend .hatched::before { border-radius: 2px; background: repeating-linear-gradient(45deg, var(--s1) 0 3px, var(--surface) 3px 5px); }
+.pane, .chart-box { overflow-x: auto; }
+svg.chart { width: 100%; min-width: 620px; height: auto; display: block; }
+.chart .grid { stroke: var(--grid); stroke-width: 1; }
+.chart .axis { stroke: var(--axis); stroke-width: 1; }
+.chart .tick, .chart .glyph { fill: var(--muted); font-size: 11px; }
+.chart .axis-label { fill: var(--ink-2); font-size: 12px; }
+.chart .label, .chart .direct { fill: var(--ink-2); font-size: 12px; }
+.chart .value { fill: var(--ink-2); font-size: 12px; }
+.chart .value.strong { fill: var(--ink); font-weight: 650; }
+.chart .s1 { fill: var(--s1); stroke: var(--s1); } .chart .s2 { fill: var(--s2); stroke: var(--s2); } .chart .s3 { fill: var(--s3); stroke: var(--s3); }
+.chart .band { stroke: none; opacity: 0.12; }
+.chart .ref { stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+.chart .err { stroke-width: 1.5; fill: none; }
+.chart .dot { stroke: var(--surface); stroke-width: 2; }
+.chart .dot.hollow { fill: var(--surface); stroke-width: 2; }
+.chart .dot.s1.hollow { stroke: var(--s1); } .chart .dot.s2.hollow { stroke: var(--s2); } .chart .dot.s3.hollow { stroke: var(--s3); }
+.chart .dot.small { stroke-width: 1; }
+.chart .line { fill: none; stroke-width: 2; }
+.chart .tol { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.chart .fail { fill: none; stroke: var(--critical); stroke-width: 2; }
+.chart .bar { stroke: none; }
+.chart .hatch { stroke: var(--surface); stroke-width: 2.5; }
+.chart .hit { fill: transparent; }
+.chart .mark { outline: none; cursor: default; }
+.chart .mark:hover .dot, .chart .mark:focus .dot { stroke: var(--ink); }
+.chart .mark:hover .bar, .chart .mark:focus .bar { opacity: 0.85; }
+#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12.5px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; white-space: pre-line; max-width: 340px; box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--ink-2); font-weight: 600; }
+.num { text-align: right; white-space: nowrap; }
+table.kv th { width: 34%; font-weight: 600; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.grid2 > div { min-width: 0; }
+table.kv td { overflow-wrap: anywhere; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .tile-value { font-size: 21px; } }
+ul.facts, ul.caveats, ul.sources { margin: 8px 0 0; padding-left: 20px; }
+ul.facts li, ul.caveats li { margin: 4px 0; }
+ul.facts code { margin-right: 6px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--grid); }
+ul.sources { font-size: 13px; }
+footer { margin-top: 24px; font-size: 12.5px; color: var(--muted); }
 </style>
 </head>
 <body>
-<div class="container">
-  {{PROVENANCE_BANNER}}
+<main>
+<header>
+  <h1>Nemotron-3-Nano-4B, post-trained to run under CKKS</h1>
+  <p><code>{{MODEL_ID}}</code> is <code>{{BASE_ID}}</code> post-trained so that its norms, activations and Mamba-2 decays run as fixed polynomials, the form a CKKS homomorphic circuit can evaluate. Every number below is read from a measured receipt at build time.</p>
+</header>
 
-  <header class="header">
-    <div>
-      <h1>FHE-Adapted <code>NVIDIA-Nemotron-3-Nano-4B-BF16</code></h1>
-      <div class="header-meta">
-        <span><strong>Team lead:</strong> @mbdalpha</span>
-        <span><strong>Track:</strong> ft-nemotron</span>
-        <span><strong>Base:</strong> dfaf35de</span>
-        <span><strong>CKKS:</strong> 128-bit &middot; N=65,536 &middot; RADEON_SUBRING_MODUP=3</span>
-        <span><strong>Partner tracks:</strong> white-circle &middot; modal &middot; nebius &middot; openrouter &middot; lovable</span>
-      </div>
-    </div>
-    <button class="btn" id="theme-toggle" type="button" aria-label="Toggle color theme">Dark theme</button>
-  </header>
+<div class="tiles">{{KPIS}}</div>
 
-  <section class="kpi-grid" aria-label="Headline metrics">
-    {{KPI_CARDS}}
-  </section>
+<section id="pareto">
+  <h2>Accuracy against CKKS depth</h2>
+  <p class="lede">Each point is one model under one polynomial circuit, judged with no clamps. Dashed lines are the same models with stock (non-polynomial) ops, which CKKS cannot evaluate. More levels means more of the network is polynomial and more bootstraps per token.</p>
+  <div class="legend"><span class="k1">Trained</span><span class="k2">Base</span><span class="k3">Base, circuit calibrated on itself (control)</span><span class="dash">Stock ops ± std</span><span class="hollow">one seed</span></div>
+  <div class="tabs" role="tablist">{{PARETO_TABS}}</div>
+  {{PARETO_PANES}}
+  <details><summary>Table view</summary><div class="scroll">{{PARETO_TABLE}}</div></details>
+</section>
 
-  <!-- 1. 42-Layer Architecture Diagram -->
-  <section class="panel" id="sec-arch">
-    <div class="panel-header">
-      <div>
-        <div class="panel-title">1. 42-Layer Nemotron-3-Nano-4B FHE Circuit Topology</div>
-        <div class="panel-sub">100% dense 3.97B backbone: <code>21 Mamba-2 (M) + 17 ReLU&sup2; MLP (-) + 4 NoPE Attention (*)</code> &middot; Click any layer to inspect packing, degree, and variance bounds.</div>
-      </div>
-      <div class="controls" id="arch-controls">
-        <button class="btn active" data-arch-filter="all" type="button">All 42</button>
-        <button class="btn" data-arch-filter="mamba" type="button">Mamba-2 (21)</button>
-        <button class="btn" data-arch-filter="mlp" type="button">ReLU&sup2; MLP (17)</button>
-        <button class="btn" data-arch-filter="attention" type="button">NoPE Attn (4)</button>
-        <button class="btn" data-arch-filter="verified" type="button">CKKS Verified (0, 1, 12)</button>
-      </div>
-    </div>
-    <div class="legend">
-      <span class="legend-item"><span class="swatch" style="background:var(--mamba)"></span>Mamba-2 (21 layers &middot; inner 7680 &rarr; 8192 slots)</span>
-      <span class="legend-item"><span class="swatch" style="background:var(--mlp)"></span>ReLU&sup2; MLP (17 layers &middot; 12544 &rarr; 16384 slots)</span>
-      <span class="legend-item"><span class="swatch" style="background:var(--attn)"></span>NoPE Attention (4 layers &middot; 40Q/8KV, zero RoPE)</span>
-      <span class="legend-item"><span class="swatch" style="background:transparent;border:2px solid var(--ink)"></span>Real 128-bit CKKS ciphertext receipt</span>
-      <span class="legend-item" style="margin-left:auto;">
-        Preset:
-        <button class="btn" data-arch-preset="strict" type="button">strict</button>
-        <button class="btn active" data-arch-preset="medium" type="button">medium</button>
-        <button class="btn" data-arch-preset="relaxed" type="button">relaxed</button>
-      </span>
-    </div>
-    <div class="svg-wrap" id="arch-svg-host">
-      {{ARCH_SVG}}
-    </div>
-    <div class="inspector" id="layer-inspector">
-      {{INITIAL_INSPECTOR}}
-    </div>
-  </section>
+<section id="latency">
+  <h2>Encrypted latency on one H100</h2>
+  <p class="lede">Seconds per generated token for one encrypted token through all 42 layers, with the periodic Mamba state refresh amortized. Speedup is against the first row.</p>
+  <div class="legend"><span class="k1">HEonGPU</span><span class="k3">Cheddar</span><span class="hatched">measured 42-layer wall-clock run</span></div>
+  <div class="chart-box">{{LATENCY_SVG}}</div>
+  <details><summary>Table view</summary><div class="scroll">{{LATENCY_TABLE}}</div></details>
+</section>
 
-  <!-- 2. Pareto Frontier Plot -->
-  <section class="panel" id="sec-pareto">
-    <div class="panel-header">
-      <div>
-        <div class="panel-title">2. Accuracy vs. 128-Bit CKKS Refreshes/Token Pareto Frontier</div>
-        <div class="panel-sub">Apples-to-apples polynomial evaluation (&alpha; = 1.0, identical Chebyshev presets at N=65,536) across <code>strict</code>, <code>medium</code>, and <code>relaxed</code> circuits vs. plaintext oracle.</div>
-      </div>
-      <div class="controls" id="pareto-metric-tabs">
-        <button class="btn active" data-metric="composite_fhe_accuracy" type="button">Composite FHE</button>
-        <button class="btn" data-metric="gsm8k_acc" type="button">GSM8K</button>
-        <button class="btn" data-metric="arc_challenge_acc" type="button">ARC-C</button>
-        <button class="btn" data-metric="ifeval_strict_acc" type="button">IFEval</button>
-        <button class="btn" data-metric="fresh_prereg_acc" type="button">Fresh Pre-Reg</button>
-        <button class="btn" data-metric="wikitext103_ppl" type="button">WikiText PPL (&darr;)</button>
-      </div>
-    </div>
-    <div class="legend">
-      <span class="legend-item"><span class="swatch-line" style="background:var(--ours)"></span>Ours (FHE-Adapted, &alpha;=1.0)</span>
-      <span class="legend-item"><span class="swatch-line" style="background:var(--base)"></span>Base Nemotron-3-Nano-4B (FHE-Calibrated, &alpha;=1.0)</span>
-      <span class="legend-item"><span class="swatch-line" style="border-top:2px dashed var(--oracle)"></span>Base Plaintext Oracle</span>
-      <span class="legend-item"><span class="swatch-line" style="border-top:2px dotted var(--ours)"></span>Ours Plaintext Check (Check #4 retention)</span>
-    </div>
-    <div class="svg-wrap" id="pareto-svg-host">
-      {{PARETO_SVG}}
-    </div>
-    <div style="overflow-x:auto;">
-      {{PARETO_TABLE}}
-    </div>
-  </section>
+<section id="trajectory">
+  <h2>Error through all 42 encrypted layers</h2>
+  <p class="lede">{{RUN42_FACTS}} Each layer's decrypted output against the PyTorch reference, next to the same code run in exact arithmetic on the same fixtures. Where the two lines meet, CKKS noise is not the limiting error.</p>
+  <div class="legend"><span class="k1">H100, encrypted</span><span class="k2">exact-arithmetic stand-in</span><span class="ring">misses the per-block gate</span></div>
+  <div class="tabs" role="tablist">{{TRAJ_TABS}}</div>
+  {{TRAJ_PANES}}
+  <h3>Next token</h3>
+  {{NEXT_TOKEN}}
+  <details><summary>Table view</summary><div class="scroll">{{LAYER_TABLE}}</div></details>
+</section>
 
-  <!-- 3. 42-Layer Variance-Range Compression Heatmap -->
-  <section class="panel" id="sec-variance">
-    <div class="panel-header">
-      <div>
-        <div class="panel-title">3. 42-Layer RMSNorm Variance-Range Compression (Before vs. After L<sub>var</sub>)</div>
-        <div class="panel-sub">Per-layer ratio <code>p99.5(v) / p0.5(v)</code> across all 42 block norms + Final Norm. Compressing dynamic range eliminates degree-7 Chebyshev blowups without extra CKKS depth.</div>
-      </div>
-      <div class="controls" id="var-view-tabs">
-        <button class="btn active" data-var-view="heatmap" type="button">2-Row Heatmap</button>
-        <button class="btn" data-var-view="bars" type="button">Log-Ratio Bars</button>
-      </div>
-    </div>
-    <div class="legend">
-      <span class="legend-item"><span class="swatch" style="background:#0f766e"></span>&le; 5&times; (strict-safe)</span>
-      <span class="legend-item"><span class="swatch" style="background:#34a085"></span>5&ndash;10&times; (medium-safe)</span>
-      <span class="legend-item"><span class="swatch" style="background:#d97706"></span>10&ndash;30&times; (elevated)</span>
-      <span class="legend-item"><span class="swatch" style="background:#c23934"></span>&gt; 30&times; (poly collapse zone)</span>
-    </div>
-    <div class="svg-wrap" id="variance-svg-host">
-      {{VARIANCE_SVG}}
-    </div>
-    <div class="summary-strip">
-      {{VARIANCE_SUMMARY}}
-    </div>
-  </section>
+<section id="provenance">
+  <h2>Data, decontamination and provenance</h2>
+  {{PROVENANCE}}
+  <h3>Caveats</h3>
+  <ul class="caveats">{{CAVEATS}}</ul>
+</section>
 
-  <!-- 4. Real 128-Bit CKKS Ciphertext Parity Receipts -->
-  <section class="panel" id="sec-ckks">
-    <div class="panel-header">
-      <div>
-        <div class="panel-title">4. Real 128-Bit CKKS Ciphertext Parity Receipts (Lattigo v6.2.0 &amp; RX 5700 XT)</div>
-        <div class="panel-sub">One complete encrypted block of every architectural primitive verified bit-faithfully against PyTorch <code>poly_ops.py</code> (gate: <code>max_abs_error &lt; 1e-4</code>).</div>
-      </div>
-    </div>
-    <div class="receipt-grid">
-      {{CKKS_RECEIPT_CARDS}}
-    </div>
-    <div class="summary-strip">
-      {{CKKS_SYSTEM_SUMMARY}}
-    </div>
-    <div class="code-strip">{{CKKS_VERIFY_CMD}}</div>
-  </section>
-
-  <!-- 5. 3-Arm White Circle Causal Ablation -->
-  <section class="panel" id="sec-wc">
-    <div class="panel-header">
-      <div>
-        <div class="panel-title">5. Stage-2 White Circle Offline GRPO &mdash; 3-Arm Causal Ablation Under FHE (&alpha; = 1.0)</div>
-        <div class="panel-sub">Locked 3-seed evaluation on 200 held-out privacy-sensitive enterprise prompts. Because an FHE server cannot inspect ciphertexts, safety policies must live inside the model weights.</div>
-      </div>
-    </div>
-    <div class="svg-wrap" id="wc-svg-host">
-      {{WC_BAR_SVG}}
-    </div>
-    <div style="overflow-x:auto;">
-      {{WC_TABLE}}
-    </div>
-  </section>
-
-  <!-- 6. Reproduce & Platforms Used -->
-  <section class="panel" id="sec-platforms">
-    <div class="panel-header">
-      <div>
-        <div class="panel-title">6. Reproducibility &amp; Partner Platforms Used</div>
-        <div class="panel-sub">Clean-checkout Halo 1.3.1 commands (public artifacts only, <code>--report_to=none</code>, zero tokens) and full platform accounting.</div>
-      </div>
-    </div>
-    <div class="code-strip">{{REPRODUCE_CMDS}}</div>
-    <div style="overflow-x:auto;">
-      {{PLATFORMS_TABLE}}
-    </div>
-  </section>
-
-  <footer class="footer">
-    <span>White Circle Halo Competition &middot; Track <code>ft-nemotron</code> &middot; Team lead: <strong>@mbdalpha</strong></span>
-    <span>Generated {{GENERATED_AT_UTC}} &middot; Self-contained static HTML/SVG (HF Space &amp; Lovable ready)</span>
-  </footer>
-</div>
-
-<div class="tooltip" id="tooltip" role="status" aria-live="polite"></div>
-
-<script id="dashboard-data" type="application/json">{{DASHBOARD_DATA_JSON}}</script>
+<footer>
+  <p>Built by <code>competition/fhe_nemotron/writeup/build_dashboard.py</code> from:</p>
+  <ul class="sources">{{SOURCES}}</ul>
+</footer>
+</main>
+<div id="tip" hidden></div>
+<script id="dashboard-data" type="application/json">{{DATA_JSON}}</script>
 <script>
 (function () {
-  "use strict";
-  const dataEl = document.getElementById("dashboard-data");
-  if (!dataEl) return;
-  const DATA = JSON.parse(dataEl.textContent);
-
-  const tooltip = document.getElementById("tooltip");
-  function showTip(evt, html) {
-    tooltip.innerHTML = html;
-    tooltip.classList.add("visible");
-    const pad = 14;
-    let x = evt.clientX + pad;
-    let y = evt.clientY + pad;
-    const rect = tooltip.getBoundingClientRect();
-    if (x + rect.width > window.innerWidth - 10) x = evt.clientX - rect.width - pad;
-    if (y + rect.height > window.innerHeight - 10) y = evt.clientY - rect.height - pad;
-    tooltip.style.left = Math.max(8, x) + "px";
-    tooltip.style.top = Math.max(8, y) + "px";
-  }
-  function hideTip() {
-    tooltip.classList.remove("visible");
-  }
-
-  // Theme toggle
-  const themeBtn = document.getElementById("theme-toggle");
-  if (themeBtn) {
-    themeBtn.addEventListener("click", function () {
-      const html = document.documentElement;
-      const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      html.setAttribute("data-theme", next);
-      themeBtn.textContent = next === "dark" ? "Light theme" : "Dark theme";
-    });
-  }
-
-  // 1. Architecture interactive layer inspector & filter
-  let activeArchFilter = "all";
-  let activeArchPreset = "medium";
-  let selectedLayerIdx = 0;
-
-  function renderInspector(idx) {
-    const host = document.getElementById("layer-inspector");
-    if (!host) return;
-    const presetMeta = DATA.presets[activeArchPreset] || DATA.presets.medium;
-    const L = DATA.layers[idx];
-    if (!L) return;
-    const depth = presetMeta.block_levels[L.block_type] || 0;
-    const ops = presetMeta.block_ops[L.block_type] || "";
-    const ratioBase = L.base_var_ratio != null ? L.base_var_ratio.toFixed(2) + "x" : "TBD";
-    const ratioOurs = L.ours_var_ratio != null ? L.ours_var_ratio.toFixed(2) + "x" : "TBD";
-    const verifiedBadge = L.ckks_verified
-      ? '<span class="badge b-pass">128-bit CKKS receipt verified</span>'
-      : '<span style="color:var(--ink-subtle)">GPU CKKS-exact poly emulation</span>';
-    host.innerHTML =
-      '<div><div class="insp-k">Selected Block</div><div class="insp-v">Layer ' + L.index + ' &middot; ' + L.label + '</div></div>' +
-      '<div><div class="insp-k">CKKS Slot Packing (N=65,536)</div><div class="insp-v">' + L.packing + '</div></div>' +
-      '<div><div class="insp-k">Preset (' + activeArchPreset + ') Depth &amp; Ops</div><div class="insp-v">' + depth + ' levels &middot; ' + ops + '</div></div>' +
-      '<div><div class="insp-k">Norm Variance Ratio / Verification</div><div class="insp-v">' + ratioBase + ' &rarr; ' + ratioOurs + ' &nbsp;' + verifiedBadge + '</div></div>';
-  }
-
-  function applyArchFilter() {
-    const rects = document.querySelectorAll("#arch-svg-host [data-layer-idx]");
-    rects.forEach(function (el) {
-      const idx = Number(el.getAttribute("data-layer-idx"));
-      const L = DATA.layers[idx];
-      let match = true;
-      if (activeArchFilter === "mamba") match = L.block_type === "mamba";
-      else if (activeArchFilter === "mlp") match = L.block_type === "mlp";
-      else if (activeArchFilter === "attention") match = L.block_type === "attention";
-      else if (activeArchFilter === "verified") match = !!L.ckks_verified;
-      el.style.opacity = match ? "1" : "0.18";
-      const isSel = idx === selectedLayerIdx;
-      el.setAttribute("data-selected", isSel ? "1" : "0");
-    });
-    renderInspector(selectedLayerIdx);
-  }
-
-  document.querySelectorAll("#arch-svg-host [data-layer-idx]").forEach(function (el) {
-    el.style.cursor = "pointer";
-    el.addEventListener("click", function () {
-      selectedLayerIdx = Number(el.getAttribute("data-layer-idx"));
-      applyArchFilter();
-    });
-    el.addEventListener("mousemove", function (evt) {
-      const L = DATA.layers[Number(el.getAttribute("data-layer-idx"))];
-      const rb = L.base_var_ratio != null ? L.base_var_ratio.toFixed(1) + "x" : "TBD";
-      const ro = L.ours_var_ratio != null ? L.ours_var_ratio.toFixed(1) + "x" : "TBD";
-      showTip(evt,
-        "<strong>Layer " + L.index + " (" + L.label + ")</strong><br>" +
-        "Packing: " + L.packing + "<br>" +
-        "Var ratio: " + rb + " &rarr; " + ro +
-        (L.ckks_verified ? "<br>Real 128-bit CKKS block verified" : "")
-      );
-    });
-    el.addEventListener("mouseleave", hideTip);
-  });
-
-  document.querySelectorAll("[data-arch-filter]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      activeArchFilter = btn.getAttribute("data-arch-filter");
-      document.querySelectorAll("[data-arch-filter]").forEach(function (b) { b.classList.remove("active"); });
-      btn.classList.add("active");
-      applyArchFilter();
+  document.querySelectorAll(".tabs").forEach(function (tabs) {
+    tabs.addEventListener("click", function (e) {
+      var btn = e.target.closest("button[data-pane]");
+      if (!btn) return;
+      tabs.querySelectorAll("button").forEach(function (b) {
+        var on = b === btn;
+        b.setAttribute("aria-selected", on ? "true" : "false");
+        document.getElementById(b.dataset.pane).hidden = !on;
+      });
     });
   });
-
-  document.querySelectorAll("[data-arch-preset]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      activeArchPreset = btn.getAttribute("data-arch-preset");
-      document.querySelectorAll("[data-arch-preset]").forEach(function (b) { b.classList.remove("active"); });
-      btn.classList.add("active");
-      renderInspector(selectedLayerIdx);
-    });
-  });
-
-  // 2. Pareto Frontier interactive metric switcher
-  function renderParetoSvg(metricKey) {
-    const host = document.getElementById("pareto-svg-host");
-    if (!host || !DATA.pareto) return;
-    const isPpl = metricKey === "wikitext103_ppl";
-    const meta = DATA.pareto_metrics[metricKey] || { label: metricKey, unit: "%" };
-    const points = DATA.pareto.points || [];
-    const basePts = points.filter(function (p) { return p.series === "base_fhe"; });
-    const oursPts = points.filter(function (p) { return p.series === "ours_fhe"; });
-    const baseOracle = DATA.pareto.plaintext_base ? DATA.pareto.plaintext_base[metricKey] : null;
-    const oursPlain = DATA.pareto.plaintext_ours ? DATA.pareto.plaintext_ours[metricKey] : null;
-
-    const W = 940, H = 310;
-    const mL = 68, mR = 32, mT = 24, mB = 52;
-    const pW = W - mL - mR, pH = H - mT - mB;
-
-    const allX = points.map(function (p) { return p.refreshes_per_token; }).filter(function (v) { return v != null; });
-    const xMin = allX.length ? Math.min.apply(null, allX) - 6 : 40;
-    const xMax = allX.length ? Math.max.apply(null, allX) + 6 : 85;
-
-    const allY = [];
-    points.forEach(function (p) { if (p.metrics && p.metrics[metricKey] != null) allY.push(p.metrics[metricKey]); });
-    if (baseOracle != null) allY.push(baseOracle);
-    if (oursPlain != null) allY.push(oursPlain);
-
-    let yMin = 0, yMax = 100;
-    if (isPpl) {
-      const mx = allY.length ? Math.max.apply(null, allY) : 50;
-      yMin = 0;
-      yMax = Math.ceil(Math.min(Math.max(mx * 1.12, 20), 250) / 10) * 10;
-    } else if (allY.length) {
-      yMin = 0;
-      yMax = Math.min(100, Math.ceil((Math.max.apply(null, allY) + 8) / 10) * 10);
-    }
-
-    const sx = function (x) { return mL + ((x - xMin) / Math.max(1e-6, xMax - xMin)) * pW; };
-    const sy = function (y) {
-      const clamped = Math.max(yMin, Math.min(yMax, y));
-      return mT + pH - ((clamped - yMin) / Math.max(1e-6, yMax - yMin)) * pH;
-    };
-
-    const parts = [];
-    parts.push('<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Pareto frontier chart">');
-
-    // Horizontal gridlines
-    for (let i = 0; i <= 5; i++) {
-      const val = yMin + (i / 5) * (yMax - yMin);
-      const y = sy(val);
-      parts.push('<line x1="' + mL + '" y1="' + y.toFixed(1) + '" x2="' + (W - mR) + '" y2="' + y.toFixed(1) + '" stroke="var(--border)" stroke-width="1"/>');
-      parts.push('<text x="' + (mL - 10) + '" y="' + (y + 4).toFixed(1) + '" text-anchor="end" font-size="11" font-family="var(--font-mono)" fill="var(--ink-subtle)">' + val.toFixed(0) + (isPpl ? "" : "%") + '</text>');
-    }
-    // Axes
-    parts.push('<line x1="' + mL + '" y1="' + (mT + pH) + '" x2="' + (W - mR) + '" y2="' + (mT + pH) + '" stroke="var(--border-strong)" stroke-width="1.2"/>');
-    parts.push('<line x1="' + mL + '" y1="' + mT + '" x2="' + mL + '" y2="' + (mT + pH) + '" stroke="var(--border-strong)" stroke-width="1.2"/>');
-
-    // X ticks per unique preset point
-    const seenPresets = {};
-    oursPts.concat(basePts).forEach(function (p) {
-      if (seenPresets[p.preset]) return;
-      seenPresets[p.preset] = true;
-      const x = sx(p.refreshes_per_token);
-      parts.push('<line x1="' + x.toFixed(1) + '" y1="' + mT + '" x2="' + x.toFixed(1) + '" y2="' + (mT + pH) + '" stroke="var(--border)" stroke-dasharray="3,4"/>');
-      parts.push('<text x="' + x.toFixed(1) + '" y="' + (mT + pH + 17) + '" text-anchor="middle" font-size="11" font-family="var(--font-mono)" font-weight="600" fill="var(--ink)">' + p.refreshes_per_token + ' ref/tok</text>');
-      parts.push('<text x="' + x.toFixed(1) + '" y="' + (mT + pH + 32) + '" text-anchor="middle" font-size="10.5" font-family="var(--font-mono)" fill="var(--ink-subtle)">' + p.preset + ' (' + p.total_ckks_levels + 'L)</text>');
-    });
-
-    // Reference horizontal lines
-    if (baseOracle != null) {
-      const yO = sy(baseOracle);
-      parts.push('<line x1="' + mL + '" y1="' + yO.toFixed(1) + '" x2="' + (W - mR) + '" y2="' + yO.toFixed(1) + '" stroke="var(--oracle)" stroke-width="1.6" stroke-dasharray="6,4"/>');
-      parts.push('<text x="' + (W - mR - 4) + '" y="' + (yO - 5).toFixed(1) + '" text-anchor="end" font-size="10.5" font-family="var(--font-mono)" fill="var(--oracle)">Base Plaintext: ' + baseOracle.toFixed(1) + meta.unit + '</text>');
-    }
-    if (oursPlain != null) {
-      const yP = sy(oursPlain);
-      parts.push('<line x1="' + mL + '" y1="' + yP.toFixed(1) + '" x2="' + (W - mR) + '" y2="' + yP.toFixed(1) + '" stroke="var(--ours)" stroke-width="1.4" stroke-dasharray="2,4"/>');
-      parts.push('<text x="' + (mL + 8) + '" y="' + (yP + 13).toFixed(1) + '" text-anchor="start" font-size="10.5" font-family="var(--font-mono)" fill="var(--ours)">Ours Plaintext: ' + oursPlain.toFixed(1) + meta.unit + '</text>');
-    }
-
-    function drawSeries(arr, color, labelPrefix) {
-      const valid = arr.filter(function (p) { return p.metrics && p.metrics[metricKey] != null; })
-        .sort(function (a, b) { return a.refreshes_per_token - b.refreshes_per_token; });
-      if (!valid.length) return;
-      const d = valid.map(function (p, i) {
-        return (i === 0 ? "M" : "L") + sx(p.refreshes_per_token).toFixed(1) + "," + sy(p.metrics[metricKey]).toFixed(1);
-      }).join(" ");
-      parts.push('<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="2.6"/>');
-      valid.forEach(function (p) {
-        const cx = sx(p.refreshes_per_token);
-        const val = p.metrics[metricKey];
-        const cy = sy(val);
-        const std = p.stds && p.stds[metricKey] != null ? p.stds[metricKey] : null;
-        if (std != null && std > 0) {
-          const yLo = sy(val - std);
-          const yHi = sy(val + std);
-          parts.push('<line x1="' + cx.toFixed(1) + '" y1="' + yLo.toFixed(1) + '" x2="' + cx.toFixed(1) + '" y2="' + yHi.toFixed(1) + '" stroke="' + color + '" stroke-width="1.5"/>');
-          parts.push('<line x1="' + (cx - 5).toFixed(1) + '" y1="' + yLo.toFixed(1) + '" x2="' + (cx + 5).toFixed(1) + '" y2="' + yLo.toFixed(1) + '" stroke="' + color + '" stroke-width="1.5"/>');
-          parts.push('<line x1="' + (cx - 5).toFixed(1) + '" y1="' + yHi.toFixed(1) + '" x2="' + (cx + 5).toFixed(1) + '" y2="' + yHi.toFixed(1) + '" stroke="' + color + '" stroke-width="1.5"/>');
-        }
-        const tipText = encodeURIComponent(
-          "<strong>" + labelPrefix + " (" + p.preset + ")</strong><br>" +
-          meta.label + ": " + val.toFixed(2) + meta.unit + (std != null ? " &plusmn; " + std.toFixed(2) : "") + "<br>" +
-          "CKKS Depth: " + p.total_ckks_levels + " levels &middot; " + p.refreshes_per_token + " ref/tok"
-        );
-        parts.push('<circle class="pareto-pt" data-tip="' + tipText + '" cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="6" fill="var(--surface)" stroke="' + color + '" stroke-width="2.6" style="cursor:pointer"/>');
-        parts.push('<text x="' + cx.toFixed(1) + '" y="' + (cy - 11).toFixed(1) + '" text-anchor="middle" font-size="11" font-family="var(--font-mono)" font-weight="700" fill="' + color + '">' + val.toFixed(1) + meta.unit + '</text>');
-      });
-    }
-
-    drawSeries(basePts, "var(--base)", "Base-FHE");
-    drawSeries(oursPts, "var(--ours)", "Ours-FHE");
-
-    // Axis titles
-    parts.push('<text x="' + (mL + pW / 2) + '" y="' + (H - 4) + '" text-anchor="middle" font-size="11.5" fill="var(--ink-muted)">Estimated 128-Bit CKKS Refreshes / Token (N = 65,536, 11 usable levels/refresh)</text>');
-    parts.push('<text transform="rotate(-90 18 ' + (mT + pH / 2) + ')" x="18" y="' + (mT + pH / 2) + '" text-anchor="middle" font-size="11.5" fill="var(--ink-muted)">' + meta.label + ' (' + (isPpl ? "PPL, lower is better" : "%") + ')</text>');
-    parts.push("</svg>");
-
-    host.innerHTML = parts.join("");
-    host.querySelectorAll(".pareto-pt").forEach(function (pt) {
-      pt.addEventListener("mousemove", function (evt) {
-        showTip(evt, decodeURIComponent(pt.getAttribute("data-tip")));
-      });
-      pt.addEventListener("mouseleave", hideTip);
-    });
+  var tip = document.getElementById("tip");
+  document.querySelectorAll(".mark title").forEach(function (t) { t.remove(); });
+  function show(mark, x, y) {
+    tip.textContent = mark.getAttribute("data-tip");
+    tip.hidden = false;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(x + 14, window.innerWidth - w - 8)) + "px";
+    tip.style.top = Math.max(8, y - h - 12) + "px";
   }
-
-  document.querySelectorAll("[data-metric]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      const m = btn.getAttribute("data-metric");
-      document.querySelectorAll("[data-metric]").forEach(function (b) { b.classList.remove("active"); });
-      btn.classList.add("active");
-      renderParetoSvg(m);
-    });
+  document.addEventListener("pointermove", function (e) {
+    var mark = e.target.closest && e.target.closest(".mark");
+    if (mark) show(mark, e.clientX, e.clientY); else tip.hidden = true;
   });
-
-  // 3. Variance heatmap / paired bars view switcher
-  function ratioColor(r) {
-    if (r == null) return "var(--border)";
-    if (r <= 5) return "#0f766e";
-    if (r <= 10) return "#34a085";
-    if (r <= 30) return "#d97706";
-    return "#c23934";
-  }
-
-  function renderVarianceSvg(mode) {
-    const host = document.getElementById("variance-svg-host");
-    if (!host || !DATA.variance_layers) return;
-    const rows = DATA.variance_layers;
-    const W = 960;
-    const mL = 82, mR = 16;
-    const cellW = (W - mL - mR) / rows.length;
-    const parts = [];
-
-    if (mode === "heatmap") {
-      const H = 152;
-      parts.push('<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="42-layer variance compression heatmap">');
-      parts.push('<text x="' + (mL - 10) + '" y="46" text-anchor="end" font-size="11.5" font-weight="600" fill="var(--base)">Base</text>');
-      parts.push('<text x="' + (mL - 10) + '" y="96" text-anchor="end" font-size="11.5" font-weight="600" fill="var(--ours)">Ours (L_var)</text>');
-      rows.forEach(function (r, i) {
-        const x = mL + i * cellW;
-        const tip = encodeURIComponent(
-          "<strong>" + r.name + " (" + r.block_type + ")</strong><br>" +
-          "Base ratio: " + (r.base_ratio != null ? r.base_ratio.toFixed(2) + "x" : "TBD") + "<br>" +
-          "Ours ratio: " + (r.ours_ratio != null ? r.ours_ratio.toFixed(2) + "x" : "TBD") +
-          (r.base_ratio && r.ours_ratio ? "<br>Compression: <strong>" + (r.base_ratio / r.ours_ratio).toFixed(1) + "x tighter</strong>" : "")
-        );
-        parts.push('<rect class="var-cell" data-tip="' + tip + '" x="' + (x + 1).toFixed(1) + '" y="22" width="' + Math.max(4, cellW - 2).toFixed(1) + '" height="38" rx="2" fill="' + ratioColor(r.base_ratio) + '" style="cursor:pointer"/>');
-        parts.push('<rect class="var-cell" data-tip="' + tip + '" x="' + (x + 1).toFixed(1) + '" y="72" width="' + Math.max(4, cellW - 2).toFixed(1) + '" height="38" rx="2" fill="' + ratioColor(r.ours_ratio) + '" style="cursor:pointer"/>');
-        if (i % 3 === 0 || i === rows.length - 1) {
-          parts.push('<text x="' + (x + cellW / 2).toFixed(1) + '" y="129" text-anchor="middle" font-size="9.5" font-family="var(--font-mono)" fill="var(--ink-subtle)">' + r.short + '</text>');
-        }
-      });
-      parts.push('<text x="' + (mL + (W - mL - mR) / 2) + '" y="146" text-anchor="middle" font-size="11" fill="var(--ink-muted)">Layer index (0&ndash;41 + Final RMSNorm) &middot; Hover any cell for exact p99.5/p0.5 bounds</text>');
-      parts.push("</svg>");
-    } else {
-      const H = 220;
-      const mT = 18, mB = 42, pH = H - mT - mB;
-      const maxLog = Math.log10(150);
-      const sy = function (val) {
-        const lv = Math.log10(Math.max(1, val || 1));
-        return mT + pH - Math.min(1, lv / maxLog) * pH;
-      };
-      parts.push('<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="42-layer variance ratio bar comparison">');
-      [1, 5, 10, 30, 100].forEach(function (tick) {
-        const y = sy(tick);
-        parts.push('<line x1="' + mL + '" y1="' + y.toFixed(1) + '" x2="' + (W - mR) + '" y2="' + y.toFixed(1) + '" stroke="var(--border)" stroke-dasharray="' + (tick === 10 ? "4,3" : "none") + '"/>');
-        parts.push('<text x="' + (mL - 8) + '" y="' + (y + 3.5).toFixed(1) + '" text-anchor="end" font-size="10.5" font-family="var(--font-mono)" fill="var(--ink-subtle)">' + tick + 'x</text>');
-      });
-      rows.forEach(function (r, i) {
-        const x = mL + i * cellW;
-        const bw = Math.max(2, (cellW - 3) / 2);
-        const yB = sy(r.base_ratio);
-        const yO = sy(r.ours_ratio);
-        const tip = encodeURIComponent(
-          "<strong>" + r.name + " (" + r.block_type + ")</strong><br>" +
-          "Base: " + (r.base_ratio != null ? r.base_ratio.toFixed(2) + "x" : "TBD") + "<br>" +
-          "Ours: " + (r.ours_ratio != null ? r.ours_ratio.toFixed(2) + "x" : "TBD")
-        );
-        parts.push('<rect class="var-cell" data-tip="' + tip + '" x="' + (x + 1).toFixed(1) + '" y="' + yB.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, mT + pH - yB).toFixed(1) + '" fill="var(--base)" opacity="0.78" style="cursor:pointer"/>');
-        parts.push('<rect class="var-cell" data-tip="' + tip + '" x="' + (x + 1 + bw).toFixed(1) + '" y="' + yO.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(1, mT + pH - yO).toFixed(1) + '" fill="var(--ours)" style="cursor:pointer"/>');
-        if (i % 3 === 0 || i === rows.length - 1) {
-          parts.push('<text x="' + (x + cellW / 2).toFixed(1) + '" y="' + (mT + pH + 15) + '" text-anchor="middle" font-size="9.5" font-family="var(--font-mono)" fill="var(--ink-subtle)">' + r.short + '</text>');
-        }
-      });
-      parts.push('<text x="' + (mL + (W - mL - mR) / 2) + '" y="' + (H - 5) + '" text-anchor="middle" font-size="11" fill="var(--ink-muted)">Log10 variance ratio p99.5/p0.5 per layer (Red = Base, Teal = Ours)</text>');
-      parts.push("</svg>");
-    }
-
-    host.innerHTML = parts.join("");
-    host.querySelectorAll(".var-cell").forEach(function (el) {
-      el.addEventListener("mousemove", function (evt) {
-        showTip(evt, decodeURIComponent(el.getAttribute("data-tip")));
-      });
-      el.addEventListener("mouseleave", hideTip);
-    });
-  }
-
-  document.querySelectorAll("[data-var-view]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      const mode = btn.getAttribute("data-var-view");
-      document.querySelectorAll("[data-var-view]").forEach(function (b) { b.classList.remove("active"); });
-      btn.classList.add("active");
-      renderVarianceSvg(mode);
-    });
+  document.addEventListener("focusin", function (e) {
+    var mark = e.target.closest && e.target.closest(".mark");
+    if (!mark) { tip.hidden = true; return; }
+    var r = mark.getBoundingClientRect();
+    show(mark, r.left + r.width / 2, r.top);
   });
-
-  // Attach hover tooltips to initial server-rendered SVG elements
-  document.querySelectorAll("#pareto-svg-host .pareto-pt, #variance-svg-host .var-cell").forEach(function (el) {
-    el.addEventListener("mousemove", function (evt) {
-      showTip(evt, decodeURIComponent(el.getAttribute("data-tip")));
-    });
-    el.addEventListener("mouseleave", hideTip);
-  });
+  document.addEventListener("focusout", function () { tip.hidden = true; });
 })();
 </script>
 </body>

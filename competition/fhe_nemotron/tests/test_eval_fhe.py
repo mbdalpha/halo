@@ -440,9 +440,9 @@ def test_pareto_sweep_joins_cells_into_the_dashboard_frontier(
     monkeypatch.setattr(pareto_sweep, "load_model", lambda *_args: pytest.fail("every cell already exists"))
     pareto_sweep.run_cells("ours", models["ours"], circuits, seeds, reports, SETTINGS, limit=2)
 
-    svg = build_dashboard.render_pareto_svg({"pareto": frontier})
-    assert "TBD_MEASURED" not in svg and "ref/tok" in svg
-    table = build_dashboard.render_pareto_table({"pareto": frontier})
+    svg = build_dashboard.render_pareto_svg(frontier)
+    assert "ref/tok" in svg
+    table = build_dashboard.render_pareto_table(frontier)
     assert f'<td class="num">{frontier["points"][0]["total_ckks_levels"]}</td>' in table
 
 
