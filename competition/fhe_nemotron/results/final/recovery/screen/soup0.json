@@ -1,0 +1,46 @@
+{
+ "candidate": "light:soup:0",
+ "name": "soup0",
+ "batch_size": 128,
+ "stock": {
+  "arc_challenge": {
+   "n": 250,
+   "acc": 86.0,
+   "nonfinite_items": 0,
+   "wall_time_s": 4.6
+  },
+  "wikitext103": {
+   "n": 0,
+   "acc": null,
+   "nonfinite_items": 0,
+   "ppl": 13.68396855906373,
+   "ppl_tokens": 65472,
+   "ppl_nonfinite_windows": 0,
+   "wall_time_s": 4.4
+  }
+ },
+ "p1": {
+  "arc_challenge": {
+   "n": 250,
+   "acc": 82.0,
+   "nonfinite_items": 0,
+   "wall_time_s": 3.3
+  },
+  "wikitext103": {
+   "n": 0,
+   "acc": null,
+   "nonfinite_items": 0,
+   "ppl": 14.096154577296117,
+   "ppl_tokens": 65472,
+   "ppl_nonfinite_windows": 0,
+   "wall_time_s": 12.1
+  }
+ },
+ "p1_spec": "norm:soft,norm_margin:3,group_margin:15,norm_deg:15,norm_newton:1,exact:attn+mlp+mamba_silu",
+ "calib_rows": 128,
+ "calib_s": 12.3,
+ "p1_total_ckks_levels": 789,
+ "ifeval_union_pass": {},
+ "p1_ifeval_s0_pass": {},
+ "wall_s": 38.0
+}
