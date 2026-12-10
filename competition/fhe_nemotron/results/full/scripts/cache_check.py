@@ -1,6 +1,7 @@
 """Cached decoding (model.generate, the path eval_fhe.py scores) against uncached decoding (the whole prefix every step,
 the parallel path perplexity runs) of a checkpoint, greedy, on the first GSM8K test prompts: with stock ops, then under
-a circuit at alpha 1. Bf16 noise alone can split the two paths on a near-tie, so the stock row is the reference.
+a circuit at alpha 1. Bf16 noise alone can split the two paths on a near-tie, so the stock row is the reference. Exits
+1 when the circuit's shared-prefix fraction falls below half the stock one (a broken cache path shares ~2%).
 
     python cache_check.py <checkpoint> <circuit.json> <prompts> <new_tokens>
 """
@@ -45,6 +46,8 @@ def main() -> None:
     model.eval()
     out["circuit_alpha1"] = compare(model, tokenizer, prompts, new_tokens)
     print(json.dumps(out))
+    if out["circuit_alpha1"]["mean_shared_prefix_frac"] < 0.5 * out["stock"]["mean_shared_prefix_frac"]:
+        raise SystemExit("cached decoding under the circuit leaves the parallel path")
 
 
 if __name__ == "__main__":
