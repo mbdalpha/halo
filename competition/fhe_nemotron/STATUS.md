@@ -1,6 +1,6 @@
 # FHE-Adapted Nemotron-3-Nano-4B — Status & Agent Handoff
 
-> **Last Updated:** 2026-12-10 02:10 UTC  
+> **Last Updated:** 2026-12-10 05:08 UTC  
 > **Competition:** White Circle Halo Competition (`ft-nemotron` track + stackable Best-Use & Overall Top 3)  
 > **Hard Cutoff:** **2026-12-13 23:59 PT (2026-12-14 07:59 UTC)**  
 > **Target Model:** `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` (pinned rev `dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f`, 3.97B dense, 42 layers: 21 Mamba-2 + 17 `ReLU^2` MLP + 4 NoPE Attention)  
@@ -30,7 +30,7 @@ Remotes: `origin` (`mbdalpha/halo-private`, private), `public` (`mbdalpha/halo`,
 | Workstream | Branch | Worktree Path | Status | Summary |
 | :--- | :--- | :--- | :--- | :--- |
 | **Main Integration** | `work` | `/home/dev/hoplite-transfer/ready/home/k/halo-private` | Active | Halo 1.3.1 + Wave-1 scaffolding + `fresh_eval_v1.jsonl` (sha256 `a6515273`). WS2/4/5 not merged yet. |
-| **WS2: Stability & Gate** | `fhe/ws2-gate` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws2-gate` | **P1 + P1.5 + P2 PASSED (`8866ffe8`)** | P1c weights (`f7aa0d77`, `$15.19`) + P2 stretch (`8866ffe8`, `$6.39`): **P1** `13.48 / 79.0% / 82.8%` (`689` lvls), **P1.5 (+poly ReLU^2)** `13.49 / 78.0% / 84.4%` (`808` lvls), **P2 (+poly ReLU^2 & SiLU — all 42 layers except 4 Attn softmaxes!)** `13.49 / 77.5% / 87.5%` (`955` lvls, 0 NaN!). Plaintext `12.84 / 83.5% / 76.2%` (`<=1.1 pp` drift). |
+| **WS2: Stability & Full Train** | `fhe/ws2-gate` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws2-gate` | **FULL TRAIN DONE (`fbd68799`)** | 2,000 steps (32k convs) on 1× H200 (`$20.33`), uploaded private to `mbdalpha/nemotron-3-nano-4b-fhe` @ `028bf61e`. Seed-0 `eval_fhe.py`: Stock-ops `91.5 / 86.0 / 83.0 / 28.4 / 13.68`; **P1** `88.0 / 82.0 / 76.0 / 25.6 / 14.10` (`689/63`); **P2** `86.5 / 82.0 / 75.0 / 25.6 / 14.12` (`955/87`); **P2-no-Newton** `87.5 / 81.2 / 75.0 / 21.6 / 14.42` (`763/70`). Fixed cached Mamba decoding bug (`b5c8e87c`). |
 | **WS4: Eval & Pareto** | `fhe/ws4-eval` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws4-eval` | **DONE** | `eval_fhe.py` + `pareto_sweep.py` verified on H100 (base seed 0). Ready to merge. |
 | **WS5: HEonGPU CKKS** | `fhe/ws5-ckks` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws5-ckks` | **TIER 1+2 DONE (`dc0184e6`)** | **4.16x total H100 speedup (`129.3s→31.1s/tok` w/ refresh; `37.3s` out-of-sample P2)**, bootstraps `765→175` (**4.37x fewer**), Mamba `2.76s→0.88s`, MLP `0.45s→0.29s`, 4-layer stack `5.8e-6` max abs (`2.5e-5` P2), `$1.65` Modal spend. Uses `slim(14)` + per-level pre-compensated bootstrap + fused Newton/gain-fold + OpenMP + 4x smaller `out_proj`. |
 | **WS3: Distill Corpus** | `fhe/ws3-data` | `/home/dev/hoplite-transfer/ready/home/k/halo-wt/ws3-data` | **DONE (`ceaa3995`)** | `86,974` rows (`85,036` train + `1,938` calib; `33,306` Nebius + HF replay), **0 eval overlaps** (exact/13-gram/Jaccard), `$39.39` Nebius spend, uploaded private to `mbdalpha/nemotron-4b-fhe-distill` @ `b55c8ee8`. |
@@ -67,12 +67,12 @@ Always read `competition/fhe_nemotron/docs/SPEC_ERRATA.md` (local git-excluded) 
   - **P2d (NO-GO at 400 steps — everything poly except Attention):** Stable (0 non-finite), PPL `268.6`, ARC `25.5%`, GSM8K `0.0%`. Full circuit overflows during calibration due to poly attention.
 - [x] **Obj A3 (WS5 — DONE, `58d716cd`, `$0.61`):** Separated offline weight pre-encoding from online encrypted token inference in `ws5_gpu_verify` on H100, added P1c soft-norm (deg-15 + 1 Newton step), and verified **MLP (`3.3e-7`, `0.45s`), Mamba-2 (`1.7e-6`, `2.76s`), Attention (`1.8e-6`, `0.77s`), and 4-layer consecutive stack (`3.5e-5`, `8.89s`, 22 bootstraps)** on actual P1c weights (`results/ckks/P1C_H100.md`).
 
-### Phase B — Corpus & Full Post-Training (IN PROGRESS)
+### Phase B — Corpus & Full Post-Training (DONE!)
 - [x] **Obj B1 (WS3 — DONE, `ceaa3995`, `$39.39` Nebius):** Generated `86,974` deduped rows (`85,036` train + `1,938` calib), `0` exact/13-gram/Jaccard overlaps against GSM8K/ARC-C/IFEval/WikiText-103/`fresh_eval_v1`, uploaded private to `mbdalpha/nemotron-4b-fhe-distill` @ `b55c8ee8`.
-- [ ] **Obj B2 (Full Distillation — IN PROGRESS, 1× H200):** Run full Halo FHE distillation on `mbdalpha/nemotron-4b-fhe-distill` @ `b55c8ee8` using P1c's winning soft-norm + 50% plaintext KL anchor recipe, recalibrate P1/P1.5/P2 (and check lower-degree norms/activations), upload private to `mbdalpha/nemotron-3-nano-4b-fhe`, and run full seed-0 `eval_fhe.py`.
+- [x] **Obj B2 (Full Distillation — DONE, `fbd68799`, `$20.33` Modal):** 2,000 steps on 1× H200 (`mbdalpha/nemotron-4b-fhe-distill@b55c8ee8`), uploaded private to `mbdalpha/nemotron-3-nano-4b-fhe` @ `028bf61e`. Fixed cached Mamba decoding (`b5c8e87c`), padding `0*inf` (`45e928db`), and false non-finite flags (`d64da20f`). Seed-0: Stock-ops `91.5 / 86.0 / 83.0 / 28.4 / 13.68`; P1 `88.0 / 82.0 / 76.0 / 25.6 / 14.10`; P2 `86.5 / 82.0 / 75.0 / 25.6 / 14.12`.
 
-### Phase C — Merge, 3-Seed Evals, Clean-Clone Verification & Publish (Dec 12–13)
-- [ ] **Obj C1:** Merge verified `fhe/ws2-gate`, `fhe/ws4-eval`, `fhe/ws5-ckks` into `work`.
+### Phase C — Merge, 3-Seed Evals, Clean-Clone Verification & Publish (CURRENT)
+- [ ] **Obj C1 (IN PROGRESS):** Merge verified `fhe/ws3-data` (`ceaa3995`), `fhe/ws4-eval` (`e54f2ec6`), `fhe/ws2-gate` (`fbd68799`), and `fhe/ws5-ckks` (`dc0184e6`) into `work` (local + private `origin/work` only), verify repo delta `<100 MB` & zero files `>10 MB` & `audit_submission.py` pre-final PASS.
 - [ ] **Obj C2:** Run 3-seed `eval_fhe.py` + `pareto_sweep.py` on final checkpoint + end-to-end HEonGPU H100 receipts on the final trained weights.
 - [ ] **Obj C3:** Run clean-clone reproducibility check on **NVIDIA Brev** (`whitehalo` / stock Halo 1.3.1).
 - [ ] **Obj C4 (Only on User Approval):** Populate dashboard & writeup with real JSONs, scrub secrets (`trufflehog`), pass `audit_submission.py --final`, flip HF repos public, publish writeup & X post, push `work` to `mbdalpha/halo` before **Dec 13 23:59 PT**.
