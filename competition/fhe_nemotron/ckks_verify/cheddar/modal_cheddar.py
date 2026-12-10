@@ -1,0 +1,150 @@
+"""Run ckks_verify's Nemotron circuits on Cheddar (scale-snu/cheddar-fhe, MIT, pinned commit) on one Modal H100.
+
+    modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::bench
+    modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::verify --spec "<verify_ckks_blocks args>"
+
+``bench`` times Cheddar's primitives and measures its bootstrap's precision (cheddar_bench.cpp), one process per
+parameter file, and writes results/ckks/cheddar_primitives_h100.json. ``verify`` runs verify_ckks_blocks with the
+HEonGPU verifier (gpu/ws5_gpu_verify.cpp) built against session/heongpu/heongpu.hpp, Cheddar under HEonGPU's session
+API, on fixtures that gpu/modal_gpu.py exported to the ws5-ckks-fixtures volume (``spec`` names them with
+--fixtures-from; the volume is mounted read-only). Strictly one GPU container at a time: nothing here fans out.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shlex
+import subprocess
+import time
+from pathlib import Path
+
+import modal
+
+CHEDDAR_COMMIT = "ddca3f3ce0032158dc9067d5a7f5ebb4f73adf4a"  # v1.1.0
+JSON_HPP = "https://github.com/nlohmann/json/releases/download/v3.11.3/json.hpp"
+CUDA_IMAGE = "nvidia/cuda:12.8.1-devel-ubuntu24.04"
+_HERE = Path(__file__).resolve().parent
+_PKG = _HERE.parent.parent
+_REMOTE_PKG = "/repo/competition/fhe_nemotron"
+PARAM_DIR = "/cheddar-params"
+DEFAULT_PARAMS = "bootparam_40_l18_stc_first.json,bootparam_40_stc_first.json,bootparam_35_stc_first.json,bootparam_40.json"
+
+image = (
+    modal.Image.from_registry(CUDA_IMAGE, add_python="3.12")
+    .apt_install("git", "build-essential", "libgmp-dev", "wget")
+    .pip_install("cmake>=3.24,<4", "ninja", "numpy")
+    .run_commands(
+        "git clone https://github.com/scale-snu/cheddar-fhe.git /cheddar",
+        f"cd /cheddar && git checkout {CHEDDAR_COMMIT}",
+        "cd /cheddar && cmake -S . -B build -G Ninja -D CMAKE_BUILD_TYPE=Release -D CMAKE_CUDA_ARCHITECTURES=90 "
+        "-D BUILD_UNITTEST=OFF && cmake --build build --target cheddar -j 16",
+        f"mkdir -p /ws5json {PARAM_DIR} && wget -q {JSON_HPP} -O /ws5json/json.hpp && cp /cheddar/parameters/*.json {PARAM_DIR}/",
+    )
+    # verify_ckks_blocks imports the package, whose __init__ imports torch (as in gpu/modal_gpu.py).
+    .pip_install("torch==2.15.0", index_url="https://download.pytorch.org/whl/cpu")
+    .pip_install("transformers==5.26.0", "safetensors", "huggingface_hub")
+    .add_local_dir(str(_HERE), "/cheddar/ws5/cheddar", copy=True, ignore=["**/__pycache__/**"])
+    .add_local_file(str(_HERE.parent / "gpu" / "ws5_gpu_verify.cpp"), "/cheddar/ws5/gpu/ws5_gpu_verify.cpp", copy=True)
+    .run_commands(
+        f"cp /cheddar/ws5/cheddar/params/*.json {PARAM_DIR}/",
+        "echo 'add_subdirectory(ws5/cheddar)' >> /cheddar/CMakeLists.txt",
+        "cd /cheddar && cmake -S . -B build -D WS5_JSON_DIR=/ws5json && "
+        "cmake --build build --target cheddar_bench cheddar_verify -j 16",
+    )
+    .add_local_dir(str(_PKG), _REMOTE_PKG, ignore=["results/**", "writeup/**", "eval_data_prereg/**", "**/__pycache__/**"])
+)
+fixtures = modal.Volume.from_name("ws5-ckks-fixtures").read_only()
+app = modal.App("ws5-cheddar", image=image)
+ENV = {"CHEDDAR_PARAM_DIR": PARAM_DIR}
+
+
+def _smi() -> str:
+    return subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
+                          capture_output=True, text=True).stdout.strip()
+
+
+@app.function(gpu="H100", timeout=1800)
+def run_bench(params: str, reps: int, boot_reps: int) -> dict:
+    """cheddar_bench once per parameter file, each in its own process: Cheddar sets its constant memory (degree,
+    alpha, L) once per process, so a second parameter set in the same process would run with the first one's."""
+    presets, logs = [], []
+    for name in [p for p in params.split(",") if p]:
+        out = f"/tmp/bench_{name}"
+        t0 = time.time()
+        proc = subprocess.run(["/cheddar/build/ws5/cheddar/cheddar_bench", "--params", name, "--out", out,
+                               "--reps", str(reps), "--boot-reps", str(boot_reps)],
+                              capture_output=True, text=True, env={**os.environ, **ENV})
+        logs.append(f"$ cheddar_bench --params {name} ({time.time() - t0:.0f} s) exit={proc.returncode}\n"
+                    f"{proc.stderr[-6000:]}")
+        if Path(out).exists():
+            report = json.loads(Path(out).read_text())
+            presets.extend(report["presets"])
+        else:
+            presets.append({"params": name, "error": f"exit {proc.returncode}, no report"})
+    return {"presets": presets, "log": "\n".join(logs), "nvidia_smi": _smi()}
+
+
+@app.local_entrypoint()
+def bench(params: str = DEFAULT_PARAMS, reps: int = 20, boot_reps: int = 10,
+          out: str = str(_PKG / "results" / "ckks" / "cheddar_primitives_h100.json")) -> None:
+    t0 = time.time()
+    r = run_bench.remote(params, reps, boot_reps)
+    wall = time.time() - t0
+    print(r["log"])
+    print(f"[ledger] cheddar bench: H100 container {wall:.0f} s")
+    report = {
+        "library": "Cheddar",
+        "cheddar_commit": CHEDDAR_COMMIT,
+        "cuda_image": f"{CUDA_IMAGE}, CMAKE_CUDA_ARCHITECTURES=90",
+        "runner": "Modal GPU container gpu=H100",
+        "nvidia_smi": r["nvidia_smi"],
+        "source": "competition/fhe_nemotron/ckks_verify/cheddar/cheddar_bench.cpp via cheddar/modal_cheddar.py::bench",
+        "units": "milliseconds, medians of reps (bootstrap: boot_reps after 3 warm-ups); ops other than the bootstrap "
+                 "on a ciphertext at the bootstrap's output level; errors are max |decrypted - expected| over 32768 "
+                 "real slots",
+        "reps": reps, "boot_reps": boot_reps,
+        "container_wall_s": wall,
+        "presets": r["presets"],
+    }
+    Path(out).write_text(json.dumps(report, indent=2) + "\n")
+    print(f"wrote {out}")
+
+
+@app.function(gpu="H100", cpu=8, memory=65536, timeout=3600, volumes={"/fix": fixtures})
+def run_verify(args: str, params: str) -> dict[str, str]:
+    out_dir = Path("/tmp/ckks_out")
+    cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary",
+           "/cheddar/build/ws5/cheddar/cheddar_verify", "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir),
+           *shlex.split(args)]
+    env = {**os.environ, **ENV, "PYTHONPATH": "/repo", **({"CHEDDAR_PARAMS": params} if params else {})}
+    proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env=env)
+    files = {p.name: p.read_text() for p in out_dir.glob("*") if p.is_file()} if out_dir.exists() else {}
+    files["modal_run.log"] = (f"$ {shlex.join(cmd)}\nCHEDDAR_PARAMS={params or '(preset default)'}\nexit={proc.returncode}\n"
+                              f"--- stdout ---\n{proc.stdout[-20000:]}\n--- stderr ---\n{proc.stderr[-20000:]}")
+    files["nvidia_smi"] = _smi()
+    return files
+
+
+@app.local_entrypoint()
+def verify(spec: str, params: str = "", dest: str = str(_PKG / "results" / "ckks")) -> None:
+    """One GPU run of verify_ckks_blocks on exported fixtures (``spec`` needs --fixtures-from and --tag)."""
+    parts = shlex.split(spec)
+    if "--fixtures-from" not in parts or "--tag" not in parts:
+        raise SystemExit("verify needs --fixtures-from <directory on the fixtures volume> and --tag")
+    tag = parts[parts.index("--tag") + 1]
+    t0 = time.time()
+    files = run_verify.remote(spec, params)
+    print(f"[ledger] cheddar verify {tag}: H100 container {time.time() - t0:.0f} s")
+    smi = files.pop("nvidia_smi")
+    files[f"modal_{tag}.log"] = files.pop("modal_run.log")
+    dest_path = Path(dest)
+    dest_path.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        if name.startswith("receipt_"):
+            receipt = json.loads(text)
+            receipt["host"]["runner"] = f"Modal container gpu=H100 ({smi}), cpu=8"
+            text = json.dumps(receipt, indent=2) + "\n"
+        (dest_path / name).write_text(text)
+        print(f"wrote {dest_path / name}")
+    print(files[f"modal_{tag}.log"][-5000:])

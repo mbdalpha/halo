@@ -1,0 +1,228 @@
+// CKKS encoding on the GPU for the Cheddar session (heongpu/heongpu.hpp).
+//
+// Slot i holds m(zeta^e_i), e_i = 5^i mod 2N, zeta = exp(i pi / N), and m is real, so m(zeta^-e_i) is its conjugate.
+// The exponents +-e_i cover every odd t < 2N once, so with Y[u] the value at t = 2u + 1,
+//   m_k = (1/N) Re( exp(-i pi k / N) sum_u Y[u] exp(-2 pi i u k / N) ),
+// one forward FFT of size N. Each coefficient is rounded at the plaintext's scale and reduced mod every prime of the
+// level; Cheddar's NTT handler then takes the result to NTT form, as its own Encoder does after its host conversion.
+// Everything runs on the caller's stream. The host inputs are pageable, so each copy has left them once it returns.
+// Each level's primes are copied to the device once.
+#include <cufft.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "gpu_encode.hpp"
+
+namespace heongpu::detail
+{
+namespace
+{
+
+void check(cudaError_t e, const char* what)
+{
+    if (e != cudaSuccess)
+        throw std::runtime_error(std::string("gpu_encode: ") + what + ": " + cudaGetErrorString(e));
+}
+
+void check(cufftResult e, const char* what)
+{
+    if (e != CUFFT_SUCCESS)
+        throw std::runtime_error(std::string("gpu_encode: ") + what + ": cufft error " + std::to_string(e));
+}
+
+__global__ void scatter(const double* values, const int* upos, const int* uneg, int slots, cufftDoubleComplex* y)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= slots)
+        return;
+    const cufftDoubleComplex v{values[i], 0.0};
+    y[upos[i]] = v;
+    y[uneg[i]] = v;
+}
+
+// residues: coefficient k of prime j at dst[j * n + k].
+__global__ void residues(const cufftDoubleComplex* x, int n, double scale_over_n, const word* primes, int num_primes,
+                         word* dst)
+{
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= n)
+        return;
+    double s, c;
+    sincospi(static_cast<double>(k) / n, &s, &c);
+    const double m = (x[k].x * c + x[k].y * s) * scale_over_n;
+    const long long r = llrint(m);
+    for (int j = 0; j < num_primes; j++)
+    {
+        const long long p = primes[j];
+        long long v = r % p;
+        if (v < 0)
+            v += p;
+        dst[static_cast<size_t>(j) * n + k] = static_cast<word>(v);
+    }
+}
+
+__device__ double to_double(unsigned __int128 x)
+{
+    return static_cast<double>(static_cast<unsigned long long>(x >> 64)) * 18446744073709551616.0 +
+           static_cast<double>(static_cast<unsigned long long>(x));
+}
+
+struct Crt3
+{
+    unsigned long long p0, p1, p2, inv01, inv02, inv12;
+    int count;
+};
+
+// twisted: x_k = (centered CRT of coefficient k) / scale * zeta^k, zeta = exp(i pi / N); Garner over up to 3 primes.
+__global__ void twisted(const word* src, int n, Crt3 c, double inv_scale, cufftDoubleComplex* x)
+{
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= n)
+        return;
+    const unsigned long long r0 = src[k];
+    double v;
+    if (c.count == 1)
+        v = r0 > c.p0 / 2 ? -static_cast<double>(c.p0 - r0) : static_cast<double>(r0);
+    else
+    {
+        const unsigned long long r1 = src[static_cast<size_t>(n) + k];
+        const unsigned long long t1 = ((r1 + c.p1 - r0 % c.p1) % c.p1) * c.inv01 % c.p1;
+        unsigned __int128 x128 = r0 + static_cast<unsigned __int128>(c.p0) * t1;
+        unsigned __int128 big = static_cast<unsigned __int128>(c.p0) * c.p1;
+        if (c.count == 3)
+        {
+            const unsigned long long r2 = src[2 * static_cast<size_t>(n) + k];
+            const unsigned long long a = ((r2 + c.p2 - r0 % c.p2) % c.p2) * c.inv02 % c.p2;
+            const unsigned long long t2 = ((a + c.p2 - t1 % c.p2) % c.p2) * c.inv12 % c.p2;
+            x128 += big * t2;
+            big *= c.p2;
+        }
+        v = x128 > big / 2 ? -to_double(big - x128) : to_double(x128);
+    }
+    double s, co;
+    sincospi(static_cast<double>(k) / n, &s, &co);
+    x[k] = cufftDoubleComplex{v * inv_scale * co, v * inv_scale * s};
+}
+
+__global__ void gather(const cufftDoubleComplex* y, const int* upos, int slots, double* out)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < slots)
+        out[i] = y[upos[i]].x;
+}
+
+unsigned long long inv_mod(unsigned long long a, unsigned long long p)
+{
+    unsigned long long r = 1, b = a % p, e = p - 2;
+    for (; e; e >>= 1, b = b * b % p)
+        if (e & 1)
+            r = r * b % p;
+    return r;
+}
+
+} // namespace
+
+struct GpuEncoder::Impl
+{
+    int n = 0, slots = 0;
+    int *upos = nullptr, *uneg = nullptr;
+    double* values = nullptr;
+    cufftDoubleComplex* buf = nullptr;
+    cufftHandle plan{};
+    // Device copies of each prime list met so far (one per level).
+    std::map<std::vector<word>, word*> primes;
+
+    const word* device_primes(const std::vector<word>& p)
+    {
+        auto it = primes.find(p);
+        if (it != primes.end())
+            return it->second;
+        word* d = nullptr;
+        check(cudaMalloc(&d, p.size() * sizeof(word)), "malloc");
+        check(cudaMemcpy(d, p.data(), p.size() * sizeof(word), cudaMemcpyHostToDevice), "copy primes");
+        primes.emplace(p, d);
+        return d;
+    }
+};
+
+GpuEncoder::GpuEncoder(int log_degree) : impl_(std::make_unique<Impl>())
+{
+    Impl& m = *impl_;
+    m.n = 1 << log_degree;
+    m.slots = m.n / 2;
+    std::vector<int> upos(m.slots), uneg(m.slots);
+    long long e = 1;
+    const long long two_n = 2LL * m.n;
+    for (int i = 0; i < m.slots; i++)
+    {
+        upos[i] = static_cast<int>((e - 1) / 2);
+        uneg[i] = static_cast<int>((two_n - e - 1) / 2);
+        e = (e * 5) % two_n;
+    }
+    check(cudaMalloc(&m.upos, m.slots * sizeof(int)), "malloc");
+    check(cudaMalloc(&m.uneg, m.slots * sizeof(int)), "malloc");
+    check(cudaMalloc(&m.values, m.slots * sizeof(double)), "malloc");
+    check(cudaMalloc(&m.buf, m.n * sizeof(cufftDoubleComplex)), "malloc");
+    check(cudaMemcpy(m.upos, upos.data(), m.slots * sizeof(int), cudaMemcpyHostToDevice), "copy");
+    check(cudaMemcpy(m.uneg, uneg.data(), m.slots * sizeof(int), cudaMemcpyHostToDevice), "copy");
+    check(cufftPlan1d(&m.plan, m.n, CUFFT_Z2Z, 1), "plan");
+}
+
+GpuEncoder::~GpuEncoder()
+{
+    Impl& m = *impl_;
+    cudaDeviceSynchronize();
+    cufftDestroy(m.plan);
+    cudaFree(m.upos);
+    cudaFree(m.uneg);
+    cudaFree(m.values);
+    cudaFree(m.buf);
+    for (auto& [p, d] : m.primes)
+        cudaFree(d);
+}
+
+void GpuEncoder::coefficients(const double* values, double scale, const std::vector<word>& primes, word* dst,
+                              cudaStream_t stream)
+{
+    Impl& m = *impl_;
+    const word* dp = m.device_primes(primes);
+    check(cudaMemcpyAsync(m.values, values, m.slots * sizeof(double), cudaMemcpyHostToDevice, stream), "copy values");
+    constexpr int threads = 256;
+    scatter<<<(m.slots + threads - 1) / threads, threads, 0, stream>>>(m.values, m.upos, m.uneg, m.slots, m.buf);
+    check(cufftSetStream(m.plan, stream), "set stream");
+    check(cufftExecZ2Z(m.plan, m.buf, m.buf, CUFFT_FORWARD), "fft");
+    residues<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(m.buf, m.n, scale / m.n, dp,
+                                                                    static_cast<int>(primes.size()), dst);
+    check(cudaGetLastError(), "kernel");
+}
+
+std::vector<double> GpuEncoder::slots(const word* src, double scale, const std::vector<word>& primes, cudaStream_t stream)
+{
+    Impl& m = *impl_;
+    if (primes.empty())
+        throw std::runtime_error("gpu_encode: no primes to decode");
+    Crt3 c{primes[0], primes.size() > 1 ? primes[1] : 1ULL, primes.size() > 2 ? primes[2] : 1ULL, 0, 0, 0,
+           static_cast<int>(std::min<size_t>(3, primes.size()))};
+    if (c.count > 1)
+        c.inv01 = inv_mod(c.p0, c.p1);
+    if (c.count > 2)
+        c.inv02 = inv_mod(c.p0, c.p2), c.inv12 = inv_mod(c.p1, c.p2);
+    constexpr int threads = 256;
+    twisted<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(src, m.n, c, 1.0 / scale, m.buf);
+    check(cufftSetStream(m.plan, stream), "set stream");
+    check(cufftExecZ2Z(m.plan, m.buf, m.buf, CUFFT_INVERSE), "fft");
+    gather<<<(m.slots + threads - 1) / threads, threads, 0, stream>>>(m.buf, m.upos, m.slots, m.values);
+    check(cudaGetLastError(), "kernel");
+    std::vector<double> out(m.slots);
+    check(cudaMemcpyAsync(out.data(), m.values, m.slots * sizeof(double), cudaMemcpyDeviceToHost, stream), "copy out");
+    check(cudaStreamSynchronize(stream), "sync");
+    return out;
+}
+
+} // namespace heongpu::detail
