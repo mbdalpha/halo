@@ -5,7 +5,8 @@
 //   m_k = (1/N) Re( exp(-i pi k / N) sum_u Y[u] exp(-2 pi i u k / N) ),
 // one forward FFT of size N. Each coefficient is rounded at the plaintext's scale and reduced mod every prime of the
 // level; Cheddar's NTT handler then takes the result to NTT form, as its own Encoder does after its host conversion.
-// Everything runs on the caller's stream. The host inputs are pageable, so each copy has left them once it returns.
+// Everything runs on the caller's stream. Values come from host or device memory (cudaMemcpyDefault); host inputs are
+// pageable, so each copy has left them once it returns.
 // Each level's primes are copied to the device once.
 #include <cufft.h>
 
@@ -36,11 +37,14 @@ void check(cufftResult e, const char* what)
         throw std::runtime_error(std::string("gpu_encode: ") + what + ": cufft error " + std::to_string(e));
 }
 
-__global__ void scatter(const double* values, const int* upos, const int* uneg, int slots, cufftDoubleComplex* y)
+// scatter and residues handle message blockIdx.y of a batch (one message: blockIdx.y = 0).
+__global__ void scatter(const double* values, const int* upos, const int* uneg, int slots, int n, cufftDoubleComplex* y)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= slots)
         return;
+    values += static_cast<size_t>(blockIdx.y) * slots;
+    y += static_cast<size_t>(blockIdx.y) * n;
     const cufftDoubleComplex v{values[i], 0.0};
     y[upos[i]] = v;
     y[uneg[i]] = v;
@@ -53,6 +57,8 @@ __global__ void residues(const cufftDoubleComplex* x, int n, double scale_over_n
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n)
         return;
+    x += static_cast<size_t>(blockIdx.y) * n;
+    dst += static_cast<size_t>(blockIdx.y) * num_primes * n;
     double s, c;
     sincospi(static_cast<double>(k) / n, &s, &c);
     const double m = (x[k].x * c + x[k].y * s) * scale_over_n;
@@ -134,6 +140,9 @@ struct GpuEncoder::Impl
     int *upos = nullptr, *uneg = nullptr;
     double* values = nullptr;
     cufftDoubleComplex* buf = nullptr;
+    // A batch's spectra, one N-point transform each.
+    cufftDoubleComplex* batch = nullptr;
+    int batch_count = 0;
     cufftHandle plan{};
     // Device copies of each prime list met so far (one per level).
     std::map<std::vector<word>, word*> primes;
@@ -183,6 +192,7 @@ GpuEncoder::~GpuEncoder()
     cudaFree(m.uneg);
     cudaFree(m.values);
     cudaFree(m.buf);
+    cudaFree(m.batch);
     for (auto& [p, d] : m.primes)
         cudaFree(d);
 }
@@ -192,13 +202,40 @@ void GpuEncoder::coefficients(const double* values, double scale, const std::vec
 {
     Impl& m = *impl_;
     const word* dp = m.device_primes(primes);
-    check(cudaMemcpyAsync(m.values, values, m.slots * sizeof(double), cudaMemcpyHostToDevice, stream), "copy values");
+    check(cudaMemcpyAsync(m.values, values, m.slots * sizeof(double), cudaMemcpyDefault, stream), "copy values");
     constexpr int threads = 256;
-    scatter<<<(m.slots + threads - 1) / threads, threads, 0, stream>>>(m.values, m.upos, m.uneg, m.slots, m.buf);
+    scatter<<<(m.slots + threads - 1) / threads, threads, 0, stream>>>(m.values, m.upos, m.uneg, m.slots, m.n, m.buf);
     check(cufftSetStream(m.plan, stream), "set stream");
     check(cufftExecZ2Z(m.plan, m.buf, m.buf, CUFFT_FORWARD), "fft");
     residues<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(m.buf, m.n, scale / m.n, dp,
                                                                     static_cast<int>(primes.size()), dst);
+    check(cudaGetLastError(), "kernel");
+}
+
+// The batch runs each message's transform with the single-message plan, so every word equals coefficients'.
+void GpuEncoder::coefficients_batch(const double* values, int count, double scale, const std::vector<word>& primes,
+                                    word* dst, cudaStream_t stream)
+{
+    Impl& m = *impl_;
+    const word* dp = m.device_primes(primes);
+    if (count > m.batch_count)
+    {
+        check(cudaStreamSynchronize(stream), "sync");
+        cudaFree(m.batch);
+        check(cudaMalloc(&m.batch, static_cast<size_t>(count) * m.n * sizeof(cufftDoubleComplex)), "malloc");
+        m.batch_count = count;
+    }
+    constexpr int threads = 256;
+    scatter<<<dim3((m.slots + threads - 1) / threads, count), threads, 0, stream>>>(values, m.upos, m.uneg, m.slots,
+                                                                                     m.n, m.batch);
+    check(cufftSetStream(m.plan, stream), "set stream");
+    for (int k = 0; k < count; k++)
+    {
+        cufftDoubleComplex* y = m.batch + static_cast<size_t>(k) * m.n;
+        check(cufftExecZ2Z(m.plan, y, y, CUFFT_FORWARD), "fft");
+    }
+    residues<<<dim3((m.n + threads - 1) / threads, count), threads, 0, stream>>>(
+        m.batch, m.n, scale / m.n, dp, static_cast<int>(primes.size()), dst);
     check(cudaGetLastError(), "kernel");
 }
 

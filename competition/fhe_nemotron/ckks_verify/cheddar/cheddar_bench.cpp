@@ -263,6 +263,30 @@ json bench(const std::string& file, int reps, int boot_reps)
                            {"ctmul_relin_rescale_ms", median_ms(reps, [&] { y = b.mul(xl, xl); })},
                            {"rotate_ms", median_ms(reps, [&] { y = b.rotate(*xl, 1); })}};
     }
+    // A 32-step matvec's baby steps (left rotations by 1..31), one by one and hoisted (one ModUp), at both levels.
+    {
+        std::vector<int> ks;
+        for (int k = 1; k < 32; k++)
+        {
+            ks.push_back(k);
+            b.prepare_key(b.distance(k));
+        }
+        json h = json::array();
+        for (int lvl : {out, in + 3})
+        {
+            auto xl = b.at(x, lvl);
+            std::vector<std::shared_ptr<const Ct>> rs;
+            const double single = median_ms(reps, [&] {
+                for (int k : ks)
+                    y = b.rotate(*xl, k);
+            });
+            const double hoisted = median_ms(reps, [&] { rs = b.rotate_hoisted(*xl, ks); });
+            h.push_back({{"level", lvl}, {"rotations", ks.size()}, {"one_by_one_ms", single}, {"hoisted_ms", hoisted},
+                         {"speedup", single / hoisted}});
+        }
+        op["baby_steps_31"] = h;
+        op["hoist_check_word_mismatches"] = b.hoist_check_word_mismatches;
+    }
     // Key sizes from their buffers (Cheddar's binning pool keeps freed blocks, so device free memory does not track
     // them): one rotation key made at the output level, and every key the bootstrap and the multiplication need.
     auto key_bytes = [](const cheddar::EvaluationKey<heongpu::word>& k) {
