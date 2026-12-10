@@ -99,6 +99,10 @@ def b1_run(receipt: dict) -> dict:
 
 
 def batch_run(receipt: dict) -> dict:
+    if "status" in receipt:  # b8_partial.py's record of runs stopped before decryption: timings only
+        keep = ("status", "lanes", "gpus", "online_s_per_batch", "s_per_token_amortized", "tok_per_s_aggregate",
+                "cold_online_s_per_batch", "parity_evidence_elsewhere", "runner")
+        return {k: receipt[k] for k in keep}
     st = receipt["stack"]
     keep = ("online_s_per_batch", "s_per_token_amortized", "tok_per_s_aggregate", "online_repeats", "state_refresh",
             "s_per_token_amortized_with_refresh", "tok_per_s_aggregate_with_refresh", "bootstraps_per_batch",
@@ -133,8 +137,9 @@ def main() -> int:
              for name, r in out["b1"].items()]
     table += [{"run": name, "gpus": r["gpus"], "lanes": r["lanes"], "s_per_batch": r["online_s_per_batch"],
                "s_per_token": r["s_per_token_amortized"], "tok_per_s": r["tok_per_s_aggregate"],
-               "s_per_token_with_refresh": r["s_per_token_amortized_with_refresh"],
-               "speedup_vs_day1": DAY1_S_PER_TOKEN / r["s_per_token_amortized"]}
+               "s_per_token_with_refresh": r.get("s_per_token_amortized_with_refresh"),
+               "speedup_vs_day1": DAY1_S_PER_TOKEN / r["s_per_token_amortized"],
+               **({"status": r["status"]} if "status" in r else {})}
               for name, r in out["batched"].items()]
     out["table"] = table
     b1 = out["b1"]

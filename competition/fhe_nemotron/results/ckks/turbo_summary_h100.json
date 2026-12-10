@@ -1,0 +1,931 @@
+{
+ "day1_s_per_token": 129.3,
+ "b1": {
+  "lever2_1x_h100": {
+   "what": "Lever #2 (fhe/ws5-cheddar d2159e6c): Cheddar, hoisted baby steps, fused giant steps, 1 H100",
+   "gpus": 1,
+   "online_s_per_token": 23.172050065999997,
+   "tok_per_s": 0.043155439296555166,
+   "online_repeats": [
+    {
+     "total_ms": 23313.015310000017
+    },
+    {
+     "total_ms": 23172.050065999996
+    }
+   ],
+   "state_refresh_s_per_token": 1.265098674599998,
+   "s_per_token_with_refresh": 24.437148740599994,
+   "tok_per_s_with_refresh": 0.040921304306610666,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 23.125895698000093,
+    "matvec_s": null,
+    "scan_s": 2.593823725000023,
+    "bootstrap_s": 3.2359593760001593,
+    "shared_s": null,
+    "other_s": null,
+    "gpu0_only_s": null
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 12.574791621000044,
+     "matvec_s": 0.0,
+     "bootstrap_s": 1.988484712000296,
+     "phase_act_s": 3.3715601000000026,
+     "phase_norm_in_proj_s": 4.146618158999918,
+     "phase_out_s": 2.3380273169999417,
+     "phase_scan_s": 2.593823725000023,
+     "other_s": 7.992483183999724
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 8.03816227400006,
+     "matvec_s": 0.0,
+     "bootstrap_s": 0.6420432689998706,
+     "other_s": 7.396119005000189
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 2.512941802999994,
+     "matvec_s": 0.0,
+     "bootstrap_s": 0.6054313949999923,
+     "phase_finalize_s": 0.7314138889999886,
+     "phase_project_s": 0.9241176029999624,
+     "phase_scores_s": 0.0676516099999717,
+     "phase_stages_s": 0.7893714180000243,
+     "other_s": 1.9075104080000018
+    }
+   },
+   "constants": null,
+   "layers_passed": 20,
+   "final_layer_errors": {
+    "max_abs_error": 0.03226920621742124,
+    "relative_l2_error": 0.0002006763075713482,
+    "max_abs_error_over_ref_max_abs": 5.083758420061902e-05,
+    "rmse": 0.003968808924201683,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 3.1756817674348984e-08
+   },
+   "baby_bench": null,
+   "runner": "Modal container gpu=H100 (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8"
+  },
+  "lever1_1x_h100": {
+   "what": "Lever #1 (fhe/ws5-multigpu 54263212), 1 H100",
+   "gpus": 1,
+   "online_s_per_token": 21.976177756999984,
+   "tok_per_s": 0.04550381831897378,
+   "online_repeats": [
+    {
+     "total_ms": 21976.177756999983
+    }
+   ],
+   "state_refresh_s_per_token": 1.2605398414999944,
+   "s_per_token_with_refresh": 23.23671759849998,
+   "tok_per_s_with_refresh": 0.04303533817808045,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 21.934247212999974,
+    "matvec_s": 9.807886944999744,
+    "scan_s": 2.5436416150000003,
+    "bootstrap_s": 3.2228854230001023,
+    "shared_s": 12.351528559999744,
+    "other_s": 6.3598332300001275,
+    "gpu0_only_s": 9.58271865300023
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 12.043689688000029,
+     "matvec_s": 4.42357379899989,
+     "bootstrap_s": 1.9809723729999826,
+     "phase_act_s": 3.0785079360000527,
+     "phase_norm_in_proj_s": 4.052386846000125,
+     "phase_out_s": 2.2584080699999176,
+     "phase_scan_s": 2.5436416150000003,
+     "other_s": 3.0955019010001568
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 7.4803285969999855,
+     "matvec_s": 4.129487365999928,
+     "bootstrap_s": 0.6389843530000652,
+     "other_s": 2.711856877999992
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 2.4102289279999676,
+     "matvec_s": 1.2548257799999265,
+     "bootstrap_s": 0.602928697000054,
+     "phase_finalize_s": 0.7187372500000346,
+     "phase_project_s": 0.8726633580000489,
+     "phase_scores_s": 0.06606738799999584,
+     "phase_stages_s": 0.7524579099999973,
+     "other_s": 0.552474450999987
+    }
+   },
+   "constants": null,
+   "layers_passed": 27,
+   "final_layer_errors": {
+    "max_abs_error": 0.027390778521265702,
+    "relative_l2_error": 0.00019930575968988198,
+    "max_abs_error_over_ref_max_abs": 4.315200690135323e-05,
+    "rmse": 0.00394170336934651,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 1.8735837054886472e-08
+   },
+   "baby_bench": null,
+   "runner": "Modal container gpu=H100! (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8"
+  },
+  "lever1_8x_h100": {
+   "what": "Lever #1 (fhe/ws5-multigpu 54263212), 8 H100s",
+   "gpus": 8,
+   "online_s_per_token": 13.757060201000014,
+   "tok_per_s": 0.0726899486801191,
+   "online_repeats": [
+    {
+     "total_ms": 13757.060201000015
+    }
+   ],
+   "state_refresh_s_per_token": 0.18988987189999315,
+   "s_per_token_with_refresh": 13.946950072900007,
+   "tok_per_s_with_refresh": 0.07170026384069995,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 13.676008695000085,
+    "matvec_s": 1.9562739930001258,
+    "scan_s": 0.5145512960000778,
+    "bootstrap_s": 3.23324767799981,
+    "shared_s": 2.470825289000204,
+    "other_s": 7.971935728000073,
+    "gpu0_only_s": 11.205183405999882
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 7.19262227500003,
+     "matvec_s": 0.8912540119999903,
+     "bootstrap_s": 1.9872536599999584,
+     "phase_act_s": 3.592016663999996,
+     "phase_norm_in_proj_s": 1.253186187000072,
+     "phase_out_s": 1.6774262990000717,
+     "phase_scan_s": 0.5145512960000778,
+     "other_s": 3.799563307000003
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 5.083064458000036,
+     "matvec_s": 0.8322130070001004,
+     "bootstrap_s": 0.6411851389998918,
+     "other_s": 3.6096663120000443
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 1.4003219620000165,
+     "matvec_s": 0.23280697400003555,
+     "bootstrap_s": 0.6048088789999602,
+     "phase_finalize_s": 0.23865623399999458,
+     "phase_project_s": 0.33340567700000245,
+     "phase_scores_s": 0.0734609970000165,
+     "phase_stages_s": 0.7544092759999622,
+     "other_s": 0.5627061090000207
+    }
+   },
+   "constants": null,
+   "layers_passed": 27,
+   "final_layer_errors": {
+    "max_abs_error": 0.027978957964251094,
+    "relative_l2_error": 0.00020099840221153605,
+    "max_abs_error_over_ref_max_abs": 4.407863713069243e-05,
+    "rmse": 0.00397517904381314,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.5458236858510162e-08
+   },
+   "baby_bench": null,
+   "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=24"
+  },
+  "base_1x_h100_same_container": {
+   "what": "work babd1ea7 (before Turbo), 1 H100, the same container as turbo_1x_h100",
+   "gpus": 1,
+   "online_s_per_token": 25.415162780000013,
+   "tok_per_s": 0.03934659040574516,
+   "online_repeats": [
+    {
+     "encrypt_state_ms": 23306.803644,
+     "pool_peak_gib": 0.0,
+     "total_ms": 25415.162780000013
+    }
+   ],
+   "state_refresh_s_per_token": 1.2702185088000058,
+   "s_per_token_with_refresh": 26.68538128880002,
+   "tok_per_s_with_refresh": 0.037473701019205774,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 25.355248782999833,
+    "matvec_s": 10.310926126999984,
+    "scan_s": 2.8404139480000596,
+    "bootstrap_s": 3.232947769000166,
+    "shared_s": 13.151340075000043,
+    "other_s": 8.970960938999625,
+    "gpu0_only_s": 12.20390870799979
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 13.88540079999986,
+     "matvec_s": 4.646594468999973,
+     "bootstrap_s": 1.9869352000000653,
+     "phase_act_s": 4.150001791000105,
+     "phase_norm_in_proj_s": 4.24938659300009,
+     "phase_out_s": 2.6406748619998397,
+     "phase_scan_s": 2.8404139480000596,
+     "other_s": 4.411457182999762
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 8.834941814000018,
+     "matvec_s": 4.342664710999961,
+     "bootstrap_s": 0.6412945760001312,
+     "phase_down_proj_s": 1.4054089679999162,
+     "phase_norm_s": 0.5472182829999946,
+     "phase_relu2_s": 3.9418226600000925,
+     "phase_up_proj_s": 2.9376770710000124,
+     "other_s": 3.8509825269999256
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 2.634906168999965,
+     "matvec_s": 1.3216669470000486,
+     "bootstrap_s": 0.6047179929999693,
+     "phase_finalize_s": 0.7583424169999489,
+     "phase_project_s": 0.9091967719999956,
+     "phase_scores_s": 0.07393201599997701,
+     "phase_stages_s": 0.8930295959999784,
+     "other_s": 0.7085212289999472
+    }
+   },
+   "constants": null,
+   "layers_passed": 25,
+   "final_layer_errors": {
+    "max_abs_error": 0.02354587640002137,
+    "relative_l2_error": 0.00020168579676097908,
+    "max_abs_error_over_ref_max_abs": 3.709466746712906e-05,
+    "rmse": 0.003988773760874133,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.110176792793693e-08
+   },
+   "baby_bench": null,
+   "runner": "Modal container gpu=H100! (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8"
+  },
+  "turbo_1x_h100": {
+   "what": "Turbo (fhe/ws5-turbo), 1 H100",
+   "gpus": 1,
+   "online_s_per_token": 18.57160047200002,
+   "tok_per_s": 0.053845655440826284,
+   "online_repeats": [
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2433,
+     "constant_encodes": 3442,
+     "constants": "cold",
+     "encodes_at_use": 2810,
+     "encrypt_state_ms": 23090.018608000013,
+     "pool_peak_gib": 0.0,
+     "total_ms": 23509.792265000055
+    },
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2433,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 2810,
+     "encrypt_state_ms": 23070.092459000007,
+     "pool_peak_gib": 0.0,
+     "total_ms": 18571.60047200002
+    }
+   ],
+   "state_refresh_s_per_token": 1.260393465900002,
+   "s_per_token_with_refresh": 19.831993937900023,
+   "tok_per_s_with_refresh": 0.05042357329935168,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 18.519632908000027,
+    "matvec_s": 10.163117959000113,
+    "scan_s": 2.7014420989999786,
+    "bootstrap_s": 3.221976440000115,
+    "shared_s": 12.864560058000091,
+    "other_s": 2.4330964099998207,
+    "gpu0_only_s": 5.655072849999936
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 10.564393707000184,
+     "matvec_s": 4.586359811000236,
+     "bootstrap_s": 1.980825860999874,
+     "phase_act_s": 1.6787027890000026,
+     "phase_norm_in_proj_s": 4.145122760999947,
+     "phase_out_s": 2.0347602310000803,
+     "phase_scan_s": 2.7014420989999786,
+     "other_s": 1.2957659360000955
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 5.593877763999917,
+     "matvec_s": 4.277497351999919,
+     "bootstrap_s": 0.6389164510002009,
+     "phase_down_proj_s": 1.3845005719999899,
+     "phase_norm_s": 0.47978966300009046,
+     "phase_relu2_s": 0.8346743920001317,
+     "phase_up_proj_s": 2.8933268859999957,
+     "other_s": 0.6774639609997964
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 2.3613614369999265,
+     "matvec_s": 1.2992607959999587,
+     "bootstrap_s": 0.6022341280000401,
+     "phase_finalize_s": 0.7434814570000162,
+     "phase_project_s": 0.8769781180000282,
+     "phase_scores_s": 0.06979416400002084,
+     "phase_stages_s": 0.6707925820000236,
+     "other_s": 0.45986651299992776
+    }
+   },
+   "constants": {
+    "cache": true,
+    "devices": [
+     {
+      "budget_gib": 20.274658203125,
+      "budget_spent": true,
+      "gib": 20.2744140625,
+      "plaintexts": 3442,
+      "rank": 0
+     }
+    ],
+    "lazy_block_series": 63,
+    "lazy_block_vectors": 84
+   },
+   "layers_passed": 26,
+   "final_layer_errors": {
+    "max_abs_error": 0.019679695660556717,
+    "relative_l2_error": 0.0002036336421345038,
+    "max_abs_error_over_ref_max_abs": 3.100380525152131e-05,
+    "rmse": 0.004027296624858269,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.611101297952709e-08
+   },
+   "baby_bench": null,
+   "runner": "Modal container gpu=H100! (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8"
+  },
+  "turbo_8x_h100": {
+   "what": "Turbo (fhe/ws5-turbo), 8 H100s",
+   "gpus": 8,
+   "online_s_per_token": 6.994773868000018,
+   "tok_per_s": 0.1429638782998892,
+   "online_repeats": [
+    {
+     "cached_constant_adds": 1949,
+     "cached_constant_muls": 4371,
+     "constant_encodes": 6196,
+     "constants": "cold",
+     "encodes_at_use": 0,
+     "encrypt_state_ms": 18151.914002000005,
+     "pool_peak_gib": 0.0,
+     "total_ms": 10735.096911999979
+    },
+    {
+     "cached_constant_adds": 1949,
+     "cached_constant_muls": 4371,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 0,
+     "encrypt_state_ms": 18143.75306800002,
+     "pool_peak_gib": 0.0,
+     "total_ms": 6994.773868000018
+    }
+   ],
+   "state_refresh_s_per_token": 0.18537906840000068,
+   "s_per_token_with_refresh": 7.1801529364000185,
+   "tok_per_s_with_refresh": 0.13927279945953067,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 6.893487932000017,
+    "matvec_s": 1.7490299859999503,
+    "scan_s": 0.4922341759999399,
+    "bootstrap_s": 3.2362874349998596,
+    "shared_s": 2.24126416199989,
+    "other_s": 1.4159363350002674,
+    "gpu0_only_s": 4.652223770000127
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 3.9960341170000024,
+     "matvec_s": 0.7930445739999414,
+     "bootstrap_s": 1.987659909999871,
+     "phase_act_s": 1.1418485079999372,
+     "phase_norm_in_proj_s": 1.1465229600001183,
+     "phase_out_s": 1.211325458999985,
+     "phase_scan_s": 0.4922341759999399,
+     "other_s": 0.72309545700025
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 1.7077614020000331,
+     "matvec_s": 0.7394907879999663,
+     "bootstrap_s": 0.6435694339999755,
+     "phase_down_proj_s": 0.26528789500001587,
+     "phase_norm_s": 0.4752177800000062,
+     "phase_relu2_s": 0.4914003409999713,
+     "phase_up_proj_s": 0.47448041300012844,
+     "other_s": 0.3247011800000914
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 1.1896924129999826,
+     "matvec_s": 0.21649462400004268,
+     "bootstrap_s": 0.6050580910000135,
+     "phase_finalize_s": 0.22602126800001132,
+     "phase_project_s": 0.30768387900001837,
+     "phase_scores_s": 0.06433232199997292,
+     "phase_stages_s": 0.5913468989999673,
+     "other_s": 0.3681396979999264
+    }
+   },
+   "constants": {
+    "cache": true,
+    "devices": [
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 10.567138671875,
+      "plaintexts": 1886,
+      "rank": 0
+     },
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 5.3056640625,
+      "plaintexts": 908,
+      "rank": 1
+     },
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 2
+     },
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 3
+     },
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 4
+     },
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 5
+     },
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 3.183837890625,
+      "plaintexts": 525,
+      "rank": 6
+     },
+     {
+      "budget_gib": 20.411376953125,
+      "budget_spent": false,
+      "gib": 3.183837890625,
+      "plaintexts": 525,
+      "rank": 7
+     }
+    ],
+    "lazy_block_series": 63,
+    "lazy_block_vectors": 84
+   },
+   "layers_passed": 23,
+   "final_layer_errors": {
+    "max_abs_error": 0.023992797629716733,
+    "relative_l2_error": 0.0002005590584372699,
+    "max_abs_error_over_ref_max_abs": 3.77987565448894e-05,
+    "rmse": 0.003966490068451761,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.300604728549399e-08
+   },
+   "baby_bench": {
+    "diagonals": 4096,
+    "levels_left": 8,
+    "matrix": "stack_layer00_mamba:in_proj",
+    "ranks": 8,
+    "variants": [
+     {
+      "baby": 32,
+      "giants": 128,
+      "gpu0_forms_and_peers_copy_ms": 11.872306999997818,
+      "matvec_ms": 30.05796299999929,
+      "peers_form_baby_steps_ms": 3.7009070000058273,
+      "split": true
+     },
+     {
+      "baby": 64,
+      "giants": 64,
+      "gpu0_forms_and_peers_copy_ms": 23.69716199999675,
+      "matvec_ms": 31.602643000005628,
+      "peers_form_baby_steps_ms": 7.207651000004262,
+      "split": false
+     }
+    ]
+   },
+   "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=24"
+  }
+ },
+ "batched": {
+  "turbo_8x_h100_b8": {
+   "what": "Turbo, 8 H100s, 8 users per ciphertext",
+   "status": "incomplete: online timings only; no lane was decrypted, so no parity, no SSM state refresh time and no next token for this run",
+   "lanes": 8,
+   "gpus": 8,
+   "online_s_per_batch": 16.169228999999998,
+   "s_per_token_amortized": 2.0211536249999997,
+   "tok_per_s_aggregate": 0.4947669428146513,
+   "cold_online_s_per_batch": 27.547127,
+   "parity_evidence_elsewhere": [
+    "plaintext stand-in, exact arithmetic: G = 8, B = 8 lanes equal G = 1, B = 1 within 4.6e-14 (P3 Mamba 0, MLP 1, attention 12)",
+    "2x H100 smoke (receipts not kept; /tmp logs): layers 10-12 of users 0 and 1 at B = 2 on 2 GPUs with fan-out, every lane's every layer within 1e-4 (final rel L2 7.0e-5, 7.5e-5), 1.06-1.09 rel L2 from the other user's reference"
+   ],
+   "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3), cpu=24"
+  }
+ },
+ "receipts": {
+  "lever2_1x_h100": "receipt_cheddar-hoisted-p3-gpu.json",
+  "lever1_1x_h100": "receipt_cheddar_multigpu_1xh100.json",
+  "lever1_8x_h100": "receipt_cheddar_multigpu_8xh100.json",
+  "base_1x_h100_same_container": "receipt_cheddar_turbo_base_1xh100.json",
+  "turbo_1x_h100": "receipt_cheddar_turbo_1xh100.json",
+  "turbo_8x_h100": "receipt_cheddar_turbo_8xh100_42l.json",
+  "turbo_8x_h100_b8": "receipt_cheddar_turbo_8xh100_b8.json"
+ },
+ "table": [
+  {
+   "run": "lever2_1x_h100",
+   "gpus": 1,
+   "s_per_token": 23.172050065999997,
+   "tok_per_s": 0.043155439296555166,
+   "s_per_token_with_refresh": 24.437148740599994,
+   "speedup_vs_day1": 5.579998301044584,
+   "gpu0_only_s": null,
+   "bootstrap_s": 3.2359593760001593,
+   "other_s": null,
+   "shared_s": null
+  },
+  {
+   "run": "lever1_1x_h100",
+   "gpus": 1,
+   "s_per_token": 21.976177756999984,
+   "tok_per_s": 0.04550381831897378,
+   "s_per_token_with_refresh": 23.23671759849998,
+   "speedup_vs_day1": 5.88364370864331,
+   "gpu0_only_s": 9.58271865300023,
+   "bootstrap_s": 3.2228854230001023,
+   "other_s": 6.3598332300001275,
+   "shared_s": 12.351528559999744
+  },
+  {
+   "run": "lever1_8x_h100",
+   "gpus": 8,
+   "s_per_token": 13.757060201000014,
+   "tok_per_s": 0.0726899486801191,
+   "s_per_token_with_refresh": 13.946950072900007,
+   "speedup_vs_day1": 9.3988103643394,
+   "gpu0_only_s": 11.205183405999882,
+   "bootstrap_s": 3.23324767799981,
+   "other_s": 7.971935728000073,
+   "shared_s": 2.470825289000204
+  },
+  {
+   "run": "base_1x_h100_same_container",
+   "gpus": 1,
+   "s_per_token": 25.415162780000013,
+   "tok_per_s": 0.03934659040574516,
+   "s_per_token_with_refresh": 26.68538128880002,
+   "speedup_vs_day1": 5.08751413946285,
+   "gpu0_only_s": 12.20390870799979,
+   "bootstrap_s": 3.232947769000166,
+   "other_s": 8.970960938999625,
+   "shared_s": 13.151340075000043
+  },
+  {
+   "run": "turbo_1x_h100",
+   "gpus": 1,
+   "s_per_token": 18.57160047200002,
+   "tok_per_s": 0.053845655440826284,
+   "s_per_token_with_refresh": 19.831993937900023,
+   "speedup_vs_day1": 6.962243248498839,
+   "gpu0_only_s": 5.655072849999936,
+   "bootstrap_s": 3.221976440000115,
+   "other_s": 2.4330964099998207,
+   "shared_s": 12.864560058000091
+  },
+  {
+   "run": "turbo_8x_h100",
+   "gpus": 8,
+   "s_per_token": 6.994773868000018,
+   "tok_per_s": 0.1429638782998892,
+   "s_per_token_with_refresh": 7.1801529364000185,
+   "speedup_vs_day1": 18.485229464175678,
+   "gpu0_only_s": 4.652223770000127,
+   "bootstrap_s": 3.2362874349998596,
+   "other_s": 1.4159363350002674,
+   "shared_s": 2.24126416199989
+  },
+  {
+   "run": "turbo_8x_h100_b8",
+   "gpus": 8,
+   "lanes": 8,
+   "s_per_batch": 16.169228999999998,
+   "s_per_token": 2.0211536249999997,
+   "tok_per_s": 0.4947669428146513,
+   "s_per_token_with_refresh": null,
+   "speedup_vs_day1": 63.97336570593441,
+   "status": "incomplete: online timings only; no lane was decrypted, so no parity, no SSM state refresh time and no next token for this run"
+  }
+ ],
+ "gpu0_only_cut_8x": {
+  "gpu0_only_s": {
+   "lever1": 11.205183405999882,
+   "turbo": 4.652223770000127,
+   "cut": 6.5529596359997555
+  },
+  "bootstrap_s": {
+   "lever1": 3.23324767799981,
+   "turbo": 3.2362874349998596,
+   "cut": -0.0030397570000495477
+  },
+  "other_s": {
+   "lever1": 7.971935728000073,
+   "turbo": 1.4159363350002674,
+   "cut": 6.555999392999805
+  },
+  "shared_s": {
+   "lever1": 2.470825289000204,
+   "turbo": 2.24126416199989,
+   "cut": 0.22956112700031372
+  },
+  "eval_s": {
+   "lever1": 13.676008695000085,
+   "turbo": 6.893487932000017,
+   "cut": 6.782520763000068
+  }
+ },
+ "gpu0_only_cut_1x_same_container": {
+  "gpu0_only_s": {
+   "base": 12.20390870799979,
+   "turbo": 5.655072849999936,
+   "cut": 6.548835857999855
+  },
+  "bootstrap_s": {
+   "base": 3.232947769000166,
+   "turbo": 3.221976440000115,
+   "cut": 0.010971329000050822
+  },
+  "other_s": {
+   "base": 8.970960938999625,
+   "turbo": 2.4330964099998207,
+   "cut": 6.537864528999804
+  },
+  "shared_s": {
+   "base": 13.151340075000043,
+   "turbo": 12.864560058000091,
+   "cut": 0.2867800169999519
+  },
+  "eval_s": {
+   "base": 25.355248782999833,
+   "turbo": 18.519632908000027,
+   "cut": 6.835615874999807
+  }
+ }
+}

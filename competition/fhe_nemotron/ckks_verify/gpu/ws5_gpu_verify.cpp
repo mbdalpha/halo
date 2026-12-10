@@ -2706,8 +2706,17 @@ struct Mamba : Block
         o.s.synchronize();
         Counts c0 = o.n;
         double t0 = now_ms();
-        for (State& u : st)
-            u.ssm_refreshed = o.refresh_held(u.ssm_new, f.bound("ssm_state"), f.name + ":ssm_state");
+        // One call for every user's state, so each GPU refreshes what it holds at once (a batch that fans out keeps
+        // a user's whole state on one GPU; user by user, the GPUs took turns).
+        std::vector<Held> all;
+        for (const State& u : st)
+            all.insert(all.end(), u.ssm_new.begin(), u.ssm_new.end());
+        std::vector<Held> done = o.refresh_held(all, f.bound("ssm_state"), f.name + ":ssm_state");
+        for (size_t u = 0, i = 0; u < st.size(); u++)
+        {
+            st[u].ssm_refreshed.assign(done.begin() + i, done.begin() + i + st[u].ssm_new.size());
+            i += st[u].ssm_new.size();
+        }
         o.s.synchronize();
         double ms = now_ms() - t0;
         return {{"ms", ms}, {"ciphertexts", st[0].ssm_new.size() * st.size()}, {"users", st.size()},

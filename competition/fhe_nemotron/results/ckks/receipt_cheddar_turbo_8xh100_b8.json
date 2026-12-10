@@ -1,0 +1,1421 @@
+{
+ "status": "incomplete: online timings only; no lane was decrypted, so no parity, no SSM state refresh time and no next token for this run",
+ "lanes": 8,
+ "gpus": 8,
+ "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3), cpu=24",
+ "fixtures": "the 42-layer P3 stack of 8 users (batched_modal.py::export_stack: user 0 in full, users 1-7 lane fixtures), mbdalpha/nemotron-3-nano-4b-fhe @ 028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+ "online_s_per_batch": 16.169228999999998,
+ "s_per_token_amortized": 2.0211536249999997,
+ "tok_per_s_aggregate": 0.4947669428146513,
+ "cold_online_s_per_batch": 27.547127,
+ "parity_evidence_elsewhere": [
+  "plaintext stand-in, exact arithmetic: G = 8, B = 8 lanes equal G = 1, B = 1 within 4.6e-14 (P3 Mamba 0, MLP 1, attention 12)",
+  "2x H100 smoke (receipts not kept; /tmp logs): layers 10-12 of users 0 and 1 at B = 2 on 2 GPUs with fan-out, every lane's every layer within 1e-4 (final rel L2 7.0e-5, 7.5e-5), 1.06-1.09 rel L2 from the other user's reference"
+ ],
+ "attempts": [
+  {
+   "log": "logs_turbo_8xh100_b8/attempt1_gpu_lines.txt",
+   "when_utc": "2026-12-10 21:46-21:54",
+   "spec": "batched_verify --lanes 8 --stack --gpus 8 --online-repeats 2 --cache-gb 0 --verifier-args '--cold-first 1' (commit 44004857)",
+   "passes": [
+    "prime",
+    "online, cold (every device's constant cache dropped first)"
+   ],
+   "stopped": "the suite step's 720 s timeout, while the second online pass encrypted the carried state: each pass encrypted all 8 users' state on GPU 0, about 190 s (fixed in f55036cd, Ops::encrypt_on)",
+   "pass_times": [
+    {
+     "pass": "prime",
+     "s_per_batch": 32.005718,
+     "s_per_token_amortized": 4.00071475,
+     "tok_per_s_aggregate": 0.24995533610587956,
+     "bootstraps": 1005,
+     "layers": [
+      {
+       "block_name": "stack_layer00_mamba",
+       "eval_ms": 4956.48,
+       "bootstraps": 32,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 1389.13,
+       "jit_mac_ms": 352.842
+      },
+      {
+       "block_name": "stack_layer01_mlp",
+       "eval_ms": 297.357,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 990.164,
+       "jit_mac_ms": 127.79
+      },
+      {
+       "block_name": "stack_layer02_mamba",
+       "eval_ms": 2005.54,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 166.833,
+       "jit_mac_ms": 183.224
+      },
+      {
+       "block_name": "stack_layer03_mlp",
+       "eval_ms": 261.099,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 990.974,
+       "jit_mac_ms": 127.905
+      },
+      {
+       "block_name": "stack_layer04_mamba",
+       "eval_ms": 1773.19,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.11,
+       "jit_mac_ms": 183.398
+      },
+      {
+       "block_name": "stack_layer05_mlp",
+       "eval_ms": 260.517,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 990.865,
+       "jit_mac_ms": 127.963
+      },
+      {
+       "block_name": "stack_layer06_mamba",
+       "eval_ms": 1758.38,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 166.991,
+       "jit_mac_ms": 183.302
+      },
+      {
+       "block_name": "stack_layer07_mamba",
+       "eval_ms": 1816.65,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.261,
+       "jit_mac_ms": 183.253
+      },
+      {
+       "block_name": "stack_layer08_mlp",
+       "eval_ms": 262.972,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 991.015,
+       "jit_mac_ms": 127.906
+      },
+      {
+       "block_name": "stack_layer09_mamba",
+       "eval_ms": 1718.39,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.508,
+       "jit_mac_ms": 183.343
+      },
+      {
+       "block_name": "stack_layer10_mlp",
+       "eval_ms": 260.519,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 991.271,
+       "jit_mac_ms": 128.024
+      },
+      {
+       "block_name": "stack_layer11_mamba",
+       "eval_ms": 1843.23,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.145,
+       "jit_mac_ms": 183.458
+      },
+      {
+       "block_name": "stack_layer12_attention",
+       "eval_ms": 2133.53,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 165.148,
+       "jit_mac_ms": 178.657
+      },
+      {
+       "block_name": "stack_layer13_mlp",
+       "eval_ms": 317.451,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 952.334,
+       "jit_mac_ms": 114.205
+      },
+      {
+       "block_name": "stack_layer14_mamba",
+       "eval_ms": 1341.99,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.331,
+       "jit_mac_ms": 155.367
+      },
+      {
+       "block_name": "stack_layer15_mlp",
+       "eval_ms": 252.545,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 952.192,
+       "jit_mac_ms": 114.203
+      },
+      {
+       "block_name": "stack_layer16_mamba",
+       "eval_ms": 523.078,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.409,
+       "jit_mac_ms": 155.428
+      },
+      {
+       "block_name": "stack_layer17_attention",
+       "eval_ms": 484.7,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 154.133,
+       "jit_mac_ms": 150.508
+      },
+      {
+       "block_name": "stack_layer18_mlp",
+       "eval_ms": 252.129,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.95,
+       "jit_mac_ms": 114.282
+      },
+      {
+       "block_name": "stack_layer19_mamba",
+       "eval_ms": 527.425,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.016,
+       "jit_mac_ms": 155.264
+      },
+      {
+       "block_name": "stack_layer20_mlp",
+       "eval_ms": 252.622,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.386,
+       "jit_mac_ms": 114.354
+      },
+      {
+       "block_name": "stack_layer21_mamba",
+       "eval_ms": 505.677,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.754,
+       "jit_mac_ms": 155.266
+      },
+      {
+       "block_name": "stack_layer22_mlp",
+       "eval_ms": 252.262,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.754,
+       "jit_mac_ms": 114.16
+      },
+      {
+       "block_name": "stack_layer23_mamba",
+       "eval_ms": 519.503,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.539,
+       "jit_mac_ms": 155.306
+      },
+      {
+       "block_name": "stack_layer24_attention",
+       "eval_ms": 467.186,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 155.147,
+       "jit_mac_ms": 150.532
+      },
+      {
+       "block_name": "stack_layer25_mlp",
+       "eval_ms": 251.809,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.951,
+       "jit_mac_ms": 114.299
+      },
+      {
+       "block_name": "stack_layer26_mamba",
+       "eval_ms": 525.623,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.517,
+       "jit_mac_ms": 155.568
+      },
+      {
+       "block_name": "stack_layer27_mlp",
+       "eval_ms": 251.82,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.558,
+       "jit_mac_ms": 114.299
+      },
+      {
+       "block_name": "stack_layer28_mamba",
+       "eval_ms": 515.797,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.825,
+       "jit_mac_ms": 155.222
+      },
+      {
+       "block_name": "stack_layer29_mlp",
+       "eval_ms": 252.463,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.873,
+       "jit_mac_ms": 114.255
+      },
+      {
+       "block_name": "stack_layer30_mamba",
+       "eval_ms": 527.412,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.296,
+       "jit_mac_ms": 155.402
+      },
+      {
+       "block_name": "stack_layer31_mamba",
+       "eval_ms": 525.667,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.908,
+       "jit_mac_ms": 155.249
+      },
+      {
+       "block_name": "stack_layer32_attention",
+       "eval_ms": 491.33,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 154.907,
+       "jit_mac_ms": 150.634
+      },
+      {
+       "block_name": "stack_layer33_mlp",
+       "eval_ms": 251.455,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.9,
+       "jit_mac_ms": 114.212
+      },
+      {
+       "block_name": "stack_layer34_mamba",
+       "eval_ms": 539.921,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.361,
+       "jit_mac_ms": 155.392
+      },
+      {
+       "block_name": "stack_layer35_mamba",
+       "eval_ms": 532.917,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.894,
+       "jit_mac_ms": 155.276
+      },
+      {
+       "block_name": "stack_layer36_mamba",
+       "eval_ms": 510.313,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 158.218,
+       "jit_mac_ms": 155.542
+      },
+      {
+       "block_name": "stack_layer37_mlp",
+       "eval_ms": 251.664,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.169,
+       "jit_mac_ms": 114.182
+      },
+      {
+       "block_name": "stack_layer38_mamba",
+       "eval_ms": 540.869,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 158.634,
+       "jit_mac_ms": 155.583
+      },
+      {
+       "block_name": "stack_layer39_mlp",
+       "eval_ms": 252.057,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.876,
+       "jit_mac_ms": 114.227
+      },
+      {
+       "block_name": "stack_layer40_mamba",
+       "eval_ms": 489.26,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 158.238,
+       "jit_mac_ms": 155.517
+      },
+      {
+       "block_name": "stack_layer41_mlp",
+       "eval_ms": 250.919,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.688,
+       "jit_mac_ms": 114.198
+      }
+     ]
+    },
+    {
+     "pass": "online, cold (every device's constant cache dropped first)",
+     "s_per_batch": 27.547127,
+     "s_per_token_amortized": 3.443390875,
+     "tok_per_s_aggregate": 0.290411410235267,
+     "bootstraps": 1005,
+     "layers": [
+      {
+       "block_name": "stack_layer00_mamba",
+       "eval_ms": 1712.99,
+       "bootstraps": 32,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 166.954,
+       "jit_mac_ms": 183.184
+      },
+      {
+       "block_name": "stack_layer01_mlp",
+       "eval_ms": 264.575,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 990.952,
+       "jit_mac_ms": 127.908
+      },
+      {
+       "block_name": "stack_layer02_mamba",
+       "eval_ms": 1812.11,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.533,
+       "jit_mac_ms": 183.355
+      },
+      {
+       "block_name": "stack_layer03_mlp",
+       "eval_ms": 259.525,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 991.0,
+       "jit_mac_ms": 128.008
+      },
+      {
+       "block_name": "stack_layer04_mamba",
+       "eval_ms": 1675.88,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 166.974,
+       "jit_mac_ms": 183.322
+      },
+      {
+       "block_name": "stack_layer05_mlp",
+       "eval_ms": 260.015,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 991.208,
+       "jit_mac_ms": 127.959
+      },
+      {
+       "block_name": "stack_layer06_mamba",
+       "eval_ms": 1771.03,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 166.975,
+       "jit_mac_ms": 183.217
+      },
+      {
+       "block_name": "stack_layer07_mamba",
+       "eval_ms": 1763.82,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.387,
+       "jit_mac_ms": 183.359
+      },
+      {
+       "block_name": "stack_layer08_mlp",
+       "eval_ms": 260.033,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 990.976,
+       "jit_mac_ms": 127.91
+      },
+      {
+       "block_name": "stack_layer09_mamba",
+       "eval_ms": 1778.67,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.223,
+       "jit_mac_ms": 183.538
+      },
+      {
+       "block_name": "stack_layer10_mlp",
+       "eval_ms": 259.787,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 991.61,
+       "jit_mac_ms": 128.084
+      },
+      {
+       "block_name": "stack_layer11_mamba",
+       "eval_ms": 1886.26,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 167.081,
+       "jit_mac_ms": 183.415
+      },
+      {
+       "block_name": "stack_layer12_attention",
+       "eval_ms": 1442.46,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.788,
+       "jit_mac_ms": 178.573
+      },
+      {
+       "block_name": "stack_layer13_mlp",
+       "eval_ms": 252.161,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 952.293,
+       "jit_mac_ms": 114.218
+      },
+      {
+       "block_name": "stack_layer14_mamba",
+       "eval_ms": 1363.26,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 158.493,
+       "jit_mac_ms": 155.545
+      },
+      {
+       "block_name": "stack_layer15_mlp",
+       "eval_ms": 250.561,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 952.392,
+       "jit_mac_ms": 114.26
+      },
+      {
+       "block_name": "stack_layer16_mamba",
+       "eval_ms": 469.884,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.566,
+       "jit_mac_ms": 155.325
+      },
+      {
+       "block_name": "stack_layer17_attention",
+       "eval_ms": 475.947,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 154.921,
+       "jit_mac_ms": 150.638
+      },
+      {
+       "block_name": "stack_layer18_mlp",
+       "eval_ms": 252.13,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.657,
+       "jit_mac_ms": 114.287
+      },
+      {
+       "block_name": "stack_layer19_mamba",
+       "eval_ms": 505.711,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.961,
+       "jit_mac_ms": 155.338
+      },
+      {
+       "block_name": "stack_layer20_mlp",
+       "eval_ms": 252.259,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.977,
+       "jit_mac_ms": 114.166
+      },
+      {
+       "block_name": "stack_layer21_mamba",
+       "eval_ms": 489.95,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.956,
+       "jit_mac_ms": 155.269
+      },
+      {
+       "block_name": "stack_layer22_mlp",
+       "eval_ms": 251.918,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.919,
+       "jit_mac_ms": 114.228
+      },
+      {
+       "block_name": "stack_layer23_mamba",
+       "eval_ms": 508.027,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.909,
+       "jit_mac_ms": 155.21
+      },
+      {
+       "block_name": "stack_layer24_attention",
+       "eval_ms": 458.141,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 154.719,
+       "jit_mac_ms": 150.502
+      },
+      {
+       "block_name": "stack_layer25_mlp",
+       "eval_ms": 250.613,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.582,
+       "jit_mac_ms": 114.242
+      },
+      {
+       "block_name": "stack_layer26_mamba",
+       "eval_ms": 525.34,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.838,
+       "jit_mac_ms": 155.448
+      },
+      {
+       "block_name": "stack_layer27_mlp",
+       "eval_ms": 254.756,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.844,
+       "jit_mac_ms": 114.236
+      },
+      {
+       "block_name": "stack_layer28_mamba",
+       "eval_ms": 533.494,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 158.474,
+       "jit_mac_ms": 155.391
+      },
+      {
+       "block_name": "stack_layer29_mlp",
+       "eval_ms": 252.075,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.726,
+       "jit_mac_ms": 114.323
+      },
+      {
+       "block_name": "stack_layer30_mamba",
+       "eval_ms": 524.622,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.144,
+       "jit_mac_ms": 155.357
+      },
+      {
+       "block_name": "stack_layer31_mamba",
+       "eval_ms": 495.091,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.911,
+       "jit_mac_ms": 155.294
+      },
+      {
+       "block_name": "stack_layer32_attention",
+       "eval_ms": 481.698,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 154.909,
+       "jit_mac_ms": 150.483
+      },
+      {
+       "block_name": "stack_layer33_mlp",
+       "eval_ms": 251.193,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.64,
+       "jit_mac_ms": 114.219
+      },
+      {
+       "block_name": "stack_layer34_mamba",
+       "eval_ms": 521.572,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.333,
+       "jit_mac_ms": 155.345
+      },
+      {
+       "block_name": "stack_layer35_mamba",
+       "eval_ms": 498.158,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.01,
+       "jit_mac_ms": 155.323
+      },
+      {
+       "block_name": "stack_layer36_mamba",
+       "eval_ms": 508.825,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.87,
+       "jit_mac_ms": 155.319
+      },
+      {
+       "block_name": "stack_layer37_mlp",
+       "eval_ms": 251.628,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.418,
+       "jit_mac_ms": 114.324
+      },
+      {
+       "block_name": "stack_layer38_mamba",
+       "eval_ms": 501.151,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 156.914,
+       "jit_mac_ms": 155.406
+      },
+      {
+       "block_name": "stack_layer39_mlp",
+       "eval_ms": 250.216,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.943,
+       "jit_mac_ms": 114.326
+      },
+      {
+       "block_name": "stack_layer40_mamba",
+       "eval_ms": 517.361,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 157.193,
+       "jit_mac_ms": 155.344
+      },
+      {
+       "block_name": "stack_layer41_mlp",
+       "eval_ms": 252.23,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 951.398,
+       "jit_mac_ms": 114.257
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "log": "logs_turbo_8xh100_b8/attempt2_gpu_lines.txt",
+   "when_utc": "2026-12-10 22:14-22:19",
+   "spec": "batched_verify --lanes 8 --stack --gpus 8 --online-repeats 1 --cache-gb 0 (commit f55036cd)",
+   "passes": [
+    "prime",
+    "online (constants cached by the prime pass; those met at a new level encoded once)"
+   ],
+   "stopped": "the container's 300 s timeout, in the SSM state refresh: with each user's state on its own GPU, refresh_state refreshed user by user, so the GPUs took turns (fixed after this run: one refresh_held call for every user)",
+   "pass_times": [
+    {
+     "pass": "prime",
+     "s_per_batch": 48.514787,
+     "s_per_token_amortized": 6.064348375,
+     "tok_per_s_aggregate": 0.16489817836363993,
+     "bootstraps": 1005,
+     "layers": [
+      {
+       "block_name": "stack_layer00_mamba",
+       "eval_ms": 7363.86,
+       "bootstraps": 32,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 1726.8,
+       "jit_mac_ms": 367.289
+      },
+      {
+       "block_name": "stack_layer01_mlp",
+       "eval_ms": 312.491,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1006.68,
+       "jit_mac_ms": 132.485
+      },
+      {
+       "block_name": "stack_layer02_mamba",
+       "eval_ms": 3839.12,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 174.019,
+       "jit_mac_ms": 191.09
+      },
+      {
+       "block_name": "stack_layer03_mlp",
+       "eval_ms": 269.282,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1006.78,
+       "jit_mac_ms": 132.553
+      },
+      {
+       "block_name": "stack_layer04_mamba",
+       "eval_ms": 3869.24,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 174.246,
+       "jit_mac_ms": 191.185
+      },
+      {
+       "block_name": "stack_layer05_mlp",
+       "eval_ms": 268.552,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1006.04,
+       "jit_mac_ms": 132.619
+      },
+      {
+       "block_name": "stack_layer06_mamba",
+       "eval_ms": 3560.13,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 173.436,
+       "jit_mac_ms": 191.128
+      },
+      {
+       "block_name": "stack_layer07_mamba",
+       "eval_ms": 3718.08,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 175.577,
+       "jit_mac_ms": 191.793
+      },
+      {
+       "block_name": "stack_layer08_mlp",
+       "eval_ms": 268.941,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1005.3,
+       "jit_mac_ms": 132.504
+      },
+      {
+       "block_name": "stack_layer09_mamba",
+       "eval_ms": 3808.12,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 174.035,
+       "jit_mac_ms": 191.172
+      },
+      {
+       "block_name": "stack_layer10_mlp",
+       "eval_ms": 269.723,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1004.8,
+       "jit_mac_ms": 132.639
+      },
+      {
+       "block_name": "stack_layer11_mamba",
+       "eval_ms": 3719.73,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 173.894,
+       "jit_mac_ms": 191.111
+      },
+      {
+       "block_name": "stack_layer12_attention",
+       "eval_ms": 3808.37,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 171.558,
+       "jit_mac_ms": 186.136
+      },
+      {
+       "block_name": "stack_layer13_mlp",
+       "eval_ms": 356.334,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.913,
+       "jit_mac_ms": 118.293
+      },
+      {
+       "block_name": "stack_layer14_mamba",
+       "eval_ms": 2306.18,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.218,
+       "jit_mac_ms": 161.963
+      },
+      {
+       "block_name": "stack_layer15_mlp",
+       "eval_ms": 260.817,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.655,
+       "jit_mac_ms": 118.317
+      },
+      {
+       "block_name": "stack_layer16_mamba",
+       "eval_ms": 500.09,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.83,
+       "jit_mac_ms": 161.902
+      },
+      {
+       "block_name": "stack_layer17_attention",
+       "eval_ms": 467.729,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 160.77,
+       "jit_mac_ms": 156.948
+      },
+      {
+       "block_name": "stack_layer18_mlp",
+       "eval_ms": 260.456,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.372,
+       "jit_mac_ms": 118.365
+      },
+      {
+       "block_name": "stack_layer19_mamba",
+       "eval_ms": 497.161,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.742,
+       "jit_mac_ms": 161.99
+      },
+      {
+       "block_name": "stack_layer20_mlp",
+       "eval_ms": 260.36,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.698,
+       "jit_mac_ms": 118.441
+      },
+      {
+       "block_name": "stack_layer21_mamba",
+       "eval_ms": 491.748,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.46,
+       "jit_mac_ms": 161.809
+      },
+      {
+       "block_name": "stack_layer22_mlp",
+       "eval_ms": 262.61,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.081,
+       "jit_mac_ms": 118.227
+      },
+      {
+       "block_name": "stack_layer23_mamba",
+       "eval_ms": 491.075,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.508,
+       "jit_mac_ms": 161.808
+      },
+      {
+       "block_name": "stack_layer24_attention",
+       "eval_ms": 469.665,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 160.983,
+       "jit_mac_ms": 156.93
+      },
+      {
+       "block_name": "stack_layer25_mlp",
+       "eval_ms": 261.876,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 968.241,
+       "jit_mac_ms": 118.367
+      },
+      {
+       "block_name": "stack_layer26_mamba",
+       "eval_ms": 514.345,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.508,
+       "jit_mac_ms": 161.975
+      },
+      {
+       "block_name": "stack_layer27_mlp",
+       "eval_ms": 260.672,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.324,
+       "jit_mac_ms": 118.363
+      },
+      {
+       "block_name": "stack_layer28_mamba",
+       "eval_ms": 490.728,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.778,
+       "jit_mac_ms": 161.857
+      },
+      {
+       "block_name": "stack_layer29_mlp",
+       "eval_ms": 261.67,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 968.672,
+       "jit_mac_ms": 118.387
+      },
+      {
+       "block_name": "stack_layer30_mamba",
+       "eval_ms": 498.333,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.833,
+       "jit_mac_ms": 161.961
+      },
+      {
+       "block_name": "stack_layer31_mamba",
+       "eval_ms": 492.719,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.823,
+       "jit_mac_ms": 161.802
+      },
+      {
+       "block_name": "stack_layer32_attention",
+       "eval_ms": 477.598,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 161.058,
+       "jit_mac_ms": 156.943
+      },
+      {
+       "block_name": "stack_layer33_mlp",
+       "eval_ms": 261.03,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.246,
+       "jit_mac_ms": 118.283
+      },
+      {
+       "block_name": "stack_layer34_mamba",
+       "eval_ms": 488.205,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.246,
+       "jit_mac_ms": 161.99
+      },
+      {
+       "block_name": "stack_layer35_mamba",
+       "eval_ms": 510.802,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.89,
+       "jit_mac_ms": 161.945
+      },
+      {
+       "block_name": "stack_layer36_mamba",
+       "eval_ms": 494.043,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 162.564,
+       "jit_mac_ms": 161.789
+      },
+      {
+       "block_name": "stack_layer37_mlp",
+       "eval_ms": 260.962,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.223,
+       "jit_mac_ms": 118.277
+      },
+      {
+       "block_name": "stack_layer38_mamba",
+       "eval_ms": 515.79,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.85,
+       "jit_mac_ms": 161.956
+      },
+      {
+       "block_name": "stack_layer39_mlp",
+       "eval_ms": 260.873,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.714,
+       "jit_mac_ms": 118.39
+      },
+      {
+       "block_name": "stack_layer40_mamba",
+       "eval_ms": 504.133,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.802,
+       "jit_mac_ms": 161.95
+      },
+      {
+       "block_name": "stack_layer41_mlp",
+       "eval_ms": 261.144,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.628,
+       "jit_mac_ms": 118.314
+      }
+     ]
+    },
+    {
+     "pass": "online (constants cached by the prime pass; those met at a new level encoded once)",
+     "s_per_batch": 16.169228999999998,
+     "s_per_token_amortized": 2.0211536249999997,
+     "tok_per_s_aggregate": 0.4947669428146513,
+     "bootstraps": 1005,
+     "layers": [
+      {
+       "block_name": "stack_layer00_mamba",
+       "eval_ms": 448.196,
+       "bootstraps": 32,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 173.561,
+       "jit_mac_ms": 190.97
+      },
+      {
+       "block_name": "stack_layer01_mlp",
+       "eval_ms": 269.339,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1005.42,
+       "jit_mac_ms": 132.579
+      },
+      {
+       "block_name": "stack_layer02_mamba",
+       "eval_ms": 466.907,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 174.09,
+       "jit_mac_ms": 191.207
+      },
+      {
+       "block_name": "stack_layer03_mlp",
+       "eval_ms": 269.773,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1005.4,
+       "jit_mac_ms": 132.507
+      },
+      {
+       "block_name": "stack_layer04_mamba",
+       "eval_ms": 470.244,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 174.457,
+       "jit_mac_ms": 191.197
+      },
+      {
+       "block_name": "stack_layer05_mlp",
+       "eval_ms": 269.779,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1004.51,
+       "jit_mac_ms": 132.633
+      },
+      {
+       "block_name": "stack_layer06_mamba",
+       "eval_ms": 466.268,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 173.783,
+       "jit_mac_ms": 190.928
+      },
+      {
+       "block_name": "stack_layer07_mamba",
+       "eval_ms": 465.321,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 174.066,
+       "jit_mac_ms": 191.107
+      },
+      {
+       "block_name": "stack_layer08_mlp",
+       "eval_ms": 268.379,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1004.21,
+       "jit_mac_ms": 132.611
+      },
+      {
+       "block_name": "stack_layer09_mamba",
+       "eval_ms": 465.863,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 173.8,
+       "jit_mac_ms": 191.015
+      },
+      {
+       "block_name": "stack_layer10_mlp",
+       "eval_ms": 269.219,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 1004.66,
+       "jit_mac_ms": 132.557
+      },
+      {
+       "block_name": "stack_layer11_mamba",
+       "eval_ms": 465.294,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 174.189,
+       "jit_mac_ms": 191.191
+      },
+      {
+       "block_name": "stack_layer12_attention",
+       "eval_ms": 440.979,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 171.497,
+       "jit_mac_ms": 186.085
+      },
+      {
+       "block_name": "stack_layer13_mlp",
+       "eval_ms": 261.396,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.517,
+       "jit_mac_ms": 118.333
+      },
+      {
+       "block_name": "stack_layer14_mamba",
+       "eval_ms": 460.492,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.49,
+       "jit_mac_ms": 161.819
+      },
+      {
+       "block_name": "stack_layer15_mlp",
+       "eval_ms": 260.173,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.094,
+       "jit_mac_ms": 118.461
+      },
+      {
+       "block_name": "stack_layer16_mamba",
+       "eval_ms": 470.484,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.971,
+       "jit_mac_ms": 161.93
+      },
+      {
+       "block_name": "stack_layer17_attention",
+       "eval_ms": 443.516,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 161.034,
+       "jit_mac_ms": 156.959
+      },
+      {
+       "block_name": "stack_layer18_mlp",
+       "eval_ms": 260.653,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.085,
+       "jit_mac_ms": 118.355
+      },
+      {
+       "block_name": "stack_layer19_mamba",
+       "eval_ms": 469.617,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.662,
+       "jit_mac_ms": 161.84
+      },
+      {
+       "block_name": "stack_layer20_mlp",
+       "eval_ms": 261.305,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.226,
+       "jit_mac_ms": 118.311
+      },
+      {
+       "block_name": "stack_layer21_mamba",
+       "eval_ms": 471.141,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.046,
+       "jit_mac_ms": 161.895
+      },
+      {
+       "block_name": "stack_layer22_mlp",
+       "eval_ms": 261.004,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.893,
+       "jit_mac_ms": 118.312
+      },
+      {
+       "block_name": "stack_layer23_mamba",
+       "eval_ms": 471.861,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.225,
+       "jit_mac_ms": 162.101
+      },
+      {
+       "block_name": "stack_layer24_attention",
+       "eval_ms": 447.27,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 161.294,
+       "jit_mac_ms": 156.853
+      },
+      {
+       "block_name": "stack_layer25_mlp",
+       "eval_ms": 260.604,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.218,
+       "jit_mac_ms": 118.25
+      },
+      {
+       "block_name": "stack_layer26_mamba",
+       "eval_ms": 484.539,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.902,
+       "jit_mac_ms": 161.879
+      },
+      {
+       "block_name": "stack_layer27_mlp",
+       "eval_ms": 261.2,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.926,
+       "jit_mac_ms": 118.332
+      },
+      {
+       "block_name": "stack_layer28_mamba",
+       "eval_ms": 478.568,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.482,
+       "jit_mac_ms": 162.05
+      },
+      {
+       "block_name": "stack_layer29_mlp",
+       "eval_ms": 260.922,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 966.242,
+       "jit_mac_ms": 118.423
+      },
+      {
+       "block_name": "stack_layer30_mamba",
+       "eval_ms": 488.906,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.335,
+       "jit_mac_ms": 162.214
+      },
+      {
+       "block_name": "stack_layer31_mamba",
+       "eval_ms": 471.772,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.975,
+       "jit_mac_ms": 162.038
+      },
+      {
+       "block_name": "stack_layer32_attention",
+       "eval_ms": 446.76,
+       "bootstraps": 57,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 161.354,
+       "jit_mac_ms": 157.011
+      },
+      {
+       "block_name": "stack_layer33_mlp",
+       "eval_ms": 261.615,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.057,
+       "jit_mac_ms": 118.283
+      },
+      {
+       "block_name": "stack_layer34_mamba",
+       "eval_ms": 475.059,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.955,
+       "jit_mac_ms": 162.076
+      },
+      {
+       "block_name": "stack_layer35_mamba",
+       "eval_ms": 496.008,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.582,
+       "jit_mac_ms": 161.947
+      },
+      {
+       "block_name": "stack_layer36_mamba",
+       "eval_ms": 472.681,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 164.285,
+       "jit_mac_ms": 162.012
+      },
+      {
+       "block_name": "stack_layer37_mlp",
+       "eval_ms": 260.594,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.754,
+       "jit_mac_ms": 118.367
+      },
+      {
+       "block_name": "stack_layer38_mamba",
+       "eval_ms": 484.448,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.915,
+       "jit_mac_ms": 161.98
+      },
+      {
+       "block_name": "stack_layer39_mlp",
+       "eval_ms": 259.736,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.55,
+       "jit_mac_ms": 118.368
+      },
+      {
+       "block_name": "stack_layer40_mamba",
+       "eval_ms": 471.114,
+       "bootstraps": 33,
+       "diagonal_encodes": 5120,
+       "jit_encode_ms": 163.717,
+       "jit_mac_ms": 161.909
+      },
+      {
+       "block_name": "stack_layer41_mlp",
+       "eval_ms": 260.23,
+       "bootstraps": 5,
+       "diagonal_encodes": 32768,
+       "jit_encode_ms": 965.14,
+       "jit_mac_ms": 118.265
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
