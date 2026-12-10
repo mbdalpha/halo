@@ -12,15 +12,6 @@ import (
 	"github.com/tuneinsight/lattigo/v6/utils/bignum"
 )
 
-// ChebPolySpec defines a 1D Chebyshev polynomial sum_{k=0}^{d} c_k T_k(t)
-// where t = (2*x - (hi + lo)) / (hi - lo) maps [lo, hi] -> [-1, 1].
-type ChebPolySpec struct {
-	Deg    int       `json:"deg"`
-	Lo     float64   `json:"lo"`
-	Hi     float64   `json:"hi"`
-	Coeffs []float64 `json:"cheb_coeffs"`
-}
-
 // EvalChebyshevPlain evaluates a Chebyshev polynomial in float64 via exact Clenshaw recurrence.
 func EvalChebyshevPlain(x, lo, hi float64, coeffs []float64) float64 {
 	if len(coeffs) == 0 {
@@ -83,11 +74,15 @@ func (g *slotCoeffGetter) GetSingleCoefficient(pol commonpoly.Polynomial, k int)
 	return pol.Coeffs[k]
 }
 
-func newSlotPolyEvaluator(params ckks.Parameters, eval *ckks.Evaluator, slots int) *ckkspoly.Evaluator {
-	pe := ckkspoly.NewEvaluator(params, eval)
-	pe.Evaluator.CoefficientGetter = &slotCoeffGetter{
-		values: make([]*bignum.Complex, slots),
+// polyEvaluator returns Lattigo's polynomial evaluator on ctx's counting evaluator. With slots > 0
+// it reads per-slot coefficients for a ciphertext of that many slots (PolynomialVector).
+func polyEvaluator(ctx *CKKSContext, slots int) *ckkspoly.Evaluator {
+	pe := ckkspoly.NewEvaluator(ctx.Params, ctx.Eval)
+	pe.Evaluator.Evaluator = countingEvaluator{Evaluator: ctx.Eval, st: ctx.ops}
+	if slots > 0 {
+		pe.Evaluator.CoefficientGetter = &slotCoeffGetter{values: make([]*bignum.Complex, slots)}
 	}
+	ctx.ops.polyEvals.Add(1)
 	return pe
 }
 
@@ -122,11 +117,9 @@ func EvalChebyshevNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, coeffs []floa
 		return nil, fmt.Errorf("empty Chebyshev coefficients")
 	}
 	deg := len(coeffs) - 1
-	needed := ChebDepth(deg)
-	var err error
-	t, err = ctx.RefreshIfNeeded(t, needed)
+	t, err := ctx.Ready(t, ChebDepth(deg))
 	if err != nil {
-		return nil, fmt.Errorf("refresh before cheb(deg=%d): %w", deg, err)
+		return nil, fmt.Errorf("cheb(deg=%d): %w", deg, err)
 	}
 
 	if deg == 0 {
@@ -152,7 +145,7 @@ func EvalChebyshevNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, coeffs []floa
 	}
 
 	poly := bignum.NewPolynomial(bignum.Chebyshev, coeffs, [2]float64{-1, 1})
-	pe := ckkspoly.NewEvaluator(ctx.Params, ctx.Eval)
+	pe := polyEvaluator(ctx, 0)
 	out, err := pe.Evaluate(t, poly, ctx.Params.DefaultScale())
 	if err != nil {
 		return nil, fmt.Errorf("evaluate cheb(deg=%d) at level %d: %w", deg, t.Level(), err)
@@ -163,16 +156,6 @@ func EvalChebyshevNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, coeffs []floa
 
 // EvalChebyshev evaluates a 1D Chebyshev polynomial on [lo, hi] directly on ct.
 func EvalChebyshev(ctx *CKKSContext, ct *rlwe.Ciphertext, lo, hi float64, coeffs []float64) (*rlwe.Ciphertext, error) {
-	extra := 0
-	if math.Abs(lo+1.0) >= 1e-12 || math.Abs(hi-1.0) >= 1e-12 {
-		extra = 1
-	}
-	needed := ChebDepth(len(coeffs)-1) + extra
-	var err error
-	ct, err = ctx.RefreshIfNeeded(ct, needed)
-	if err != nil {
-		return nil, fmt.Errorf("refresh before cheb [%g,%g] deg=%d: %w", lo, hi, len(coeffs)-1, err)
-	}
 	t, err := NormalizeToChebDomain(ctx, ct, lo, hi)
 	if err != nil {
 		return nil, err
@@ -188,11 +171,9 @@ func EvalChebyshevVectorNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, polys [
 		return nil, fmt.Errorf("empty polynomial vector")
 	}
 	deg := len(polys[0]) - 1
-	needed := ChebDepth(deg)
-	var err error
-	t, err = ctx.RefreshIfNeeded(t, needed)
+	t, err := ctx.Ready(t, ChebDepth(deg))
 	if err != nil {
-		return nil, fmt.Errorf("refresh before cheb vector(deg=%d): %w", deg, err)
+		return nil, fmt.Errorf("cheb vector(deg=%d): %w", deg, err)
 	}
 
 	slots := t.Slots()
@@ -246,7 +227,7 @@ func EvalChebyshevVectorNormalized(ctx *CKKSContext, t *rlwe.Ciphertext, polys [
 	if err != nil {
 		return nil, fmt.Errorf("build polynomial vector: %w", err)
 	}
-	pe := newSlotPolyEvaluator(ctx.Params, ctx.Eval, slots)
+	pe := polyEvaluator(ctx, slots)
 	out, err := pe.Evaluate(t, polyVec, ctx.Params.DefaultScale())
 	if err != nil {
 		return nil, fmt.Errorf("evaluate cheb vector(deg=%d) at level %d: %w", deg, t.Level(), err)
@@ -276,11 +257,9 @@ func EvalChebyshevVectorPairNormalized(
 		outB, err := EvalChebyshevVectorNormalized(ctx, t, polysB, mapping)
 		return outA, outB, err
 	}
-	needed := ChebDepth(deg)
-	var err error
-	t, err = ctx.RefreshIfNeeded(t, needed)
+	t, err := ctx.Ready(t, ChebDepth(deg))
 	if err != nil {
-		return nil, nil, fmt.Errorf("refresh before cheb pair(deg=%d): %w", deg, err)
+		return nil, nil, fmt.Errorf("cheb pair(deg=%d): %w", deg, err)
 	}
 
 	buildVec := func(polys [][]float64) (ckkspoly.PolynomialVector, error) {
@@ -303,7 +282,7 @@ func EvalChebyshevVectorPairNormalized(
 	}
 
 	slots := t.Slots()
-	pe := newSlotPolyEvaluator(ctx.Params, ctx.Eval, slots)
+	pe := polyEvaluator(ctx, slots)
 	pb := commonpoly.NewPowerBasis(t, bignum.Chebyshev)
 
 	outA, err := pe.EvaluateFromPowerBasis(pb, vecA, ctx.Params.DefaultScale())
@@ -319,8 +298,8 @@ func EvalChebyshevVectorPairNormalized(
 	return outA, outB, nil
 }
 
-// ScaleBigFloat computes target * Q_level / ctScale as an exact rlwe.Scale for
-// zero-drift plaintext encoding.
+// computeCompensatedPlainScale returns target * Q_level / ctScale, the plaintext scale that
+// makes a ct*pt product rescale to exactly target.
 func computeCompensatedPlainScale(params ckks.Parameters, ctScale rlwe.Scale, level int, targetScale rlwe.Scale) rlwe.Scale {
 	qVal := new(big.Float).SetPrec(rlwe.ScalePrecision).SetUint64(params.Q()[level])
 	num := new(big.Float).SetPrec(rlwe.ScalePrecision).Mul(&targetScale.Value, qVal)
