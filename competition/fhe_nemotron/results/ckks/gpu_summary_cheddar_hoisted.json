@@ -1,0 +1,2803 @@
+{
+  "baseline": "heongpu_p2",
+  "layer_counts": {
+    "mamba": 21,
+    "mlp": 17,
+    "attention": 4
+  },
+  "configs": {
+    "heongpu_p2": {
+      "preset": "medium",
+      "bootstrapping": "slim(14)",
+      "corrected_sites": "gated,cubic",
+      "coefficients": "/cfg/final-p2-fhe-circuit-config.json",
+      "mean_refresh_s": 0.07188289440000153,
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "per_layer": {
+        "mamba": {
+          "block_name": "layer00_mamba",
+          "layer_index": 0,
+          "online_s": 1.011059283999999,
+          "online_repeats_s": [
+            1.0107588279999982,
+            1.0140660380000008,
+            1.011059283999999
+          ],
+          "on_the_fly_s": 1.789005208999999,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.23967413300000406,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "act_ms": 304.1786350000002,
+            "act_ops": {
+              "bootstrap_ms": 119.71923100000276,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "host_diag_ms": 0.0,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 150.79157499999928,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 17,
+              "host_diag_ms": 0.0,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 191.4268979999979,
+            "out_ops": {
+              "bootstrap_ms": 119.95490200000131,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "host_diag_ms": 0.0,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 0,
+            "scan_ms": 359.588198999998,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "host_diag_ms": 0.0,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 11
+          },
+          "max_abs_error": 1.5709785402464455e-06,
+          "relative_l2_error": 2.6284210724390338e-05,
+          "passed": true
+        },
+        "mlp": {
+          "block_name": "layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.42827595799999835,
+          "online_repeats_s": [
+            0.4290921549999985,
+            0.42587049500000285,
+            0.42827595799999835
+          ],
+          "on_the_fly_s": 1.3107006420000034,
+          "rotations": 235,
+          "ct_muls": 86,
+          "bootstraps": 1,
+          "bootstrap_s": 0.059857652999999116,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 1,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 6.1707447774270174e-06,
+          "relative_l2_error": 8.421319304642764e-05,
+          "passed": true
+        },
+        "attention": {
+          "block_name": "layer12_attention",
+          "layer_index": 12,
+          "online_s": 0.7921842830000023,
+          "online_repeats_s": [
+            0.7926429859999989,
+            0.7927136769999997,
+            0.7921842830000023
+          ],
+          "on_the_fly_s": 1.9309192530000001,
+          "rotations": 635,
+          "ct_muls": 205,
+          "bootstraps": 1,
+          "bootstrap_s": 0.059882686000004466,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 2,
+            "output_left": 2
+          },
+          "phases": {
+            "context": 26,
+            "finalize_ms": 106.76972199999727,
+            "finalize_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 6,
+              "diagonal_encodes": 0,
+              "encodes": 10,
+              "host_diag_ms": 0.0,
+              "pt_muls": 5,
+              "rotations": 127
+            },
+            "pairs": 26,
+            "pairs_ms": 463.0844569999972,
+            "pairs_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 182,
+              "diagonal_encodes": 0,
+              "encodes": 260,
+              "host_diag_ms": 0.0,
+              "pt_muls": 130,
+              "rotations": 364
+            },
+            "project_ms": 218.16567300000315,
+            "project_ops": {
+              "bootstrap_ms": 59.88268600000447,
+              "bootstraps": 1,
+              "cached_pt_muls": 4096,
+              "const_muls": 4,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 0,
+              "encodes": 19,
+              "host_diag_ms": 0.0,
+              "pt_muls": 11,
+              "rotations": 144
+            },
+            "tokens": 1
+          },
+          "max_abs_error": 2.648235131630372e-06,
+          "relative_l2_error": 5.535518985794744e-07,
+          "passed": true
+        }
+      },
+      "attention_context_tokens": 26,
+      "all_passed": true,
+      "sum_42_layers": {
+        "label": "ARITHMETIC SUM of measured per-layer H100 latencies: 21 x Mamba + 17 x MLP + 4 x attention (decode at context 26); not a measured 42-layer run",
+        "online_s_per_token": 31.68167338199996,
+        "on_the_fly_s_per_token": 67.57469731500004,
+        "bootstraps_per_token": 105,
+        "mamba_state_refresh_s_per_token": 4.360347352666664,
+        "online_s_per_token_incl_state_refresh": 36.04202073466662,
+        "bootstraps_per_token_incl_state_refresh": 175.0
+      },
+      "mamba_state_refresh": {
+        "mean_refresh_s": 0.07188289440000153,
+        "state_ciphertexts": 30,
+        "refresh_event_s": 1.8687202939999987,
+        "refresh_event_source": "MEASURED on the GPU after the online eval",
+        "derived_refresh_event_s": 2.156486832000046,
+        "bootstraps_per_event": 30,
+        "state_levels_left_after_step": 11,
+        "gated_refresh_levels_left_before": 8,
+        "tokens_per_refresh": 9,
+        "per_layer_per_token_s": 0.20763558822222208,
+        "bootstraps_per_layer_per_token": 3.3333333333333335,
+        "previous_rule_tokens_per_refresh": 10
+      }
+    },
+    "cheddar_p2_h192": {
+      "preset": "medium",
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "coefficients": "/cfg/final-p2-fhe-circuit-config.json",
+      "mean_refresh_s": 0.022966628999996467,
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "per_layer": {
+        "mamba": {
+          "block_name": "layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.48316043499999795,
+          "online_repeats_s": [
+            0.4773848110000035,
+            0.47489762899999916,
+            0.48316043499999795
+          ],
+          "on_the_fly_s": 1.1722837689999943,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.0768978519999946,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 154.97686299999623,
+            "act_ops": {
+              "bootstrap_ms": 38.053532999998424,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "host_diag_ms": 0.0,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 101.63094600000477,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 17,
+              "host_diag_ms": 0.0,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 90.02771700000449,
+            "out_ops": {
+              "bootstrap_ms": 38.844318999996176,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "host_diag_ms": 0.0,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 131.37666499999614,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "host_diag_ms": 0.0,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 5.433702231869009e-06,
+          "relative_l2_error": 6.646941065887755e-05,
+          "passed": true
+        },
+        "mlp": {
+          "block_name": "layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.26393210499999986,
+          "online_repeats_s": [
+            0.2895879219999915,
+            0.2644068130000087,
+            0.26393210499999986
+          ],
+          "on_the_fly_s": 1.0437106579999964,
+          "rotations": 235,
+          "ct_muls": 86,
+          "bootstraps": 1,
+          "bootstrap_s": 0.01896390899999824,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 2,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 6.503584255863892e-06,
+          "relative_l2_error": 8.44523642249237e-05,
+          "passed": true
+        },
+        "attention": {
+          "block_name": "layer12_attention",
+          "layer_index": 12,
+          "online_s": 0.3798048290000006,
+          "online_repeats_s": [
+            0.37815392599999903,
+            0.3807214600000007,
+            0.3798048290000006
+          ],
+          "on_the_fly_s": 1.3347531700000108,
+          "rotations": 635,
+          "ct_muls": 205,
+          "bootstraps": 1,
+          "bootstrap_s": 0.018971383999989485,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 3,
+            "output_left": 3
+          },
+          "phases": {
+            "context": 26,
+            "finalize_ms": 85.284044,
+            "finalize_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 6,
+              "diagonal_encodes": 0,
+              "encodes": 10,
+              "host_diag_ms": 0.0,
+              "pt_muls": 5,
+              "rotations": 127
+            },
+            "pairs": 26,
+            "pairs_ms": 167.7481459999981,
+            "pairs_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 182,
+              "diagonal_encodes": 0,
+              "encodes": 260,
+              "host_diag_ms": 0.0,
+              "pt_muls": 130,
+              "rotations": 364
+            },
+            "project_ms": 122.94244499999331,
+            "project_ops": {
+              "bootstrap_ms": 18.971383999989484,
+              "bootstraps": 1,
+              "cached_pt_muls": 4096,
+              "const_muls": 4,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 0,
+              "encodes": 19,
+              "host_diag_ms": 0.0,
+              "pt_muls": 11,
+              "rotations": 144
+            },
+            "tokens": 1
+          },
+          "max_abs_error": 1.4103484173855207e-06,
+          "relative_l2_error": 6.345453477079249e-07,
+          "passed": true
+        }
+      },
+      "attention_context_tokens": 26,
+      "all_passed": true,
+      "sum_42_layers": {
+        "label": "ARITHMETIC SUM of measured per-layer H100 latencies: 21 x Mamba + 17 x MLP + 4 x attention (decode at context 26); not a measured 42-layer run",
+        "online_s_per_token": 16.152434235999955,
+        "on_the_fly_s_per_token": 47.70005301499986,
+        "bootstraps_per_token": 105,
+        "mamba_state_refresh_s_per_token": 1.2737608023000144,
+        "online_s_per_token_incl_state_refresh": 17.42619503829997,
+        "bootstraps_per_token_incl_state_refresh": 168.0
+      },
+      "mamba_state_refresh": {
+        "mean_refresh_s": 0.022966628999996467,
+        "state_ciphertexts": 30,
+        "refresh_event_s": 0.6065527630000069,
+        "refresh_event_source": "MEASURED on the GPU after the online eval",
+        "derived_refresh_event_s": 0.688998869999894,
+        "bootstraps_per_event": 30,
+        "state_levels_left_after_step": 12,
+        "gated_refresh_levels_left_before": 9,
+        "tokens_per_refresh": 10,
+        "per_layer_per_token_s": 0.06065527630000069,
+        "bootstraps_per_layer_per_token": 3.0,
+        "previous_rule_tokens_per_refresh": 11
+      }
+    },
+    "cheddar_p2_h192_nohoist": {
+      "preset": "medium",
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "coefficients": "/cfg/final-p2-fhe-circuit-config.json",
+      "mean_refresh_s": 0.02287569640000147,
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "per_layer": {
+        "mamba": {
+          "block_name": "layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.41862585400000535,
+          "online_repeats_s": [
+            0.45879099199999474,
+            0.40758172899999773,
+            0.41862585400000535
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.07661423500000092,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 159.84683599999698,
+            "act_ops": {
+              "bootstrap_ms": 37.98141499999474,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 52.45502999999735,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 77.71294800000032,
+            "out_ops": {
+              "bootstrap_ms": 38.63282000000618,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 122.56158000000141,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 6.811707605192119e-06,
+          "relative_l2_error": 7.154767832909436e-05,
+          "passed": true
+        },
+        "mlp": {
+          "block_name": "layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.1958200380000053,
+          "online_repeats_s": [
+            0.1993026570000002,
+            0.19435944800000288,
+            0.1958200380000053
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 86,
+          "bootstraps": 1,
+          "bootstrap_s": 0.018947603000000528,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 2,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 6.038259818180736e-06,
+          "relative_l2_error": 8.486034182411399e-05,
+          "passed": true
+        },
+        "attention": {
+          "block_name": "layer12_attention",
+          "layer_index": 12,
+          "online_s": 0.2687708779999957,
+          "online_repeats_s": [
+            0.2702960059999896,
+            0.2686475449999998,
+            0.2687708779999957
+          ],
+          "on_the_fly_s": null,
+          "rotations": 635,
+          "ct_muls": 205,
+          "bootstraps": 1,
+          "bootstrap_s": 0.01881664400000591,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 3,
+            "output_left": 3
+          },
+          "phases": {
+            "context": 26,
+            "finalize_ms": 42.10309599999164,
+            "finalize_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 6,
+              "diagonal_encodes": 0,
+              "encodes": 10,
+              "pt_muls": 5,
+              "rotations": 127
+            },
+            "pairs": 26,
+            "pairs_ms": 149.37533199999598,
+            "pairs_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 182,
+              "diagonal_encodes": 0,
+              "encodes": 260,
+              "pt_muls": 130,
+              "rotations": 364
+            },
+            "project_ms": 73.52313799998956,
+            "project_ops": {
+              "bootstrap_ms": 18.81664400000591,
+              "bootstraps": 1,
+              "cached_pt_muls": 4096,
+              "const_muls": 4,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 0,
+              "encodes": 19,
+              "pt_muls": 11,
+              "rotations": 144
+            },
+            "tokens": 1
+          },
+          "max_abs_error": 3.140055030215194e-06,
+          "relative_l2_error": 7.037149873037459e-07,
+          "passed": true
+        }
+      },
+      "attention_context_tokens": 26,
+      "all_passed": true,
+      "sum_42_layers": {
+        "label": "ARITHMETIC SUM of measured per-layer H100 latencies: 21 x Mamba + 17 x MLP + 4 x attention (decode at context 26); not a measured 42-layer run",
+        "online_s_per_token": 13.195167092000185,
+        "on_the_fly_s_per_token": null,
+        "bootstraps_per_token": 105,
+        "mamba_state_refresh_s_per_token": 1.2691119797999961,
+        "online_s_per_token_incl_state_refresh": 14.464279071800181,
+        "bootstraps_per_token_incl_state_refresh": 168.0
+      },
+      "mamba_state_refresh": {
+        "mean_refresh_s": 0.02287569640000147,
+        "state_ciphertexts": 30,
+        "refresh_event_s": 0.6043390379999982,
+        "refresh_event_source": "MEASURED on the GPU after the online eval",
+        "derived_refresh_event_s": 0.6862708920000441,
+        "bootstraps_per_event": 30,
+        "state_levels_left_after_step": 12,
+        "gated_refresh_levels_left_before": 9,
+        "tokens_per_refresh": 10,
+        "per_layer_per_token_s": 0.06043390379999982,
+        "bootstraps_per_layer_per_token": 3.0,
+        "previous_rule_tokens_per_refresh": 11
+      }
+    },
+    "cheddar_p2_h192_hoisted": {
+      "preset": "medium",
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "coefficients": "/cfg/final-p2-fhe-circuit-config.json",
+      "mean_refresh_s": 0.022793486200005285,
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "per_layer": {
+        "mamba": {
+          "block_name": "layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.40274484299999314,
+          "online_repeats_s": [
+            0.4082824249999976,
+            0.4038772759999847,
+            0.40274484299999314
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.07629140800001914,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 146.10482899998897,
+            "act_ops": {
+              "bootstrap_ms": 37.74694800001453,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 49.54232999999658,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 77.20548899998539,
+            "out_ops": {
+              "bootstrap_ms": 38.54446000000462,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 124.8769940000202,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 3.7655171405553967e-06,
+          "relative_l2_error": 6.78286124099205e-05,
+          "passed": true
+        },
+        "mlp": {
+          "block_name": "layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.18717075100002695,
+          "online_repeats_s": [
+            0.18769562100002077,
+            0.19690383200001088,
+            0.18717075100002695
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 86,
+          "bootstraps": 1,
+          "bootstrap_s": 0.018831945999991148,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 2,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 6.0270911879344025e-06,
+          "relative_l2_error": 8.464811236781084e-05,
+          "passed": true
+        },
+        "attention": {
+          "block_name": "layer12_attention",
+          "layer_index": 12,
+          "online_s": 0.2649892840000102,
+          "online_repeats_s": [
+            0.26489617300001556,
+            0.26633829200000037,
+            0.2649892840000102
+          ],
+          "on_the_fly_s": null,
+          "rotations": 635,
+          "ct_muls": 205,
+          "bootstraps": 1,
+          "bootstrap_s": 0.018844077000016113,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 3,
+            "output_left": 3
+          },
+          "phases": {
+            "context": 26,
+            "finalize_ms": 38.82332799999858,
+            "finalize_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 6,
+              "diagonal_encodes": 0,
+              "encodes": 10,
+              "pt_muls": 5,
+              "rotations": 127
+            },
+            "pairs": 26,
+            "pairs_ms": 151.84587200000533,
+            "pairs_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 182,
+              "diagonal_encodes": 0,
+              "encodes": 260,
+              "pt_muls": 130,
+              "rotations": 364
+            },
+            "project_ms": 70.7245830000029,
+            "project_ops": {
+              "bootstrap_ms": 18.844077000016114,
+              "bootstraps": 1,
+              "cached_pt_muls": 4096,
+              "const_muls": 4,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 0,
+              "encodes": 19,
+              "pt_muls": 11,
+              "rotations": 144
+            },
+            "tokens": 1
+          },
+          "max_abs_error": 1.6710756067794819e-06,
+          "relative_l2_error": 5.40123084507746e-07,
+          "passed": true
+        }
+      },
+      "attention_context_tokens": 26,
+      "all_passed": true,
+      "sum_42_layers": {
+        "label": "ARITHMETIC SUM of measured per-layer H100 latencies: 21 x Mamba + 17 x MLP + 4 x attention (decode at context 26); not a measured 42-layer run",
+        "online_s_per_token": 12.699501606000355,
+        "on_the_fly_s_per_token": null,
+        "bootstraps_per_token": 105,
+        "mamba_state_refresh_s_per_token": 1.2639254900999832,
+        "online_s_per_token_incl_state_refresh": 13.96342709610034,
+        "bootstraps_per_token_incl_state_refresh": 168.0
+      },
+      "mamba_state_refresh": {
+        "mean_refresh_s": 0.022793486200005285,
+        "state_ciphertexts": 30,
+        "refresh_event_s": 0.601869280999992,
+        "refresh_event_source": "MEASURED on the GPU after the online eval",
+        "derived_refresh_event_s": 0.6838045860001586,
+        "bootstraps_per_event": 30,
+        "state_levels_left_after_step": 12,
+        "gated_refresh_levels_left_before": 9,
+        "tokens_per_refresh": 10,
+        "per_layer_per_token_s": 0.060186928099999204,
+        "bootstraps_per_layer_per_token": 3.0,
+        "previous_rule_tokens_per_refresh": 11
+      }
+    },
+    "cheddar_p2_h192_nohoist2": {
+      "preset": "medium",
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "coefficients": "/cfg/final-p2-fhe-circuit-config.json",
+      "mean_refresh_s": 0.02279257520000101,
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "per_layer": {
+        "mamba": {
+          "block_name": "layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.3618865919999953,
+          "online_repeats_s": [
+            0.37856876900000497,
+            0.3595805619999883,
+            0.3618865919999953
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.07636269599999651,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 106.19949400000041,
+            "act_ops": {
+              "bootstrap_ms": 37.83170800001244,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 52.84807700000238,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 77.66513199999463,
+            "out_ops": {
+              "bootstrap_ms": 38.53098799998406,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 124.37409299999126,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 3.8113205625134317e-06,
+          "relative_l2_error": 6.335798266953938e-05,
+          "passed": true
+        },
+        "mlp": {
+          "block_name": "layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.1583378939999966,
+          "online_repeats_s": [
+            0.15938012999997592,
+            0.1591210940000019,
+            0.1583378939999966
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 86,
+          "bootstraps": 1,
+          "bootstrap_s": 0.01877832599999965,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 2,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 6.1976241037958735e-06,
+          "relative_l2_error": 8.453772827641202e-05,
+          "passed": true
+        },
+        "attention": {
+          "block_name": "layer12_attention",
+          "layer_index": 12,
+          "online_s": 0.27169959399997606,
+          "online_repeats_s": [
+            0.27294335900002625,
+            0.2713170229999814,
+            0.27169959399997606
+          ],
+          "on_the_fly_s": null,
+          "rotations": 635,
+          "ct_muls": 205,
+          "bootstraps": 1,
+          "bootstrap_s": 0.018821854000008898,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 3,
+            "output_left": 3
+          },
+          "phases": {
+            "context": 26,
+            "finalize_ms": 42.34784800000489,
+            "finalize_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 6,
+              "diagonal_encodes": 0,
+              "encodes": 10,
+              "pt_muls": 5,
+              "rotations": 127
+            },
+            "pairs": 26,
+            "pairs_ms": 151.38906499999575,
+            "pairs_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 182,
+              "diagonal_encodes": 0,
+              "encodes": 260,
+              "pt_muls": 130,
+              "rotations": 364
+            },
+            "project_ms": 74.31842899997719,
+            "project_ops": {
+              "bootstrap_ms": 18.821854000008898,
+              "bootstraps": 1,
+              "cached_pt_muls": 4096,
+              "const_muls": 4,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 0,
+              "encodes": 19,
+              "pt_muls": 11,
+              "rotations": 144
+            },
+            "tokens": 1
+          },
+          "max_abs_error": 3.5748938476132253e-06,
+          "relative_l2_error": 7.53041337955285e-07,
+          "passed": true
+        }
+      },
+      "attention_context_tokens": 26,
+      "all_passed": true,
+      "sum_42_layers": {
+        "label": "ARITHMETIC SUM of measured per-layer H100 latencies: 21 x Mamba + 17 x MLP + 4 x attention (decode at context 26); not a measured 42-layer run",
+        "online_s_per_token": 11.378161005999747,
+        "on_the_fly_s_per_token": null,
+        "bootstraps_per_token": 105,
+        "mamba_state_refresh_s_per_token": 1.2639184067999536,
+        "online_s_per_token_incl_state_refresh": 12.642079412799701,
+        "bootstraps_per_token_incl_state_refresh": 168.0
+      },
+      "mamba_state_refresh": {
+        "mean_refresh_s": 0.02279257520000101,
+        "state_ciphertexts": 30,
+        "refresh_event_s": 0.601865907999978,
+        "refresh_event_source": "MEASURED on the GPU after the online eval",
+        "derived_refresh_event_s": 0.6837772560000304,
+        "bootstraps_per_event": 30,
+        "state_levels_left_after_step": 12,
+        "gated_refresh_levels_left_before": 9,
+        "tokens_per_refresh": 10,
+        "per_layer_per_token_s": 0.060186590799997795,
+        "bootstraps_per_layer_per_token": 3.0,
+        "previous_rule_tokens_per_refresh": 11
+      }
+    },
+    "cheddar_p2_h192_hoisted2": {
+      "preset": "medium",
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "coefficients": "/cfg/final-p2-fhe-circuit-config.json",
+      "mean_refresh_s": 0.0228123768000165,
+      "norm": {
+        "deg": 15,
+        "newton_steps": 1
+      },
+      "per_layer": {
+        "mamba": {
+          "block_name": "layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.40855929299996935,
+          "online_repeats_s": [
+            0.4101180160000222,
+            0.4010734159999993,
+            0.40855929299996935
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.07638580900005763,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 152.16372000001138,
+            "act_ops": {
+              "bootstrap_ms": 37.83660700003384,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 49.62584299995797,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 77.3389760000282,
+            "out_ops": {
+              "bootstrap_ms": 38.5492020000238,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 124.18964799999958,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 1.537183455668778e-05,
+          "relative_l2_error": 7.24979359960222e-05,
+          "passed": true
+        },
+        "mlp": {
+          "block_name": "layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.1848396799999755,
+          "online_repeats_s": [
+            0.18948264399997425,
+            0.18560343200003263,
+            0.1848396799999755
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 86,
+          "bootstraps": 1,
+          "bootstrap_s": 0.018791301999997814,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 2,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 6.35922676781378e-06,
+          "relative_l2_error": 8.4513532836794e-05,
+          "passed": true
+        },
+        "attention": {
+          "block_name": "layer12_attention",
+          "layer_index": 12,
+          "online_s": 0.26546987600001737,
+          "online_repeats_s": [
+            0.2655108349999646,
+            0.26521594399999593,
+            0.26546987600001737
+          ],
+          "on_the_fly_s": null,
+          "rotations": 635,
+          "ct_muls": 205,
+          "bootstraps": 1,
+          "bootstrap_s": 0.018884773000027052,
+          "online_diagonal_encodes": 0,
+          "levels": {
+            "min_left": 3,
+            "output_left": 3
+          },
+          "phases": {
+            "context": 26,
+            "finalize_ms": 38.91369299998041,
+            "finalize_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 4096,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 6,
+              "diagonal_encodes": 0,
+              "encodes": 10,
+              "pt_muls": 5,
+              "rotations": 127
+            },
+            "pairs": 26,
+            "pairs_ms": 152.35514599998714,
+            "pairs_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 182,
+              "diagonal_encodes": 0,
+              "encodes": 260,
+              "pt_muls": 130,
+              "rotations": 364
+            },
+            "project_ms": 70.75380000000587,
+            "project_ops": {
+              "bootstrap_ms": 18.884773000027053,
+              "bootstraps": 1,
+              "cached_pt_muls": 4096,
+              "const_muls": 4,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 0,
+              "encodes": 19,
+              "pt_muls": 11,
+              "rotations": 144
+            },
+            "tokens": 1
+          },
+          "max_abs_error": 3.5956528758873674e-06,
+          "relative_l2_error": 6.730558055515066e-07,
+          "passed": true
+        }
+      },
+      "attention_context_tokens": 26,
+      "all_passed": true,
+      "sum_42_layers": {
+        "label": "ARITHMETIC SUM of measured per-layer H100 latencies: 21 x Mamba + 17 x MLP + 4 x attention (decode at context 26); not a measured 42-layer run",
+        "online_s_per_token": 12.783899216999009,
+        "on_the_fly_s_per_token": null,
+        "bootstraps_per_token": 105,
+        "mamba_state_refresh_s_per_token": 1.2625015221000184,
+        "online_s_per_token_incl_state_refresh": 14.046400739099028,
+        "bootstraps_per_token_incl_state_refresh": 168.0
+      },
+      "mamba_state_refresh": {
+        "mean_refresh_s": 0.0228123768000165,
+        "state_ciphertexts": 30,
+        "refresh_event_s": 0.6011912010000088,
+        "refresh_event_source": "MEASURED on the GPU after the online eval",
+        "derived_refresh_event_s": 0.684371304000495,
+        "bootstraps_per_event": 30,
+        "state_levels_left_after_step": 12,
+        "gated_refresh_levels_left_before": 9,
+        "tokens_per_refresh": 10,
+        "per_layer_per_token_s": 0.06011912010000088,
+        "bootstraps_per_layer_per_token": 3.0,
+        "previous_rule_tokens_per_refresh": 11
+      }
+    }
+  },
+  "speedup_table": {
+    "heongpu_p2": {
+      "online_s_per_token": 31.68167338199996,
+      "speedup_vs_baseline": 1.0,
+      "online_s_per_token_incl_state_refresh": 36.04202073466662,
+      "speedup_vs_baseline_incl_state_refresh": 1.0,
+      "mamba_rotations": 603,
+      "bootstraps_per_token": 105,
+      "bootstraps_per_token_incl_state_refresh": 175.0,
+      "bootstrapping": "slim(14)",
+      "corrected_sites": "gated,cubic",
+      "per_layer_online_s": {
+        "mamba": 1.011059283999999,
+        "mlp": 0.42827595799999835,
+        "attention": 0.7921842830000023
+      },
+      "per_layer_bootstraps": {
+        "mamba": 4,
+        "mlp": 1,
+        "attention": 1
+      }
+    },
+    "cheddar_p2_h192": {
+      "online_s_per_token": 16.152434235999955,
+      "speedup_vs_baseline": 1.9614178840851744,
+      "online_s_per_token_incl_state_refresh": 17.42619503829997,
+      "speedup_vs_baseline_incl_state_refresh": 2.0682668049710258,
+      "mamba_rotations": 603,
+      "bootstraps_per_token": 105,
+      "bootstraps_per_token_incl_state_refresh": 168.0,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "per_layer_online_s": {
+        "mamba": 0.48316043499999795,
+        "mlp": 0.26393210499999986,
+        "attention": 0.3798048290000006
+      },
+      "per_layer_bootstraps": {
+        "mamba": 4,
+        "mlp": 1,
+        "attention": 1
+      }
+    },
+    "cheddar_p2_h192_nohoist": {
+      "online_s_per_token": 13.195167092000185,
+      "speedup_vs_baseline": 2.401005850180371,
+      "online_s_per_token_incl_state_refresh": 14.464279071800181,
+      "speedup_vs_baseline_incl_state_refresh": 2.4917951704163945,
+      "mamba_rotations": 603,
+      "bootstraps_per_token": 105,
+      "bootstraps_per_token_incl_state_refresh": 168.0,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "per_layer_online_s": {
+        "mamba": 0.41862585400000535,
+        "mlp": 0.1958200380000053,
+        "attention": 0.2687708779999957
+      },
+      "per_layer_bootstraps": {
+        "mamba": 4,
+        "mlp": 1,
+        "attention": 1
+      }
+    },
+    "cheddar_p2_h192_hoisted": {
+      "online_s_per_token": 12.699501606000355,
+      "speedup_vs_baseline": 2.4947178531030514,
+      "online_s_per_token_incl_state_refresh": 13.96342709610034,
+      "speedup_vs_baseline_incl_state_refresh": 2.5811729804305936,
+      "mamba_rotations": 603,
+      "bootstraps_per_token": 105,
+      "bootstraps_per_token_incl_state_refresh": 168.0,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "per_layer_online_s": {
+        "mamba": 0.40274484299999314,
+        "mlp": 0.18717075100002695,
+        "attention": 0.2649892840000102
+      },
+      "per_layer_bootstraps": {
+        "mamba": 4,
+        "mlp": 1,
+        "attention": 1
+      }
+    },
+    "cheddar_p2_h192_nohoist2": {
+      "online_s_per_token": 11.378161005999747,
+      "speedup_vs_baseline": 2.784428289008575,
+      "online_s_per_token_incl_state_refresh": 12.642079412799701,
+      "speedup_vs_baseline_incl_state_refresh": 2.8509566787070826,
+      "mamba_rotations": 603,
+      "bootstraps_per_token": 105,
+      "bootstraps_per_token_incl_state_refresh": 168.0,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "per_layer_online_s": {
+        "mamba": 0.3618865919999953,
+        "mlp": 0.1583378939999966,
+        "attention": 0.27169959399997606
+      },
+      "per_layer_bootstraps": {
+        "mamba": 4,
+        "mlp": 1,
+        "attention": 1
+      }
+    },
+    "cheddar_p2_h192_hoisted2": {
+      "online_s_per_token": 12.783899216999009,
+      "speedup_vs_baseline": 2.478248055950895,
+      "online_s_per_token_incl_state_refresh": 14.046400739099028,
+      "speedup_vs_baseline_incl_state_refresh": 2.5659257061021634,
+      "mamba_rotations": 603,
+      "bootstraps_per_token": 105,
+      "bootstraps_per_token_incl_state_refresh": 168.0,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "per_layer_online_s": {
+        "mamba": 0.40855929299996935,
+        "mlp": 0.1848396799999755,
+        "attention": 0.26546987600001737
+      },
+      "per_layer_bootstraps": {
+        "mamba": 4,
+        "mlp": 1,
+        "attention": 1
+      }
+    }
+  },
+  "measured_stacks": {
+    "heongpu_p2": {
+      "label": "MEASURED: one encrypted token through consecutive layers, never decrypted between them",
+      "layers_run": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "online_s": 4.697996009999995,
+      "on_the_fly_s": 6.704298900999999,
+      "bootstraps": 13,
+      "bootstrapping": "slim(14)",
+      "corrected_sites": "gated,cubic",
+      "online_diagonal_encodes": 12855,
+      "final_layer_errors": {
+        "max_abs_error": 1.282751467290193e-05,
+        "relative_l2_error": 0.0001095782407992794
+      },
+      "passed": true,
+      "per_layer": [
+        {
+          "block_name": "stack_layer00_mamba",
+          "layer_index": 0,
+          "online_s": 1.088229148999999,
+          "online_repeats_s": [
+            1.0890822640000042,
+            1.0794018849999993,
+            1.088229148999999
+          ],
+          "on_the_fly_s": 1.8458001980000007,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.2389082899999921,
+          "online_diagonal_encodes": 567,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "act_ms": 311.89760599999863,
+            "act_ops": {
+              "bootstrap_ms": 119.16087099999277,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "host_diag_ms": 0.0,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 217.49333699999988,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 3529,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 567,
+              "encodes": 584,
+              "host_diag_ms": 0.0,
+              "pt_muls": 575,
+              "rotations": 138
+            },
+            "out_ms": 195.1710480000038,
+            "out_ops": {
+              "bootstrap_ms": 119.74741899999935,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "host_diag_ms": 0.0,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 0,
+            "scan_ms": 358.2592850000001,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "host_diag_ms": 0.0,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 11
+          },
+          "max_abs_error": 1.532502835742064e-06,
+          "relative_l2_error": 2.4275671891215706e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer01_mlp",
+          "layer_index": 1,
+          "online_s": 1.0262932979999968,
+          "online_repeats_s": [
+            1.0278375510000042,
+            1.0262581890000002,
+            1.0262932979999968
+          ],
+          "on_the_fly_s": 1.4770914249999987,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.11918796800000564,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 5.327985018817663e-06,
+          "relative_l2_error": 9.019254905898226e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer02_mamba",
+          "layer_index": 2,
+          "online_s": 1.5590769280000023,
+          "online_repeats_s": [
+            1.5631264049999953,
+            1.5556679179999993,
+            1.5590769280000023
+          ],
+          "on_the_fly_s": 1.909501986999996,
+          "rotations": 603,
+          "ct_muls": 196,
+          "bootstraps": 5,
+          "bootstrap_s": 0.2982026699999988,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "act_ms": 306.9989310000019,
+            "act_ops": {
+              "bootstrap_ms": 119.31652399999439,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "host_diag_ms": 0.0,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 694.6253819999984,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 59.54321200000413,
+              "bootstraps": 1,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 4096,
+              "encodes": 4113,
+              "host_diag_ms": 0.0,
+              "pt_muls": 4104,
+              "rotations": 138
+            },
+            "out_ms": 194.0011949999971,
+            "out_ops": {
+              "bootstrap_ms": 119.34293400000024,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "host_diag_ms": 0.0,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 0,
+            "scan_ms": 358.3662259999983,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "host_diag_ms": 0.0,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 11
+          },
+          "max_abs_error": 1.1496572171476593e-05,
+          "relative_l2_error": 6.104586531725928e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer03_mlp",
+          "layer_index": 3,
+          "online_s": 1.0243966349999973,
+          "online_repeats_s": [
+            1.029209784999999,
+            1.0238186140000034,
+            1.0243966349999973
+          ],
+          "on_the_fly_s": 1.4719052910000028,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.11916165300000284,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 1.282751467290193e-05,
+          "relative_l2_error": 0.0001095782407992794,
+          "passed": true
+        }
+      ]
+    },
+    "cheddar_p2_h192": {
+      "label": "MEASURED: one encrypted token through consecutive layers, never decrypted between them",
+      "layers_run": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "online_s": 3.0786551490000127,
+      "on_the_fly_s": 4.834322902999993,
+      "bootstraps": 13,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "online_diagonal_encodes": 13676,
+      "final_layer_errors": {
+        "max_abs_error": 2.9245687476531224e-05,
+        "relative_l2_error": 0.00013508128761057875
+      },
+      "passed": true,
+      "per_layer": [
+        {
+          "block_name": "stack_layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.6295443490000034,
+          "online_repeats_s": [
+            0.6280604190000013,
+            0.6181268849999906,
+            0.6295443490000034
+          ],
+          "on_the_fly_s": 1.2293401009999942,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.07667239600002358,
+          "online_diagonal_encodes": 1388,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 160.12398200000462,
+            "act_ops": {
+              "bootstrap_ms": 37.96032500000729,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "host_diag_ms": 0.0,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 240.4988650000014,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 2708,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 1388,
+              "encodes": 1405,
+              "host_diag_ms": 0.0,
+              "pt_muls": 1396,
+              "rotations": 138
+            },
+            "out_ms": 94.46187299999292,
+            "out_ops": {
+              "bootstrap_ms": 38.712071000016294,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "host_diag_ms": 0.0,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 129.48054899999988,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "host_diag_ms": 0.0,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 3.88048734816307e-06,
+          "relative_l2_error": 6.360661322797841e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.7688607500000071,
+          "online_repeats_s": [
+            0.761032899999991,
+            0.7598299449999903,
+            0.7688607500000071
+          ],
+          "on_the_fly_s": 1.176812932999994,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.037701530999998796,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 1,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 7.162550950905351e-06,
+          "relative_l2_error": 0.00010614849908369988,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer02_mamba",
+          "layer_index": 2,
+          "online_s": 0.9143397720000066,
+          "online_repeats_s": [
+            0.921846332000001,
+            0.9245021740000083,
+            0.9143397720000066
+          ],
+          "on_the_fly_s": 1.2570407169999962,
+          "rotations": 603,
+          "ct_muls": 196,
+          "bootstraps": 5,
+          "bootstrap_s": 0.09545463299998665,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "act_ms": 151.97860600000422,
+            "act_ops": {
+              "bootstrap_ms": 37.969227000008686,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "host_diag_ms": 0.0,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 534.7192910000012,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 18.834427999987383,
+              "bootstraps": 1,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 4096,
+              "encodes": 4113,
+              "host_diag_ms": 0.0,
+              "pt_muls": 4104,
+              "rotations": 138
+            },
+            "out_ms": 93.18053700000746,
+            "out_ops": {
+              "bootstrap_ms": 38.65097799999057,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "host_diag_ms": 0.0,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 0,
+            "scan_ms": 129.5343339999963,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "host_diag_ms": 0.0,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 2.916609359382427e-05,
+          "relative_l2_error": 9.675115775640417e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer03_mlp",
+          "layer_index": 3,
+          "online_s": 0.7659102779999958,
+          "online_repeats_s": [
+            0.7651484740000014,
+            0.7670274490000011,
+            0.7659102779999958
+          ],
+          "on_the_fly_s": 1.1711291520000087,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.037667708000008134,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 2.9245687476531224e-05,
+          "relative_l2_error": 0.00013508128761057875,
+          "passed": true
+        }
+      ]
+    },
+    "cheddar_p2_h192_hoisted": {
+      "label": "MEASURED: one encrypted token through consecutive layers, never decrypted between them",
+      "layers_run": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "online_s": 1.8902546950000105,
+      "on_the_fly_s": null,
+      "bootstraps": 13,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "online_diagonal_encodes": 14528,
+      "final_layer_errors": {
+        "max_abs_error": 1.9195747293254684e-05,
+        "relative_l2_error": 0.00013491886321427308
+      },
+      "passed": true,
+      "per_layer": [
+        {
+          "block_name": "stack_layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.48781853099999717,
+          "online_repeats_s": [
+            0.4930406709999952,
+            0.48728080800001045,
+            0.48781853099999717
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.07637411499999872,
+          "online_diagonal_encodes": 2240,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 156.0339559999993,
+            "act_ops": {
+              "bootstrap_ms": 37.83894999999029,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 121.37526400000206,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 1856,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 2240,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 78.933864000006,
+            "out_ops": {
+              "bootstrap_ms": 38.53516500000842,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 125.53294199999073,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 4.3856545366635635e-06,
+          "relative_l2_error": 6.575031227210383e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.4104921329999925,
+          "online_repeats_s": [
+            0.41619133000000147,
+            0.40980070200000773,
+            0.4104921329999925
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.03774708800001827,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 1,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 7.584826997225624e-06,
+          "relative_l2_error": 0.00010537088412990265,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer02_mamba",
+          "layer_index": 2,
+          "online_s": 0.5783109669999976,
+          "online_repeats_s": [
+            0.5817536850000034,
+            0.5788141210000031,
+            0.5783109669999976
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 196,
+          "bootstraps": 5,
+          "bootstrap_s": 0.09544773399997211,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "act_ms": 158.33168400000432,
+            "act_ops": {
+              "bootstrap_ms": 37.99662900000112,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 209.8704749999888,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 18.789414999992005,
+              "bootstraps": 1,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 4096,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 77.95154699998966,
+            "out_ops": {
+              "bootstrap_ms": 38.66168999997899,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 0,
+            "scan_ms": 125.55355199999758,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 1.7702303896749427e-05,
+          "relative_l2_error": 9.337099145502436e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer03_mlp",
+          "layer_index": 3,
+          "online_s": 0.41024646900000517,
+          "online_repeats_s": [
+            0.4061137599999929,
+            0.41985901800000286,
+            0.41024646900000517
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.03770269599999301,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 1.9195747293254684e-05,
+          "relative_l2_error": 0.00013491886321427308,
+          "passed": true
+        }
+      ]
+    },
+    "cheddar_p2_h192_nohoist": {
+      "label": "MEASURED: one encrypted token through consecutive layers, never decrypted between them",
+      "layers_run": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "online_s": 1.9937753139999985,
+      "on_the_fly_s": null,
+      "bootstraps": 13,
+      "bootstrapping": "slim(15)",
+      "corrected_sites": "gated,cubic",
+      "online_diagonal_encodes": 14528,
+      "final_layer_errors": {
+        "max_abs_error": 3.4656238578456566e-05,
+        "relative_l2_error": 0.0001371794384263612
+      },
+      "passed": true,
+      "per_layer": [
+        {
+          "block_name": "stack_layer00_mamba",
+          "layer_index": 0,
+          "online_s": 0.5077176000000035,
+          "online_repeats_s": [
+            0.5147785100000037,
+            0.5122351339999878,
+            0.5077176000000035
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 194,
+          "bootstraps": 4,
+          "bootstrap_s": 0.0762230419999978,
+          "online_diagonal_encodes": 2240,
+          "levels": {
+            "min_left": 1,
+            "output_left": 4
+          },
+          "phases": {
+            "act_ms": 163.57743000000482,
+            "act_ops": {
+              "bootstrap_ms": 37.76126299999305,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 125.96651800000109,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 1856,
+              "const_muls": 2,
+              "correction_bootstraps": 0,
+              "ct_muls": 15,
+              "diagonal_encodes": 2240,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 83.46500800002832,
+            "out_ops": {
+              "bootstrap_ms": 38.46177900000475,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 1,
+            "scan_ms": 127.93005599998287,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 1.3134107133161432e-05,
+          "relative_l2_error": 7.308208783645686e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer01_mlp",
+          "layer_index": 1,
+          "online_s": 0.4411815700000152,
+          "online_repeats_s": [
+            0.4433869180000038,
+            0.4431137980000058,
+            0.4411815700000152
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.037673339000000854,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 1,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 1.1014147263843643e-05,
+          "relative_l2_error": 0.00011070719105449165,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer02_mamba",
+          "layer_index": 2,
+          "online_s": 0.604068700999982,
+          "online_repeats_s": [
+            0.607830014999985,
+            0.6071241900000023,
+            0.604068700999982
+          ],
+          "on_the_fly_s": null,
+          "rotations": 603,
+          "ct_muls": 196,
+          "bootstraps": 5,
+          "bootstrap_s": 0.09505991199996788,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "act_ms": 169.6158529999957,
+            "act_ops": {
+              "bootstrap_ms": 37.81104399997275,
+              "bootstraps": 2,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 73,
+              "diagonal_encodes": 0,
+              "encodes": 143,
+              "pt_muls": 78,
+              "rotations": 22
+            },
+            "norm_in_proj_ms": 216.02749799998128,
+            "norm_in_proj_ops": {
+              "bootstrap_ms": 18.717793999996502,
+              "bootstraps": 1,
+              "cached_pt_muls": 0,
+              "const_muls": 5,
+              "correction_bootstraps": 0,
+              "ct_muls": 17,
+              "diagonal_encodes": 4096,
+              "encodes": 17,
+              "pt_muls": 8,
+              "rotations": 138
+            },
+            "out_ms": 83.35241799999494,
+            "out_ops": {
+              "bootstrap_ms": 38.531073999998625,
+              "bootstraps": 2,
+              "cached_pt_muls": 1024,
+              "const_muls": 1,
+              "correction_bootstraps": 1,
+              "ct_muls": 15,
+              "diagonal_encodes": 0,
+              "encodes": 20,
+              "pt_muls": 10,
+              "rotations": 77
+            },
+            "out_proj_diagonals": 1024,
+            "pre_refresh_min_levels_left": 0,
+            "scan_ms": 127.88056499999948,
+            "scan_ops": {
+              "bootstrap_ms": 0.0,
+              "bootstraps": 0,
+              "cached_pt_muls": 0,
+              "const_muls": 0,
+              "correction_bootstraps": 0,
+              "ct_muls": 91,
+              "diagonal_encodes": 0,
+              "encodes": 100,
+              "pt_muls": 100,
+              "rotations": 366
+            },
+            "ssm_state_ciphertexts": 30,
+            "ssm_state_levels_left": 12
+          },
+          "max_abs_error": 1.8686564052128318e-05,
+          "relative_l2_error": 9.520660826211296e-05,
+          "passed": true
+        },
+        {
+          "block_name": "stack_layer03_mlp",
+          "layer_index": 3,
+          "online_s": 0.4372872429999988,
+          "online_repeats_s": [
+            0.44228276299999564,
+            0.44251830299998984,
+            0.4372872429999988
+          ],
+          "on_the_fly_s": null,
+          "rotations": 235,
+          "ct_muls": 88,
+          "bootstraps": 2,
+          "bootstrap_s": 0.03753094699999201,
+          "online_diagonal_encodes": 4096,
+          "levels": {
+            "min_left": 0,
+            "output_left": 3
+          },
+          "phases": {
+            "down_proj_diagonals": 2048
+          },
+          "max_abs_error": 3.4656238578456566e-05,
+          "relative_l2_error": 0.0001371794384263612,
+          "passed": true
+        }
+      ]
+    }
+  },
+  "commits": {
+    "heongpu_p2": "648e533c",
+    "cheddar_p2_h192": "c00d8a8d",
+    "cheddar_p2_h192_nohoist": "fhe/ws5-cheddar hoisting commit",
+    "cheddar_p2_h192_hoisted": "fhe/ws5-cheddar hoisting commit",
+    "cheddar_p2_h192_nohoist2": "fhe/ws5-cheddar hoisting commit",
+    "cheddar_p2_h192_hoisted2": "fhe/ws5-cheddar hoisting commit"
+  },
+  "hoisting_ab": {
+    "label": "MEASURED: P2 blocks 0, 1, 12, h192 chain; the four runs ran in this order in one H100 container, each its own process (CHEDDAR_HOIST=0 or 1); phases are the last of 3 online repeats",
+    "runs": {
+      "nohoist": {
+        "mamba": {
+          "online_ms": 418.62585400000535,
+          "online_repeats_ms": [
+            458.79099199999473,
+            407.5817289999977,
+            418.62585400000535
+          ],
+          "rotations": 603,
+          "phases_ms": {
+            "norm_in_proj_ms": 52.45502999999735,
+            "out_ms": 77.71294800000032,
+            "act_ms": 159.84683599999698,
+            "scan_ms": 122.56158000000141
+          },
+          "max_abs_error": 6.811707605192119e-06,
+          "relative_l2_error": 7.154767832909436e-05,
+          "hoisted_rotations": false
+        },
+        "mlp": {
+          "online_ms": 195.8200380000053,
+          "online_repeats_ms": [
+            199.30265700000018,
+            194.35944800000289,
+            195.8200380000053
+          ],
+          "rotations": 235,
+          "phases_ms": {},
+          "max_abs_error": 6.038259818180736e-06,
+          "relative_l2_error": 8.486034182411399e-05,
+          "hoisted_rotations": false
+        },
+        "attention": {
+          "online_ms": 268.7708779999957,
+          "online_repeats_ms": [
+            270.2960059999896,
+            268.6475449999998,
+            268.7708779999957
+          ],
+          "rotations": 635,
+          "phases_ms": {
+            "project_ms": 73.52313799998956,
+            "finalize_ms": 42.10309599999164,
+            "pairs_ms": 149.37533199999598
+          },
+          "max_abs_error": 3.140055030215194e-06,
+          "relative_l2_error": 7.037149873037459e-07,
+          "hoisted_rotations": false
+        }
+      },
+      "hoisted": {
+        "mamba": {
+          "online_ms": 402.7448429999931,
+          "online_repeats_ms": [
+            408.2824249999976,
+            403.8772759999847,
+            402.7448429999931
+          ],
+          "rotations": 603,
+          "phases_ms": {
+            "norm_in_proj_ms": 49.54232999999658,
+            "out_ms": 77.20548899998539,
+            "act_ms": 146.10482899998897,
+            "scan_ms": 124.8769940000202
+          },
+          "max_abs_error": 3.7655171405553967e-06,
+          "relative_l2_error": 6.78286124099205e-05,
+          "hoisted_rotations": true
+        },
+        "mlp": {
+          "online_ms": 187.17075100002694,
+          "online_repeats_ms": [
+            187.69562100002076,
+            196.90383200001088,
+            187.17075100002694
+          ],
+          "rotations": 235,
+          "phases_ms": {},
+          "max_abs_error": 6.0270911879344025e-06,
+          "relative_l2_error": 8.464811236781084e-05,
+          "hoisted_rotations": true
+        },
+        "attention": {
+          "online_ms": 264.98928400001023,
+          "online_repeats_ms": [
+            264.89617300001555,
+            266.33829200000037,
+            264.98928400001023
+          ],
+          "rotations": 635,
+          "phases_ms": {
+            "project_ms": 70.7245830000029,
+            "finalize_ms": 38.82332799999858,
+            "pairs_ms": 151.84587200000533
+          },
+          "max_abs_error": 1.6710756067794819e-06,
+          "relative_l2_error": 5.40123084507746e-07,
+          "hoisted_rotations": true
+        }
+      },
+      "nohoist2": {
+        "mamba": {
+          "online_ms": 361.8865919999953,
+          "online_repeats_ms": [
+            378.568769000005,
+            359.5805619999883,
+            361.8865919999953
+          ],
+          "rotations": 603,
+          "phases_ms": {
+            "norm_in_proj_ms": 52.84807700000238,
+            "out_ms": 77.66513199999463,
+            "act_ms": 106.19949400000041,
+            "scan_ms": 124.37409299999126
+          },
+          "max_abs_error": 3.8113205625134317e-06,
+          "relative_l2_error": 6.335798266953938e-05,
+          "hoisted_rotations": false
+        },
+        "mlp": {
+          "online_ms": 158.3378939999966,
+          "online_repeats_ms": [
+            159.3801299999759,
+            159.1210940000019,
+            158.3378939999966
+          ],
+          "rotations": 235,
+          "phases_ms": {},
+          "max_abs_error": 6.1976241037958735e-06,
+          "relative_l2_error": 8.453772827641202e-05,
+          "hoisted_rotations": false
+        },
+        "attention": {
+          "online_ms": 271.69959399997606,
+          "online_repeats_ms": [
+            272.94335900002625,
+            271.3170229999814,
+            271.69959399997606
+          ],
+          "rotations": 635,
+          "phases_ms": {
+            "project_ms": 74.31842899997719,
+            "finalize_ms": 42.34784800000489,
+            "pairs_ms": 151.38906499999575
+          },
+          "max_abs_error": 3.5748938476132253e-06,
+          "relative_l2_error": 7.53041337955285e-07,
+          "hoisted_rotations": false
+        }
+      },
+      "hoisted2": {
+        "mamba": {
+          "online_ms": 408.55929299996933,
+          "online_repeats_ms": [
+            410.1180160000222,
+            401.07341599999927,
+            408.55929299996933
+          ],
+          "rotations": 603,
+          "phases_ms": {
+            "norm_in_proj_ms": 49.62584299995797,
+            "out_ms": 77.3389760000282,
+            "act_ms": 152.16372000001138,
+            "scan_ms": 124.18964799999958
+          },
+          "max_abs_error": 1.537183455668778e-05,
+          "relative_l2_error": 7.24979359960222e-05,
+          "hoisted_rotations": true
+        },
+        "mlp": {
+          "online_ms": 184.8396799999755,
+          "online_repeats_ms": [
+            189.48264399997424,
+            185.60343200003263,
+            184.8396799999755
+          ],
+          "rotations": 235,
+          "phases_ms": {},
+          "max_abs_error": 6.35922676781378e-06,
+          "relative_l2_error": 8.4513532836794e-05,
+          "hoisted_rotations": true
+        },
+        "attention": {
+          "online_ms": 265.4698760000174,
+          "online_repeats_ms": [
+            265.5108349999646,
+            265.21594399999594,
+            265.4698760000174
+          ],
+          "rotations": 635,
+          "phases_ms": {
+            "project_ms": 70.75380000000587,
+            "finalize_ms": 38.91369299998041,
+            "pairs_ms": 152.35514599998714
+          },
+          "max_abs_error": 3.5956528758873674e-06,
+          "relative_l2_error": 6.730558055515066e-07,
+          "hoisted_rotations": true
+        }
+      }
+    },
+    "hoisted_phase_deltas": {
+      "mamba.norm_in_proj_ms": {
+        "nohoist": [
+          52.45502999999735,
+          52.84807700000238
+        ],
+        "hoisted": [
+          49.54232999999658,
+          49.62584299995797
+        ],
+        "mean_saved_ms": 3.0674670000225888
+      },
+      "mamba.out_ms": {
+        "nohoist": [
+          77.71294800000032,
+          77.66513199999463
+        ],
+        "hoisted": [
+          77.20548899998539,
+          77.3389760000282
+        ],
+        "mean_saved_ms": 0.4168074999906821
+      },
+      "attention.project_ms": {
+        "nohoist": [
+          73.52313799998956,
+          74.31842899997719
+        ],
+        "hoisted": [
+          70.7245830000029,
+          70.75380000000587
+        ],
+        "mean_saved_ms": 3.1815919999789912
+      },
+      "attention.finalize_ms": {
+        "nohoist": [
+          42.10309599999164,
+          42.34784800000489
+        ],
+        "hoisted": [
+          38.82332799999858,
+          38.91369299998041
+        ],
+        "mean_saved_ms": 3.356961500008765
+      }
+    },
+    "note": "Hoisting changes only the baby-step rotations of a matvec (Mamba norm_in_proj and out, attention project and finalize, all of the MLP). Mamba act_ms and the MLP vary by up to 54 ms between processes with identical op counts (host-side Chebyshev coefficient work), more than hoisting saves, so block totals do not resolve it."
+  },
+  "p3_composed_sum": {
+    "label": "ARITHMETIC SUM: 21 x Mamba + 17 x MLP from the P2 block runs (layers 0-11 have the same circuit in P2 and P3) + 4 x the P3 staged-attention block (layer 12); not a measured 42-layer run",
+    "p3_attention_online_s": 0.34243513399999936,
+    "p3_attention_errors": {
+      "max_abs_error": 6.616702131440055e-05,
+      "relative_l2_error": 2.5518267835562646e-05
+    },
+    "per_run": {
+      "nohoist": {
+        "online_s_per_token": 13.4898241160002,
+        "online_s_per_token_incl_state_refresh": 14.758936095800196,
+        "tokens_per_s": 0.07412995094679596,
+        "tokens_per_s_incl_state_refresh": 0.06775556134324344
+      },
+      "hoisted": {
+        "online_s_per_token": 13.009285006000312,
+        "online_s_per_token_incl_state_refresh": 14.273210496100294,
+        "tokens_per_s": 0.07686817527164383,
+        "tokens_per_s_incl_state_refresh": 0.07006132224233774
+      },
+      "nohoist2": {
+        "online_s_per_token": 11.66110316599984,
+        "online_s_per_token_incl_state_refresh": 12.925021572799794,
+        "tokens_per_s": 0.08575517991434034,
+        "tokens_per_s_incl_state_refresh": 0.07736930993635331
+      },
+      "hoisted2": {
+        "online_s_per_token": 13.091760248998938,
+        "online_s_per_token_incl_state_refresh": 14.354261771098956,
+        "tokens_per_s": 0.07638392248104796,
+        "tokens_per_s_incl_state_refresh": 0.06966572129912052
+      }
+    }
+  },
+  "p3_42layer": {
+    "label": "MEASURED: one encrypted token through all 42 P3 layers on one H100, never decrypted between layers; every weight diagonal encoded just in time (--cache-gb 0); online is the last of 2 repeats",
+    "heongpu": {
+      "receipt": "receipt_final-p3-42layer-gpu.json",
+      "online_s_per_token": 38.65082957200001,
+      "online_repeats_s": [
+        37.85304461900001,
+        38.65082957200001
+      ],
+      "tokens_per_s": 0.02587266589290581,
+      "state_refresh_event_s": 39.476826674000066,
+      "state_refresh_bootstraps": 630,
+      "tokens_per_state_refresh": 9,
+      "online_s_per_token_incl_state_refresh": 43.03714364688891,
+      "tokens_per_s_incl_state_refresh": 0.023235742785459892,
+      "bootstraps_per_token": 170,
+      "jit_diagonal_encodes": 244736,
+      "by_type": {
+        "mamba": {
+          "layers": 21,
+          "eval_s": 24.06819716600003,
+          "jit_encode_s": 2.1178178572654724,
+          "mac_s": 0.5513499522060157,
+          "bootstrap_s": 6.663031110000447
+        },
+        "mlp": {
+          "layers": 17,
+          "eval_s": 10.218333007999988,
+          "jit_encode_s": 2.0193858561515805,
+          "mac_s": 0.5178905926346778,
+          "bootstrap_s": 2.047193399999931
+        },
+        "attention": {
+          "layers": 4,
+          "eval_s": 4.319962882999971,
+          "jit_encode_s": 0.6204840644598008,
+          "mac_s": 0.15752054393291473,
+          "bootstrap_s": 1.9255912890000038
+        }
+      },
+      "layers_passed": 38,
+      "final_layer_errors": {
+        "max_abs_error": 0.027846505618413175,
+        "relative_l2_error": 0.00019172519966757437
+      },
+      "next_token": {
+        "top1_agree": true,
+        "decrypted": " This",
+        "top5_same_order": true
+      }
+    },
+    "cheddar_hoisted": {
+      "receipt": "receipt_cheddar-hoisted-p3-gpu.json",
+      "online_s_per_token": 23.172050065999997,
+      "online_repeats_s": [
+        23.31301531000002,
+        23.172050065999997
+      ],
+      "tokens_per_s": 0.043155439296555166,
+      "state_refresh_event_s": 12.65098674599998,
+      "state_refresh_bootstraps": 630,
+      "tokens_per_state_refresh": 10,
+      "online_s_per_token_incl_state_refresh": 24.437148740599994,
+      "tokens_per_s_incl_state_refresh": 0.040921304306610666,
+      "bootstraps_per_token": 170,
+      "jit_diagonal_encodes": 244736,
+      "by_type": {
+        "mamba": {
+          "layers": 21,
+          "eval_s": 12.574791621000044,
+          "jit_encode_s": 3.3779705919623377,
+          "mac_s": 0.464738336160779,
+          "bootstrap_s": 1.988484712000296
+        },
+        "mlp": {
+          "layers": 17,
+          "eval_s": 8.03816227400006,
+          "jit_encode_s": 3.200821215510368,
+          "mac_s": 0.4288970885574817,
+          "bootstrap_s": 0.6420432689998706
+        },
+        "attention": {
+          "layers": 4,
+          "eval_s": 2.512941802999994,
+          "jit_encode_s": 0.9858097279071808,
+          "mac_s": 0.1298586241900921,
+          "bootstrap_s": 0.6054313949999923
+        }
+      },
+      "layers_passed": 20,
+      "final_layer_errors": {
+        "max_abs_error": 0.03226920621742124,
+        "relative_l2_error": 0.0002006763075713482
+      },
+      "next_token": {
+        "top1_agree": true,
+        "decrypted": " This",
+        "top5_same_order": true
+      }
+    }
+  },
+  "primitives": {
+    "params": "bootparam_40_l18_stc_first_h192.json",
+    "nvidia_smi": "NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB",
+    "rotate_ms": 0.25613800000428455,
+    "hoist_check_word_mismatches": 0,
+    "baby_steps_31": [
+      {
+        "hoisted_ms": 4.7987169999978505,
+        "level": 18,
+        "one_by_one_ms": 8.085282000000007,
+        "rotations": 31,
+        "speedup": 1.6848841054814503
+      },
+      {
+        "hoisted_ms": 2.7820120000033057,
+        "level": 6,
+        "one_by_one_ms": 4.404965000001539,
+        "rotations": 31,
+        "speedup": 1.5833738315996857
+      }
+    ]
+  }
+}

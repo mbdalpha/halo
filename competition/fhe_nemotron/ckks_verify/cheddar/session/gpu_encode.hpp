@@ -18,9 +18,13 @@ class GpuEncoder
     explicit GpuEncoder(int log_degree);
     ~GpuEncoder();
     // dst[j * N + k] = round(scale * m_k) mod primes[j], m the real polynomial whose slot i (the canonical embedding at
-    // zeta^(5^i)) is values[i], i < N / 2, on `stream`. Not in NTT form.
+    // zeta^(5^i)) is values[i], i < N / 2 (host or device memory), on `stream`. Not in NTT form.
     void coefficients(const double* values, double scale, const std::vector<word>& primes, word* dst,
                       cudaStream_t stream);
+    // coefficients for `count` messages at once: message k's N / 2 values at values + k * N / 2 in device memory, its
+    // coefficients at dst + k * primes.size() * N. The same words as `count` calls of coefficients.
+    void coefficients_batch(const double* values, int count, double scale, const std::vector<word>& primes, word* dst,
+                            cudaStream_t stream);
     // The inverse: from coefficients src[j * N + k] mod primes[j] (normal form, not NTT), exactly reconstructed from the
     // first min(3, primes) primes (|coefficient| < their product / 2), the N / 2 real slot values divided by scale.
     std::vector<double> slots(const word* src, double scale, const std::vector<word>& primes, cudaStream_t stream);

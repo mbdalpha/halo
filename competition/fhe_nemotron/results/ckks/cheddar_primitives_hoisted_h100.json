@@ -1,0 +1,114 @@
+{
+  "library": "Cheddar",
+  "cheddar_commit": "ddca3f3ce0032158dc9067d5a7f5ebb4f73adf4a",
+  "cuda_image": "nvidia/cuda:12.8.1-devel-ubuntu24.04, CMAKE_CUDA_ARCHITECTURES=90",
+  "runner": "Modal GPU container gpu=H100",
+  "nvidia_smi": "NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB",
+  "source": "competition/fhe_nemotron/ckks_verify/cheddar/cheddar_bench.cpp via cheddar/modal_cheddar.py::bench",
+  "units": "milliseconds, medians of reps (bootstrap: boot_reps after 3 warm-ups); ops other than the bootstrap on a ciphertext at the bootstrap's output level; errors are max |decrypted - expected| over 32768 real slots",
+  "reps": 20,
+  "boot_reps": 10,
+  "container_wall_s": 45.18628811836243,
+  "presets": [
+    {
+      "bootstrap": {
+        "bootstrap_ms": 20.818224000002374,
+        "cubic_corrected_max_abs_error_at_0.8": 1.5473833159251882e-07,
+        "fit_cubic": 6.273707318633261e-06,
+        "fit_gain_minus_1": -2.288889633383917e-09,
+        "fit_max_abs_residual": 1.4889888511060434e-07,
+        "graph_bootstrap_ms": 18.679495000003953,
+        "graph_max_abs_error_at_0.8": 3.3517302643337743e-06,
+        "levels_left_after_bootstrap": 15,
+        "max_abs_error_at_0.1": 1.5120105578692034e-07,
+        "max_abs_error_at_0.8": 3.3517302643337743e-06,
+        "precise_refresh_log2_residual_scale": 17,
+        "precise_refresh_max_abs_error_at_0.8": 3.9362539783205364e-08,
+        "rms_error_at_0.8": 1.7978578051698114e-06,
+        "sine_c": 6.27492548693934e-06,
+        "sine_error_at_0.8": 3.2127618493129422e-06
+      },
+      "device_memory_in_use_after_setup_gib": 39.357421875,
+      "device_memory_in_use_gib_end": 39.892578125,
+      "device_memory_note": "cudaMemGetInfo delta: keys plus RMM binning-pool chunks Cheddar preallocates and keeps",
+      "encoder_check": {
+        "gpu_decoder_max_abs_error_vs_cheddar_encoder": 5.222533516757721e-10,
+        "gpu_encoder_max_abs_error_vs_cheddar_decoder": 3.074132152652907e-10,
+        "gpu_round_trip_max_abs_error_at_output_level": 3.166873985271934e-10,
+        "rotation_sign": 1
+      },
+      "evaluation_keys_after_setup": 103,
+      "evaluation_keys_count": 103,
+      "evaluation_keys_gib": 7.935546875,
+      "levels": {
+        "bootstrap_input_level": 3,
+        "bootstrap_output_level": 18,
+        "cts_levels": 4,
+        "evalmod_levels": 8,
+        "fresh_encryption_level": 18,
+        "max_level": 30,
+        "stc_first": true,
+        "stc_levels": 3,
+        "usable_levels_after_bootstrap": 15
+      },
+      "params": "bootparam_40_l18_stc_first_h192.json",
+      "primitives": {
+        "add_ms": 0.01977199999964796,
+        "baby_steps_31": [
+          {
+            "hoisted_ms": 4.7987169999978505,
+            "level": 18,
+            "one_by_one_ms": 8.085282000000007,
+            "rotations": 31,
+            "speedup": 1.6848841054814503
+          },
+          {
+            "hoisted_ms": 2.7820120000033057,
+            "level": 6,
+            "one_by_one_ms": 4.404965000001539,
+            "rotations": 31,
+            "speedup": 1.5833738315996857
+          }
+        ],
+        "constmul_rescale_ms": 0.09345100000064122,
+        "ctmul_max_abs_error": 1.994444942532425e-08,
+        "ctmul_relin_rescale_ms": 0.23729900000034831,
+        "encode_cheddar_host_ms": 72.67346600000019,
+        "encode_gpu_ms": 0.07240599999931874,
+        "encode_ptmul_rescale_ms": 0.15632400000322377,
+        "fresh_encryption_max_abs_error": 2.151220646062768e-09,
+        "hoist_check_word_mismatches": 0,
+        "level": 18,
+        "low_level": {
+          "ctmul_relin_rescale_ms": 0.12196099999709986,
+          "level": 6,
+          "ptmul_rescale_ms": 0.061986000000615604,
+          "rotate_ms": 0.14502499999798601
+        },
+        "ptmul_ms": 0.022190000003320165,
+        "ptmul_rescale_max_abs_error": 9.553679847229546e-09,
+        "ptmul_rescale_ms": 0.09258699999918463,
+        "rotate_max_abs_error": 1.4357831944200594e-08,
+        "rotate_ms": 0.25613800000428455,
+        "rotation_key_mib_at_output_level": 165.0
+      },
+      "ring": {
+        "alpha": 9,
+        "dense_hamming_weight": 192,
+        "dnum": 6,
+        "log_message_ratio": 10,
+        "log_n": 16,
+        "log_p": 278.9600099012905,
+        "log_pq": 1742.337931144752,
+        "log_q": 1463.3779212434615,
+        "log_scale": 40.0,
+        "log_scale_at_output_level": 39.99860592022505,
+        "slots": 32768,
+        "sparse_hamming_weight": 32,
+        "word_bits": 32
+      },
+      "setup_ms": 35217.292069,
+      "setup_note": "context, secret and basic keys, bootstrap rotation keys, EvalMod/FFT preparation, GPU encoder"
+    }
+  ]
+}

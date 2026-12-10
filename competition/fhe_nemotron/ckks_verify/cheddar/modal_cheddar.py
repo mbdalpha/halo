@@ -1,13 +1,16 @@
 """Run ckks_verify's Nemotron circuits on Cheddar (scale-snu/cheddar-fhe, MIT, pinned commit) on one Modal H100.
 
     modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::bench
-    modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::verify --spec "<verify_ckks_blocks args>"
+    modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::verify --spec "<verify_ckks_blocks args>" \
+        [--variants "nohoist:CHEDDAR_HOIST=0;hoisted:CHEDDAR_HOIST=1"]
 
 ``bench`` times Cheddar's primitives and measures its bootstrap's precision (cheddar_bench.cpp), one process per
 parameter file, and writes results/ckks/cheddar_primitives_h100.json. ``verify`` runs verify_ckks_blocks with the
 HEonGPU verifier (gpu/ws5_gpu_verify.cpp) built against session/heongpu/heongpu.hpp, Cheddar under HEonGPU's session
 API, on fixtures that gpu/modal_gpu.py exported to the ws5-ckks-fixtures volume (``spec`` names them with
---fixtures-from; the volume is mounted read-only). Strictly one GPU container at a time: nothing here fans out.
+--fixtures-from; the volume is mounted read-only). ``variants`` runs the spec once per variant, one after another in the
+same container, each with its own environment and tag (an A/B on one GPU). Strictly one GPU container at a time:
+nothing here fans out.
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ image = (
     .pip_install("transformers==5.26.0", "safetensors", "huggingface_hub")
     .add_local_dir(str(_HERE), "/cheddar/ws5/cheddar", copy=True, ignore=["**/__pycache__/**"])
     .add_local_file(str(_HERE.parent / "gpu" / "ws5_gpu_verify.cpp"), "/cheddar/ws5/gpu/ws5_gpu_verify.cpp", copy=True)
+    .add_local_file(str(_HERE.parent / "gpu" / "ws5_jit.hpp"), "/cheddar/ws5/gpu/ws5_jit.hpp", copy=True)
     .run_commands(
         f"cp /cheddar/ws5/cheddar/params/*.json {PARAM_DIR}/",
         "echo 'add_subdirectory(ws5/cheddar)' >> /cheddar/CMakeLists.txt",
@@ -56,7 +60,8 @@ image = (
 )
 fixtures = modal.Volume.from_name("ws5-ckks-fixtures").read_only()
 app = modal.App("ws5-cheddar", image=image)
-ENV = {"CHEDDAR_PARAM_DIR": PARAM_DIR}
+# The next-token check reads token text from the fixtures' head.json; nothing here needs the Hub.
+ENV = {"CHEDDAR_PARAM_DIR": PARAM_DIR, "HF_HUB_OFFLINE": "1"}
 
 
 def _smi() -> str:
@@ -111,33 +116,53 @@ def bench(params: str = DEFAULT_PARAMS, reps: int = 20, boot_reps: int = 10,
     print(f"wrote {out}")
 
 
-@app.function(gpu="H100", cpu=8, memory=65536, timeout=3600, volumes={"/fix": fixtures})
-def run_verify(args: str, params: str) -> dict[str, str]:
+def _variants(spec: str, variants: str) -> list[tuple[str, str, dict[str, str]]]:
+    """(tag, spec, environment) per run: ``name:KEY=V,KEY=V`` entries separated by ``;``, each tagged <tag>-<name>;
+    no variants is one run of ``spec`` as it is."""
+    parts = shlex.split(spec)
+    if "--fixtures-from" not in parts or "--tag" not in parts:
+        raise SystemExit("verify needs --fixtures-from <directory on the fixtures volume> and --tag")
+    i = parts.index("--tag") + 1
+    if not variants:
+        return [(parts[i], spec, {})]
+    runs = []
+    for v in [v.strip() for v in variants.split(";") if v.strip()]:
+        name, _, assigns = v.partition(":")
+        tag = f"{parts[i]}-{name}"
+        env = dict(a.split("=", 1) for a in assigns.split(",") if a)
+        runs.append((tag, shlex.join(parts[:i] + [tag] + parts[i + 1:]), env))
+    return runs
+
+
+@app.function(gpu="H100", cpu=8, memory=98304, timeout=3600, volumes={"/fix": fixtures})
+def run_verify(spec: str, params: str, variants: str = "") -> dict[str, str]:
     out_dir = Path("/tmp/ckks_out")
-    cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary",
-           "/cheddar/build/ws5/cheddar/cheddar_verify", "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir),
-           *shlex.split(args)]
-    env = {**os.environ, **ENV, "PYTHONPATH": "/repo", **({"CHEDDAR_PARAMS": params} if params else {})}
-    proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env=env)
+    logs = {}
+    for tag, args, extra in _variants(spec, variants):
+        cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary",
+               "/cheddar/build/ws5/cheddar/cheddar_verify", "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir),
+               *shlex.split(args)]
+        env = {**os.environ, **ENV, "PYTHONPATH": "/repo", **({"CHEDDAR_PARAMS": params} if params else {}), **extra}
+        t0 = time.time()
+        proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env=env)
+        logs[f"modal_{tag}.log"] = (
+            f"$ {shlex.join(cmd)}\nCHEDDAR_PARAMS={params or '(preset default)'} {extra}\nexit={proc.returncode} "
+            f"({time.time() - t0:.0f} s)\n--- stdout ---\n{proc.stdout[-20000:]}\n--- stderr ---\n{proc.stderr[-20000:]}")
     files = {p.name: p.read_text() for p in out_dir.glob("*") if p.is_file()} if out_dir.exists() else {}
-    files["modal_run.log"] = (f"$ {shlex.join(cmd)}\nCHEDDAR_PARAMS={params or '(preset default)'}\nexit={proc.returncode}\n"
-                              f"--- stdout ---\n{proc.stdout[-20000:]}\n--- stderr ---\n{proc.stderr[-20000:]}")
+    files.update(logs)
     files["nvidia_smi"] = _smi()
     return files
 
 
 @app.local_entrypoint()
-def verify(spec: str, params: str = "", dest: str = str(_PKG / "results" / "ckks")) -> None:
-    """One GPU run of verify_ckks_blocks on exported fixtures (``spec`` needs --fixtures-from and --tag)."""
-    parts = shlex.split(spec)
-    if "--fixtures-from" not in parts or "--tag" not in parts:
-        raise SystemExit("verify needs --fixtures-from <directory on the fixtures volume> and --tag")
-    tag = parts[parts.index("--tag") + 1]
+def verify(spec: str, params: str = "", variants: str = "", dest: str = str(_PKG / "results" / "ckks")) -> None:
+    """One GPU container running verify_ckks_blocks on exported fixtures (``spec`` needs --fixtures-from and --tag),
+    once per variant."""
+    runs = _variants(spec, variants)
     t0 = time.time()
-    files = run_verify.remote(spec, params)
-    print(f"[ledger] cheddar verify {tag}: H100 container {time.time() - t0:.0f} s")
+    files = run_verify.remote(spec, params, variants)
+    print(f"[ledger] cheddar verify {', '.join(tag for tag, _, _ in runs)}: H100 container {time.time() - t0:.0f} s")
     smi = files.pop("nvidia_smi")
-    files[f"modal_{tag}.log"] = files.pop("modal_run.log")
     dest_path = Path(dest)
     dest_path.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
@@ -147,4 +172,5 @@ def verify(spec: str, params: str = "", dest: str = str(_PKG / "results" / "ckks
             text = json.dumps(receipt, indent=2) + "\n"
         (dest_path / name).write_text(text)
         print(f"wrote {dest_path / name}")
-    print(files[f"modal_{tag}.log"][-5000:])
+    for tag, _, _ in runs:
+        print(files[f"modal_{tag}.log"][-5000:])

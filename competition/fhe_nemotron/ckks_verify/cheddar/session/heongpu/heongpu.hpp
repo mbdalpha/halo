@@ -12,6 +12,11 @@
 // GMP on the host, about 1e3 times slower, and the verifier encodes masks and Chebyshev coefficients online.
 // Rotation keys are generated on first use, at the output level. Key generation and encryption are Cheddar's test-only
 // UserInterface; the verifier measures the server side.
+//
+// Hoisted rotations. Cheddar's HRot is MultKey (ModUp of the ciphertext's a part, a product with the key, ModDown)
+// then Permute. The ModUp depends only on the ciphertext, so rotate_hoisted runs it once for all of a matvec's baby
+// steps, through Cheddar's public ModSwitchHandler and Context calls in HRot's own order; each result equals HRot's
+// word for word (checked at setup). CHEDDAR_HOIST=0 rotates each baby step on its own instead.
 #pragma once
 
 #include <cuda_runtime.h>
@@ -180,6 +185,8 @@ struct Backend
     mutable bool graph_ready = false;
     bool use_graph = true;
     double graph_check_max_abs_diff = -1;
+    bool use_hoist = true;
+    long hoist_check_word_mismatches = -1;
     // Pre-encoded weight diagonals are allocated at their exact size with cudaMalloc, outside Cheddar's binning pool,
     // which rounds each block up to a size class and never returns it: the verifier sizes each run's diagonal budget
     // from free device memory, so the pool shrank it run by run (26.8, 22.2, 17.7 GiB over the three blocks).
@@ -230,6 +237,9 @@ struct Backend
         enc = std::make_unique<GpuEncoder>(param->log_degree_);
         check_encoder();
         probe_rotation();
+        use_hoist = env_or("CHEDDAR_HOIST", "1") != "0";
+        if (use_hoist)
+            check_hoist();
         use_graph = env_or("CHEDDAR_BOOT_GRAPH", "1") != "0";
         if (use_graph)
             check_graph();
@@ -249,6 +259,12 @@ struct Backend
             padded.resize(slots, 0.0);
             src = &padded;
         }
+        return encode_slots(src->data(), lvl, resident);
+    }
+
+    // encode_slots encodes `slots` values from host or device memory (the just-in-time diagonals are on the device).
+    Pt encode_slots(const double* values, int lvl, bool resident = false) const
+    {
         cheddar::NPInfo np = param->LevelToNP(lvl);
         rmm::mr::device_memory_resource* pool = rmm::mr::get_current_device_resource();
         if (resident)
@@ -257,7 +273,7 @@ struct Backend
         rmm::mr::set_current_device_resource(pool);
         pt.SetNumSlots(slots);
         pt.SetScale(param->GetScale(lvl));
-        enc->coefficients(src->data(), pt.GetScale(), level_primes.at(lvl), pt.mx_.data(), cheddar::gpu::stream());
+        enc->coefficients(values, pt.GetScale(), level_primes.at(lvl), pt.mx_.data(), cheddar::gpu::stream());
         auto view = pt.View();
         ctx->ntt_handler_.NTT(view, np, pt.ConstView(), true);
         return pt;
@@ -395,22 +411,120 @@ struct Backend
         return out;
     }
 
+    // distance is Cheddar's HRot index for a left rotation by k, 0 < k < slots.
+    int distance(int k) const { return ((rot_sign * k) % slots + slots) % slots; }
+
+    // prepare_key makes the rotation key for distance d at the output level if it is not there yet.
+    void prepare_key(int d)
+    {
+        if (rot_keys.count(d))
+            return;
+        // A bootstrap key for d made at a lower level is regenerated here, which frees the buffers the captured Boot
+        // graph reads: capture again at the next bootstrap.
+        if (ui->GetEvkMap().count(d))
+            graph_ready = false;
+        ui->PrepareRotationKey(d, out_level);
+        rot_keys.insert(d);
+    }
+
     // rotate returns c rotated left by k, 0 < k < slots.
     std::shared_ptr<const Ct> rotate(const Ct& c, int k)
     {
-        int d = ((rot_sign * k) % slots + slots) % slots;
-        if (!rot_keys.count(d))
-        {
-            // A bootstrap key for d made at a lower level is regenerated here, which frees the buffers the captured
-            // Boot graph reads: capture again at the next bootstrap.
-            if (ui->GetEvkMap().count(d))
-                graph_ready = false;
-            ui->PrepareRotationKey(d, out_level);
-            rot_keys.insert(d);
-        }
+        const int d = distance(k);
+        prepare_key(d);
         auto out = std::make_shared<Ct>();
         ctx->HRot(*out, c, ui->GetRotationKey(d), d);
         return out;
+    }
+
+    // rotate_hoisted returns c rotated left by each k of ks: HRot's steps (Context::MultKey, then Permute), with the
+    // ModUp of c's a part done once for all of them.
+    std::vector<std::shared_ptr<const Ct>> rotate_hoisted(const Ct& c, const std::vector<int>& ks)
+    {
+        std::vector<int> ds;
+        for (int k : ks)
+        {
+            ds.push_back(distance(k));
+            prepare_key(ds.back());
+        }
+        const cheddar::NPInfo np = c.GetNP();
+        const int lvl = level(c), num_q = np.GetNumQ(), alpha = param->alpha_, n = param->degree_;
+        const int offset = param->GetMaxNumTer() - np.num_ter_;
+        const int beta = (num_q + offset + alpha - 1) / alpha;
+        const auto& switcher = ctx->mod_switch_handlers_.at(lvl);
+
+        // Context::MultKeyNoModDown's ModUp: digits wholly below the offset stay empty.
+        std::vector<cheddar::DeviceVector<word>> modup;
+        std::vector<cheddar::DvView<word>> modup_views;
+        for (int i = 0; i < beta; i++)
+        {
+            const bool empty = std::min((i + 1) * alpha, num_q + offset) <= offset;
+            modup.emplace_back(empty ? 0 : (num_q + alpha) * n);
+            modup_views.push_back(modup[i].View(empty ? 0 : alpha * n));
+        }
+        switcher.ModUp(modup_views, c.AxConstView());
+        const cheddar::DvConstView<word> p_prod(ctx->p_prod_.data() + offset, num_q);
+
+        std::vector<std::shared_ptr<const Ct>> out;
+        for (int d : ds)
+        {
+            Ct accum;
+            ctx->MultKeyNoModDown(accum, modup, c, ui->GetRotationKey(d));
+            // accum.bx += p_prod * c.bx, as MultKeyNoModDown(accum, c, key) adds it.
+            std::vector<cheddar::DvView<word>> accum_bx{cheddar::DvView<word>(accum.bx_.data(), num_q * n, 0)};
+            std::vector<std::vector<cheddar::DvConstView<word>>> terms;
+            terms.push_back(std::vector<cheddar::DvConstView<word>>{c.BxConstView()});
+            terms.push_back(std::vector<cheddar::DvConstView<word>>{accum.BxConstView()});
+            ctx->elem_handler_.CAccum(accum_bx, np, terms, {p_prod});
+            Ct switched;
+            switched.RemoveRx();
+            switched.ModifyNP(np);
+            switched.SetScale(c.GetScale());
+            switched.SetNumSlots(c.GetNumSlots());
+            auto bx = switched.BxView();
+            auto ax = switched.AxView();
+            switcher.ModDown(bx, accum.BxConstView());
+            switcher.ModDown(ax, accum.AxConstView());
+            auto r = std::make_shared<Ct>();
+            ctx->Permute(*r, switched, d);
+            out.push_back(std::move(r));
+        }
+        return out;
+    }
+
+    // words returns c's words (b part, then a part).
+    static std::vector<word> words(const Ct& c)
+    {
+        std::vector<word> out(c.bx_.size() + c.ax_.size());
+        cudaDeviceSynchronize();
+        cudaMemcpy(out.data(), c.bx_.data(), c.bx_.size() * sizeof(word), cudaMemcpyDeviceToHost);
+        cudaMemcpy(out.data() + c.bx_.size(), c.ax_.data(), c.ax_.size() * sizeof(word), cudaMemcpyDeviceToHost);
+        return out;
+    }
+
+    // check_hoist compares hoisted rotations with HRot's, word for word, at the output level and 8 levels lower; any
+    // difference turns hoisting off.
+    void check_hoist()
+    {
+        std::vector<double> probe(slots);
+        for (int i = 0; i < slots; i++)
+            probe[i] = 0.5 * std::cos(0.113 * i);
+        const std::vector<int> ks{1, 2, 5, 64};
+        auto top = encrypt(probe);
+        long mismatches = 0;
+        for (const auto& c : {top, at(top, out_level - 8)})
+        {
+            std::vector<std::shared_ptr<const Ct>> hoisted = rotate_hoisted(*c, ks);
+            for (size_t i = 0; i < ks.size(); i++)
+            {
+                const std::vector<word> a = words(*hoisted[i]), b = words(*rotate(*c, ks[i]));
+                mismatches += a.size() != b.size() ? static_cast<long>(std::max(a.size(), b.size())) : 0;
+                for (size_t w = 0; w < std::min(a.size(), b.size()); w++)
+                    mismatches += a[w] != b[w];
+            }
+        }
+        hoist_check_word_mismatches = mismatches;
+        use_hoist = mismatches == 0;
     }
 
     std::shared_ptr<const Ct> bootstrap(const Ct& c) const
@@ -525,11 +639,17 @@ template <Scheme S> class SessionCiphertext
 
     std::vector<SessionCiphertext> rotate_hoisted(const std::vector<int>& shifts) const
     {
-        const SessionCiphertext base = wrap(ct());
+        const auto c = ct();
         std::vector<SessionCiphertext> out;
         out.reserve(shifts.size());
-        for (int k : shifts)
-            out.push_back(base.rotate(k));
+        if (!b_->use_hoist)
+        {
+            for (int k : shifts)
+                out.push_back(wrap(b_->rotate(*c, k)));
+            return out;
+        }
+        for (auto& r : b_->rotate_hoisted(*c, shifts))
+            out.push_back(wrap(std::move(r)));
         return out;
     }
 
@@ -649,6 +769,9 @@ template <Scheme S> nlohmann::json backend_details(const HESession<S>& session, 
             {"gpu_decoder_max_abs_error", b.decoder_max_abs_error},
             {"bootstrap_cuda_graph", b.use_graph},
             {"bootstrap_cuda_graph_check_max_abs_diff", b.graph_check_max_abs_diff},
+            {"hoisted_rotations", b.use_hoist},
+            {"hoist_check_word_mismatches", b.hoist_check_word_mismatches},
+            {"giant_steps", "fused, ElementWiseHandler::PAccum (cheddar/session/ws5_jit.cu)"},
             {"keygen_and_encryption", "Cheddar UserInterface (test-only randomness, as its README states)"}};
 }
 

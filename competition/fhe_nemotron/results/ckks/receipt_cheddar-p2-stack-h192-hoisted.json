@@ -1,0 +1,1069 @@
+{
+  "generated_at_utc": "2026-12-10T17:19:34+00:00",
+  "command": [
+    "verify_ckks_blocks.py",
+    "--backend",
+    "heongpu",
+    "--gpu-binary",
+    "/cheddar/build/ws5/cheddar/cheddar_verify",
+    "--work-dir",
+    "/tmp/ckks_work",
+    "--out-dir",
+    "/tmp/ckks_out",
+    "--layers",
+    "0,1,2,3",
+    "--stack",
+    "--model",
+    "mbdalpha/nemotron-3-nano-4b-fhe",
+    "--revision",
+    "028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+    "--online-repeats",
+    "3",
+    "--boot-preset",
+    "slim",
+    "--correct-sites",
+    "gated,cubic",
+    "--fixtures-from",
+    "/fix/final-p2-stack-gpu/fixtures_final-p2-stack-gpu",
+    "--tag",
+    "cheddar-p2-stack-h192-hoisted"
+  ],
+  "git": {
+    "commit": null,
+    "dirty": false
+  },
+  "model": {
+    "id": "mbdalpha/nemotron-3-nano-4b-fhe",
+    "revision": "028bf61efe95ac2543b7d01eaa7e7c9d4381da48"
+  },
+  "comparison": "decrypted CKKS output vs the PyTorch polynomial student (alpha=1, eval mode, fp32) on the same input, compared in float64",
+  "tolerance_max_abs": 0.0001,
+  "execution": {
+    "scheme": "CKKS, Cheddar (CUDA) automatic rescale, slim bootstrapping, all on one NVIDIA GPU",
+    "encrypted": "block inputs, Mamba conv and SSM states, the attention key/value cache; one token through consecutive layers, never decrypted between layers",
+    "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
+    "weights": "every weight matrix resident on the GPU in its fixture dtype (bf16 when exact), with per-slot maps of its layout, packing and scales; a giant step's diagonals are gathered, encoded at the baby steps' level (only its RNS limbs) and multiplied and summed with them in one fused pass (ws5_jit.cu), unless setup pre-encoded them (--cache-gb). jit_check compares the diagonal values, the encoded words and a fused giant step's words with HEonGPU's encoder and multiply_plain + add",
+    "refresh_placement": "fixed sites: every stack layer's residual input (after layer 0); the Mamba scan inputs (z gate | x | B,C stacked in slot tiles, one bootstrap with static decay; with poly_selective decay also dt, and dA in a second) and the gated product y z before the group norm; attention q | k | v stacked, one bootstrap per token; each tile scaled by 2^k >= 1.25 x the site's max |value| in the PyTorch student on this prompt (calibration); plus auto: sites, a Chebyshev argument (in [-1, 1] by calibration) short of levels. A precise refresh (corrected: true) bootstraps the first bootstrap's residual x 2^12 (by doubling) a second time, at the sites the correction policy 'gated,cubic' names (kinds: the site's last ':' field; correction_variants: the same pass under other policies). A norm's input is refreshed first only if it lacks the levels for the whole soft norm (Chebyshev series, Newton steps) and the matvec after it",
+    "phases": "prime: one untimed pass on the real token (Galois keys, matvec depths, the levels each carried state is consumed at); setup (offline, per run): diagonals pre-encoded on the GPU, shallowest first, within --cache-gb and the memory past --reserve-gb; online: timed passes on the real token (online_repeats; the last one is recorded), whose decrypted outputs are compared. A pass first encrypts every block's carried state (untimed: the server holds it from earlier tokens), then runs the blocks back to back; a stack's online_total_s is one wall-clock interval over every layer. online.ops.diagonal_encodes counts the diagonals encoded just in time. After the last online pass, every Mamba layer's new SSM state gets a precise refresh, timed apart (state_refresh); the refreshed state is decrypted and compared too. Small constants (gains, masks, Chebyshev coefficients, biases) are encoded online",
+    "simulated": [],
+    "caveat": "keygen, evaluation and decryption run in one process; nothing is decrypted before the end",
+    "pass_rule": "a block passes when its output (and its new and refreshed SSM state) has max_abs_error < tol or relative_l2_error < tol",
+    "variant_timing": "a correction variant reuses the diagonals encoded at the first policy's depths; where it moves a matvec to another depth it encodes that matrix online (online_diagonal_encodes > 0), so compare its errors, not its time"
+  },
+  "backend": {
+    "bootstrap_input_level": 3,
+    "bootstrap_output_level": 18,
+    "corrected_sites": "gated,cubic",
+    "details": {
+      "bootstrap_cuda_graph": true,
+      "bootstrap_cuda_graph_check_max_abs_diff": 0.0,
+      "dnum": 6,
+      "giant_steps": "fused, ElementWiseHandler::PAccum (cheddar/session/ws5_jit.cu)",
+      "gpu_decoder_max_abs_error": 5.222533516757721e-10,
+      "gpu_encoder_max_abs_error": 3.074132152652907e-10,
+      "hoist_check_word_mismatches": 0,
+      "hoisted_rotations": true,
+      "keygen_and_encryption": "Cheddar UserInterface (test-only randomness, as its README states)",
+      "log_message_ratio": 10,
+      "log_p": 278.9600099012905,
+      "log_pq": 1742.337931144752,
+      "log_q": 1463.3779212434615,
+      "params": "/cheddar-params/bootparam_40_l18_stc_first_h192.json",
+      "requested_usable_levels": 14,
+      "rotation_sign": 1,
+      "security_basis": "log PQ 1742.337931 for N = 2^16 (the HE standard's 128-bit bound, 1772, assumes a uniform ternary secret); secret weight 192, sparse secret encapsulation weight 32 for bootstrapping; not run through the lattice estimator",
+      "stc_first": true,
+      "word_bits": 32
+    },
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "library": "Cheddar",
+    "log_n": 16.0,
+    "log_scale": 40.0,
+    "preset": "slim(15)",
+    "secret_hamming_weight": 192,
+    "security": "Cheddar slim bootstrapping preset in a sec128 context",
+    "slots": 32768,
+    "sparse_secret_hamming_weight": 32,
+    "usable_levels": 15
+  },
+  "self_check": {
+    "bootstrap_cubic_corrected_max_abs_error_at_0.8": 1.5252106211338656e-07,
+    "bootstrap_fit_by_input_level": [
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 15,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 14,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 13,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 12,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 11,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 10,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 9,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 8,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 7,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 6,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 5,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 4,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 3,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 2,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 1,
+        "max_abs_residual": 1.5137616271587717e-07
+      },
+      {
+        "cubic": 6.265883934727427e-06,
+        "gain_minus_1": -4.250655272208803e-09,
+        "levels_left": 0,
+        "max_abs_residual": 1.5137616271587717e-07
+      }
+    ],
+    "bootstrap_max_abs_error_at_0.1": 1.5059508462478277e-07,
+    "bootstrap_max_abs_error_at_0.8": 3.3434255055642126e-06,
+    "bootstrap_ms_first_call": 19.858226000003924,
+    "bootstrap_rms_error_at_0.8": 1.7975000833649718e-06,
+    "encode_and_ptmul_ms_mean_of_20": 0.14933805000000575,
+    "levels_left_after_bootstrap": 15,
+    "levels_left_fresh_encryption": 15,
+    "rotate_left_max_abs_error": 1.6489833831734302e-08,
+    "sine_c": 6.27492548693934e-06
+  },
+  "jit_check": [
+    {
+      "ciphertext_word_mismatches": 0,
+      "ciphertext_words_compared": 3407872,
+      "depth": [
+        0
+      ],
+      "matrix": "stack_layer00_mamba:in_proj",
+      "plaintext_word_mismatches": 0,
+      "plaintext_words_compared": 109051904,
+      "value_mismatches": 0,
+      "values_compared": 2097152
+    },
+    {
+      "ciphertext_word_mismatches": 0,
+      "ciphertext_words_compared": 2228224,
+      "depth": [
+        7
+      ],
+      "matrix": "stack_layer00_mamba:in_proj",
+      "plaintext_word_mismatches": 0,
+      "plaintext_words_compared": 71303168,
+      "value_mismatches": 0,
+      "values_compared": 2097152
+    }
+  ],
+  "memory_after_keygen": {
+    "device_free_gib": 38.75701904296875,
+    "device_total_gib": 79.19146728515625,
+    "pool_free_gib": 0.0,
+    "pool_used_gib": 0.0
+  },
+  "host": {
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.39",
+    "cpu_count": 24,
+    "cpu_model": "unknown",
+    "runner": "Modal container gpu=H100 (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8"
+  },
+  "timing_s": {
+    "export": 0.014582157135009766,
+    "keygen": 46.33544362400001,
+    "gpu_verify": 79.5668728351593,
+    "total": 81.96945118904114
+  },
+  "stack": {
+    "layers_run": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/cfg/final-p2-fhe-circuit-config.json",
+      "sha256": "4de5848ff3ae720be0d99b17e4f56594f13971653afba56902df735d3d85e8ba",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [
+        "attn"
+      ],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block); decode attention refits its shift, exp domain and 1/Z on the decode row"
+    },
+    "online_total_s": 1.8902546950000105,
+    "online_repeats_total_s": [
+      1.9009476159999903,
+      1.8992309420000093,
+      1.8902546950000105
+    ],
+    "encrypt_state_s": 1.8573090939999966,
+    "bootstraps": 13,
+    "online_diagonal_encodes": 14528,
+    "state_refresh": {
+      "layers": 2,
+      "total_s": 1.207064881000013,
+      "bootstraps": 60
+    },
+    "run": {
+      "prime": {
+        "ms": 6734.196007999999,
+        "note": "the real token, untimed: generates the Galois keys, records matvec depths and state levels",
+        "total_ms": 4921.4715240000005
+      },
+      "setup": {
+        "budget_exhausted": true,
+        "budget_gib": 23.90936279296875,
+        "diagonals_gpu_encoded": 8019,
+        "gpu_encoded_gib": 23.90869140625,
+        "matrices": [
+          {
+            "depth": 11,
+            "diagonals": 2048,
+            "gpu_encoded": 2048,
+            "gpu_gib": 5.5,
+            "matrix": "stack_layer01_mlp:down_proj"
+          },
+          {
+            "depth": 11,
+            "diagonals": 2048,
+            "gpu_encoded": 2048,
+            "gpu_gib": 5.5,
+            "matrix": "stack_layer03_mlp:down_proj"
+          },
+          {
+            "depth": 10,
+            "diagonals": 1024,
+            "gpu_encoded": 1024,
+            "gpu_gib": 3.25,
+            "matrix": "stack_layer00_mamba:out_proj"
+          },
+          {
+            "depth": 10,
+            "diagonals": 1024,
+            "gpu_encoded": 1024,
+            "gpu_gib": 3.25,
+            "matrix": "stack_layer02_mamba:out_proj"
+          },
+          {
+            "depth": 9,
+            "diagonals": 4096,
+            "gpu_encoded": 1875,
+            "gpu_gib": 6.40869140625,
+            "matrix": "stack_layer00_mamba:in_proj"
+          }
+        ],
+        "memory_after": {
+          "device_free_gib": 4.58514404296875,
+          "device_total_gib": 79.19146728515625,
+          "pool_free_gib": 0.0,
+          "pool_used_gib": 0.0
+        },
+        "memory_before": {
+          "device_free_gib": 35.90936279296875,
+          "device_total_gib": 79.19146728515625,
+          "pool_free_gib": 0.0,
+          "pool_used_gib": 0.0
+        },
+        "setup_ms": 1799.3758940000116
+      },
+      "input_encrypt_ms": 110.92991099999927,
+      "decrypt_ms": 53.270464000001084,
+      "weights": {
+        "device_gib": 2.355072021484375,
+        "matrices": 8,
+        "matrices_by_dtype": {
+          "f64": 8
+        },
+        "upload_ms": 1113.1189779999986
+      },
+      "memory": {
+        "after_online": {
+          "device_free_gib": 4.58514404296875,
+          "device_total_gib": 79.19146728515625,
+          "pool_free_gib": 0.0,
+          "pool_used_gib": 0.0
+        },
+        "jit_scratch_gib": 0.421875,
+        "note": "pool_peak_in_use: HEonGPU's device pool in use, sampled after every product and giant step of the last online pass (keys, carried states, ciphertexts, cached diagonals); the weights and the just-in-time buffers are outside the pool. The pool reserves half the free memory at keygen and grows on demand, so device_free_gib reflects its reservation, not its use",
+        "pool_peak_in_use_gib": 0.0,
+        "weights_device_gib": 2.355072021484375
+      }
+    },
+    "layers": [
+      {
+        "block_name": "stack_layer00_mamba",
+        "layer_index": 0,
+        "block_type": "mamba",
+        "mode": "static_decay",
+        "preset": "medium",
+        "norm": {
+          "deg": 15,
+          "newton_steps": 1
+        },
+        "dims": {
+          "hidden_size": 3136,
+          "mamba_num_heads": 96,
+          "mamba_head_dim": 80,
+          "n_groups": 8,
+          "ssm_state_size": 128,
+          "conv_kernel": 4
+        },
+        "input": {
+          "input_source": "token embedding; the carried state's earlier tokens are the stock model's hidden states",
+          "prompt_tokens": 26,
+          "token_index": 25,
+          "prefix_tokens": 25,
+          "input_max_abs": 0.1376953125,
+          "reference_output_max_abs": 0.37040770053863525
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.conv_silu": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.norm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.norm.gate_poly": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.decay": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "gpu": {
+          "online": {
+            "eval_ms": 487.81853099999717,
+            "ops": {
+              "bootstrap_ms": 76.37411499999871,
+              "bootstraps": 4,
+              "cached_pt_muls": 2880,
+              "const_muls": 8,
+              "correction_bootstraps": 1,
+              "ct_muls": 194,
+              "diagonal_encodes": 2240,
+              "encodes": 280,
+              "pt_muls": 196,
+              "rotations": 603
+            },
+            "refreshes": [
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 3,
+                "log2_range": 1,
+                "ms": 18.809414000003017,
+                "site": "auto:stack_layer00_mamba:act"
+              },
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 8,
+                "log2_range": [
+                  5,
+                  4,
+                  2
+                ],
+                "ms": 19.029535999987274,
+                "site": "stack_layer00_mamba:z|x|BC"
+              },
+              {
+                "corrected": true,
+                "cubic": "",
+                "levels_left_before": 9,
+                "log2_range": [
+                  5,
+                  8,
+                  9,
+                  6,
+                  8,
+                  9,
+                  9,
+                  8
+                ],
+                "ms": 38.53516500000842,
+                "site": "stack_layer00_mamba:gated"
+              }
+            ],
+            "min_levels_left": 1,
+            "output_levels_left": 4,
+            "phases": {
+              "act_ms": 156.0339559999993,
+              "act_ops": {
+                "bootstrap_ms": 37.83894999999029,
+                "bootstraps": 2,
+                "cached_pt_muls": 0,
+                "const_muls": 5,
+                "correction_bootstraps": 0,
+                "ct_muls": 73,
+                "diagonal_encodes": 0,
+                "encodes": 143,
+                "pt_muls": 78,
+                "rotations": 22
+              },
+              "norm_in_proj_ms": 121.37526400000206,
+              "norm_in_proj_ops": {
+                "bootstrap_ms": 0.0,
+                "bootstraps": 0,
+                "cached_pt_muls": 1856,
+                "const_muls": 2,
+                "correction_bootstraps": 0,
+                "ct_muls": 15,
+                "diagonal_encodes": 2240,
+                "encodes": 17,
+                "pt_muls": 8,
+                "rotations": 138
+              },
+              "out_ms": 78.933864000006,
+              "out_ops": {
+                "bootstrap_ms": 38.53516500000842,
+                "bootstraps": 2,
+                "cached_pt_muls": 1024,
+                "const_muls": 1,
+                "correction_bootstraps": 1,
+                "ct_muls": 15,
+                "diagonal_encodes": 0,
+                "encodes": 20,
+                "pt_muls": 10,
+                "rotations": 77
+              },
+              "out_proj_diagonals": 1024,
+              "pre_refresh_min_levels_left": 1,
+              "scan_ms": 125.53294199999073,
+              "scan_ops": {
+                "bootstrap_ms": 0.0,
+                "bootstraps": 0,
+                "cached_pt_muls": 0,
+                "const_muls": 0,
+                "correction_bootstraps": 0,
+                "ct_muls": 91,
+                "diagonal_encodes": 0,
+                "encodes": 100,
+                "pt_muls": 100,
+                "rotations": 366
+              },
+              "ssm_state_ciphertexts": 30,
+              "ssm_state_levels_left": 12
+            },
+            "state_refresh": {
+              "ciphertexts": 30,
+              "levels_left_after": 15,
+              "levels_left_before": 12,
+              "log2_range": 10,
+              "ms": 603.8012460000027,
+              "ops": {
+                "bootstrap_ms": 580.7921060000663,
+                "bootstraps": 30,
+                "cached_pt_muls": 0,
+                "const_muls": 90,
+                "correction_bootstraps": 0,
+                "ct_muls": 60,
+                "diagonal_encodes": 0,
+                "encodes": 0,
+                "pt_muls": 0,
+                "rotations": 0
+              }
+            },
+            "jit": {
+              "batches": 35,
+              "encode_ms": 71.11612844467163,
+              "mac_ms": 23.347583815455437
+            },
+            "pool_peak_gib_so_far": 0.0
+          },
+          "online_repeats": {
+            "eval_ms": [
+              493.0406709999952,
+              487.28080800001044,
+              487.81853099999717
+            ],
+            "state_refresh_ms": [
+              null,
+              null,
+              603.8012460000027
+            ]
+          }
+        },
+        "latency_s": {
+          "online": 0.48781853099999717
+        },
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 4.3856545366635635e-06,
+          "relative_l2_error": 6.575031227210383e-05,
+          "max_abs_error_over_ref_max_abs": 1.1840073870726991e-05,
+          "rmse": 9.760946835193014e-07,
+          "ref_max_abs": 0.37040770053863525,
+          "ref_rms": 0.01484547601051369,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": {
+          "max_abs_error": 0.0012039986386565005,
+          "relative_l2_error": 2.8378301238947407e-06,
+          "max_abs_error_over_ref_max_abs": 1.662970890442268e-06,
+          "rmse": 1.0928099129623563e-05,
+          "ref_max_abs": 724.004638671875,
+          "ref_rms": 3.8508644466094566,
+          "num_values": 983040
+        },
+        "ssm_state_refreshed_errors_vs_pytorch_student": {
+          "max_abs_error": 0.0012073737723099498,
+          "relative_l2_error": 1.6658381924963063e-05,
+          "max_abs_error_over_ref_max_abs": 1.6676326473885229e-06,
+          "rmse": 6.414917069288184e-05,
+          "ref_max_abs": 724.004638671875,
+          "ref_rms": 3.8508644466094566,
+          "num_values": 983040
+        },
+        "fixture_sha256": "f1707116e6bb9ec491be69993da1f6de0ac6911abd61e29d3c5a0334475adbec",
+        "tolerance": 0.0001,
+        "passed": true,
+        "correction_variants": []
+      },
+      {
+        "block_name": "stack_layer01_mlp",
+        "layer_index": 1,
+        "block_type": "mlp",
+        "mode": "poly_relu2",
+        "preset": "medium",
+        "norm": {
+          "deg": 15,
+          "newton_steps": 1
+        },
+        "dims": {
+          "hidden_size": 3136,
+          "intermediate_size": 12544
+        },
+        "input": {
+          "input_source": "polynomial student output of layer 0; the carried state's earlier tokens are the stock model's hidden states",
+          "prompt_tokens": 26,
+          "token_index": 25,
+          "input_max_abs": 0.37040770053863525,
+          "reference_output_max_abs": 0.37916359305381775
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 3.9919241749688275
+          },
+          "FHEMLP.act_fn": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "gpu": {
+          "online": {
+            "eval_ms": 410.49213299999246,
+            "ops": {
+              "bootstrap_ms": 37.747088000018266,
+              "bootstraps": 2,
+              "cached_pt_muls": 2048,
+              "const_muls": 12,
+              "correction_bootstraps": 0,
+              "ct_muls": 88,
+              "diagonal_encodes": 4096,
+              "encodes": 144,
+              "pt_muls": 72,
+              "rotations": 235
+            },
+            "refreshes": [
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 3,
+                "log2_range": 0,
+                "ms": 18.85174700000789,
+                "site": "stack_layer01_mlp:input"
+              },
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 4,
+                "log2_range": 1,
+                "ms": 18.895341000010376,
+                "site": "auto:stack_layer01_mlp:relu2"
+              }
+            ],
+            "min_levels_left": 1,
+            "output_levels_left": 3,
+            "phases": {
+              "down_proj_diagonals": 2048
+            },
+            "jit": {
+              "batches": 64,
+              "encode_ms": 130.01776003837585,
+              "mac_ms": 26.48009604215622
+            },
+            "pool_peak_gib_so_far": 0.0
+          },
+          "online_repeats": {
+            "eval_ms": [
+              416.19133000000147,
+              409.80070200000773,
+              410.49213299999246
+            ],
+            "state_refresh_ms": [
+              null,
+              null,
+              null
+            ]
+          }
+        },
+        "latency_s": {
+          "online": 0.4104921329999925
+        },
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 7.584826997225624e-06,
+          "relative_l2_error": 0.00010537088412990265,
+          "max_abs_error_over_ref_max_abs": 2.0004101491223734e-05,
+          "rmse": 1.849607828548825e-06,
+          "ref_max_abs": 0.37916359305381775,
+          "ref_rms": 0.017553310326869836,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": null,
+        "ssm_state_refreshed_errors_vs_pytorch_student": null,
+        "fixture_sha256": "f7d68972fc27dd8d86d569d2b5a8b953ea41fe65605fd6a57adbfbd08ecb714f",
+        "tolerance": 0.0001,
+        "passed": true,
+        "correction_variants": []
+      },
+      {
+        "block_name": "stack_layer02_mamba",
+        "layer_index": 2,
+        "block_type": "mamba",
+        "mode": "static_decay",
+        "preset": "medium",
+        "norm": {
+          "deg": 15,
+          "newton_steps": 1
+        },
+        "dims": {
+          "hidden_size": 3136,
+          "mamba_num_heads": 96,
+          "mamba_head_dim": 80,
+          "n_groups": 8,
+          "ssm_state_size": 128,
+          "conv_kernel": 4
+        },
+        "input": {
+          "input_source": "polynomial student output of layer 1; the carried state's earlier tokens are the stock model's hidden states",
+          "prompt_tokens": 26,
+          "token_index": 25,
+          "prefix_tokens": 25,
+          "input_max_abs": 0.37916359305381775,
+          "reference_output_max_abs": 0.8690425157546997
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.conv_silu": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.norm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 1.0
+          },
+          "FHEMamba2Mixer.norm.gate_poly": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          },
+          "FHEMamba2Mixer.decay": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "gpu": {
+          "online": {
+            "eval_ms": 578.3109669999976,
+            "ops": {
+              "bootstrap_ms": 95.44773399997212,
+              "bootstraps": 5,
+              "cached_pt_muls": 1024,
+              "const_muls": 11,
+              "correction_bootstraps": 1,
+              "ct_muls": 196,
+              "diagonal_encodes": 4096,
+              "encodes": 280,
+              "pt_muls": 196,
+              "rotations": 603
+            },
+            "refreshes": [
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 2,
+                "log2_range": 0,
+                "ms": 18.789414999992005,
+                "site": "stack_layer02_mamba:input"
+              },
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 3,
+                "log2_range": 1,
+                "ms": 18.88489099999424,
+                "site": "auto:stack_layer02_mamba:act"
+              },
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 8,
+                "log2_range": [
+                  5,
+                  6,
+                  3
+                ],
+                "ms": 19.11173800000688,
+                "site": "stack_layer02_mamba:z|x|BC"
+              },
+              {
+                "corrected": true,
+                "cubic": "",
+                "levels_left_before": 9,
+                "log2_range": [
+                  11,
+                  11,
+                  11,
+                  10,
+                  1,
+                  11,
+                  12,
+                  11
+                ],
+                "ms": 38.66168999997899,
+                "site": "stack_layer02_mamba:gated"
+              }
+            ],
+            "min_levels_left": 0,
+            "output_levels_left": 3,
+            "phases": {
+              "act_ms": 158.33168400000432,
+              "act_ops": {
+                "bootstrap_ms": 37.99662900000112,
+                "bootstraps": 2,
+                "cached_pt_muls": 0,
+                "const_muls": 5,
+                "correction_bootstraps": 0,
+                "ct_muls": 73,
+                "diagonal_encodes": 0,
+                "encodes": 143,
+                "pt_muls": 78,
+                "rotations": 22
+              },
+              "norm_in_proj_ms": 209.8704749999888,
+              "norm_in_proj_ops": {
+                "bootstrap_ms": 18.789414999992005,
+                "bootstraps": 1,
+                "cached_pt_muls": 0,
+                "const_muls": 5,
+                "correction_bootstraps": 0,
+                "ct_muls": 17,
+                "diagonal_encodes": 4096,
+                "encodes": 17,
+                "pt_muls": 8,
+                "rotations": 138
+              },
+              "out_ms": 77.95154699998966,
+              "out_ops": {
+                "bootstrap_ms": 38.66168999997899,
+                "bootstraps": 2,
+                "cached_pt_muls": 1024,
+                "const_muls": 1,
+                "correction_bootstraps": 1,
+                "ct_muls": 15,
+                "diagonal_encodes": 0,
+                "encodes": 20,
+                "pt_muls": 10,
+                "rotations": 77
+              },
+              "out_proj_diagonals": 1024,
+              "pre_refresh_min_levels_left": 0,
+              "scan_ms": 125.55355199999758,
+              "scan_ops": {
+                "bootstrap_ms": 0.0,
+                "bootstraps": 0,
+                "cached_pt_muls": 0,
+                "const_muls": 0,
+                "correction_bootstraps": 0,
+                "ct_muls": 91,
+                "diagonal_encodes": 0,
+                "encodes": 100,
+                "pt_muls": 100,
+                "rotations": 366
+              },
+              "ssm_state_ciphertexts": 30,
+              "ssm_state_levels_left": 12
+            },
+            "state_refresh": {
+              "ciphertexts": 30,
+              "levels_left_after": 15,
+              "levels_left_before": 12,
+              "log2_range": 10,
+              "ms": 603.2636350000103,
+              "ops": {
+                "bootstrap_ms": 580.3256189999956,
+                "bootstraps": 30,
+                "cached_pt_muls": 0,
+                "const_muls": 90,
+                "correction_bootstraps": 0,
+                "ct_muls": 60,
+                "diagonal_encodes": 0,
+                "encodes": 0,
+                "pt_muls": 0,
+                "rotations": 0
+              }
+            },
+            "jit": {
+              "batches": 64,
+              "encode_ms": 129.65932834148407,
+              "mac_ms": 23.162175953388214
+            },
+            "pool_peak_gib_so_far": 0.0
+          },
+          "online_repeats": {
+            "eval_ms": [
+              581.7536850000033,
+              578.8141210000031,
+              578.3109669999976
+            ],
+            "state_refresh_ms": [
+              null,
+              null,
+              603.2636350000103
+            ]
+          }
+        },
+        "latency_s": {
+          "online": 0.5783109669999976
+        },
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 1.7702303896749427e-05,
+          "relative_l2_error": 9.337099145502436e-05,
+          "max_abs_error_over_ref_max_abs": 2.036989396471158e-05,
+          "rmse": 2.8141614682120874e-06,
+          "ref_max_abs": 0.8690425157546997,
+          "ref_rms": 0.030139569306893724,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": {
+          "max_abs_error": 0.005888891759809667,
+          "relative_l2_error": 8.162366563732733e-06,
+          "max_abs_error_over_ref_max_abs": 8.353165235569994e-06,
+          "rmse": 2.0331792992951132e-05,
+          "ref_max_abs": 704.9892578125,
+          "ref_rms": 2.4909188816990833,
+          "num_values": 983040
+        },
+        "ssm_state_refreshed_errors_vs_pytorch_student": {
+          "max_abs_error": 0.006007186542476006,
+          "relative_l2_error": 2.661964000200892e-05,
+          "max_abs_error_over_ref_max_abs": 8.520961810277239e-06,
+          "rmse": 6.630736390503625e-05,
+          "ref_max_abs": 704.9892578125,
+          "ref_rms": 2.4909188816990833,
+          "num_values": 983040
+        },
+        "fixture_sha256": "2d74a3698f842bbd219099b2f35f15ad4079a3f3c8ad3e20e828a9e0a4563d7c",
+        "tolerance": 0.0001,
+        "passed": true,
+        "correction_variants": []
+      },
+      {
+        "block_name": "stack_layer03_mlp",
+        "layer_index": 3,
+        "block_type": "mlp",
+        "mode": "poly_relu2",
+        "preset": "medium",
+        "norm": {
+          "deg": 15,
+          "newton_steps": 1
+        },
+        "dims": {
+          "hidden_size": 3136,
+          "intermediate_size": 12544
+        },
+        "input": {
+          "input_source": "polynomial student output of layer 2; the carried state's earlier tokens are the stock model's hidden states",
+          "prompt_tokens": 26,
+          "token_index": 25,
+          "input_max_abs": 0.8690425157546997,
+          "reference_output_max_abs": 0.8184417486190796
+        },
+        "pytorch_domain_telemetry": {
+          "PolyRMSNorm": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_norm_frac": 0.0,
+            "var_ratio": 8.279656753443906
+          },
+          "FHEMLP.act_fn": {
+            "out_of_range_frac": 0.0,
+            "out_of_range_act_frac": 0.0
+          }
+        },
+        "gpu": {
+          "online": {
+            "eval_ms": 410.24646900000516,
+            "ops": {
+              "bootstrap_ms": 37.70269599999301,
+              "bootstraps": 2,
+              "cached_pt_muls": 2048,
+              "const_muls": 12,
+              "correction_bootstraps": 0,
+              "ct_muls": 88,
+              "diagonal_encodes": 4096,
+              "encodes": 144,
+              "pt_muls": 72,
+              "rotations": 235
+            },
+            "refreshes": [
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 2,
+                "log2_range": 1,
+                "ms": 18.820934999996098,
+                "site": "stack_layer03_mlp:input"
+              },
+              {
+                "corrected": false,
+                "cubic": "pre",
+                "levels_left_before": 4,
+                "log2_range": 1,
+                "ms": 18.881760999996914,
+                "site": "auto:stack_layer03_mlp:relu2"
+              }
+            ],
+            "min_levels_left": 0,
+            "output_levels_left": 3,
+            "phases": {
+              "down_proj_diagonals": 2048
+            },
+            "jit": {
+              "batches": 64,
+              "encode_ms": 129.80867218971252,
+              "mac_ms": 26.466975957155228
+            },
+            "pool_peak_gib_so_far": 0.0
+          },
+          "online_repeats": {
+            "eval_ms": [
+              406.1137599999929,
+              419.85901800000283,
+              410.24646900000516
+            ],
+            "state_refresh_ms": [
+              null,
+              null,
+              null
+            ]
+          }
+        },
+        "latency_s": {
+          "online": 0.41024646900000517
+        },
+        "errors_vs_pytorch_student": {
+          "max_abs_error": 1.9195747293254684e-05,
+          "relative_l2_error": 0.00013491886321427308,
+          "max_abs_error_over_ref_max_abs": 2.345401774242677e-05,
+          "rmse": 4.633486166505732e-06,
+          "ref_max_abs": 0.8184417486190796,
+          "ref_rms": 0.03434276020505008,
+          "num_values": 3136
+        },
+        "ssm_state_errors_vs_pytorch_student": null,
+        "ssm_state_refreshed_errors_vs_pytorch_student": null,
+        "fixture_sha256": "efb0c1f94360fbbfb3c6fbbfb0b406d71daf51c9546fbed3077d038e09f39682",
+        "tolerance": 0.0001,
+        "passed": true,
+        "correction_variants": []
+      }
+    ],
+    "tolerance_final_layer": 0.0001,
+    "passed": true,
+    "layers_passed": 4
+  },
+  "all_passed": true
+}
