@@ -582,7 +582,7 @@ def _variant_entries(layer: dict[str, Any], run: dict[str, Any], fixture: Path, 
 def _gpu_entry(layer: dict[str, Any], run: dict[str, Any], *, with_run: bool) -> dict[str, Any]:
     """A block's GPU numbers; ``with_run`` adds its run's (a per-block run's own prime, setup and memory)."""
     keys = ("eval_ms", "ops", "refreshes", "min_levels_left", "output_levels_left", "phases", "state_refresh", "jit",
-            "pool_peak_gib_so_far")
+            "pool_peak_gib_so_far", "ranks")
     repeats = [next(l for l in rep["layers"] if l["block_name"] == layer["block_name"])
                for rep in run.get("online_repeats", [])]
     entry = {
@@ -594,7 +594,8 @@ def _gpu_entry(layer: dict[str, Any], run: dict[str, Any], *, with_run: bool) ->
 
 
 def _run_info(run: dict[str, Any]) -> dict[str, Any]:
-    return {k: run[k] for k in ("prime", "setup", "input_encrypt_ms", "decrypt_ms", "weights", "memory") if k in run}
+    return {k: run[k] for k in ("prime", "setup", "diagonal_footprint", "input_encrypt_ms", "decrypt_ms", "weights",
+                                "memory") if k in run}
 
 
 def _head_norm(h: np.ndarray, cfg: dict[str, Any], gain: np.ndarray) -> np.ndarray:
@@ -671,7 +672,8 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
            "--fixtures", ",".join(r["fixture"] for r in records), "--out", str(report_path),
            "--decrypted-dir", str(decrypted_dir), "--reserve-gb", str(args.reserve_gb), "--preset", args.boot_preset,
            "--correct-sites", corrections, "--online-repeats", str(args.online_repeats),
-           *(["--cache-gb", str(args.cache_gb)] if args.cache_gb is not None else [])]
+           *(["--cache-gb", str(args.cache_gb)] if args.cache_gb is not None else []),
+           *(["--gpus", str(args.gpus)] if args.gpus else [])]
     t0 = time.time()
     with log_path.open("w") as log:
         proc = subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -680,10 +682,14 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
     if proc.returncode != 0 or not report.get("ok"):
         print(log_path.read_text(), file=sys.stderr)
         raise SystemExit(f"ws5_gpu_verify failed: {report.get('error')}; log at {log_path}")
+    gpus = report.get("multi_gpu", {}).get("gpus", 1)
     receipt: dict[str, Any] = {
         "execution": {
             "scheme": f"CKKS, {report['backend'].get('library', 'HEonGPU')} (CUDA) automatic rescale, "
-                      f"{args.boot_preset} bootstrapping, all on one NVIDIA GPU",
+                      f"{args.boot_preset} bootstrapping, "
+                      + ("all on one NVIDIA GPU" if gpus == 1 else
+                         f"on {gpus} NVIDIA GPUs of one node: matvec giant steps, the Mamba scan and the SSM state "
+                         "refresh split over them, everything else on GPU 0 (see multi_gpu)"),
             "encrypted": "block inputs, Mamba conv and SSM states, the attention key/value cache"
                          + ("; one token through consecutive layers, never decrypted between layers" if args.stack else ""),
             "plaintext": "weights and polynomial coefficients (server-side plaintext constants; encrypted weights are not modelled)",
@@ -724,6 +730,7 @@ def _run_heongpu(args: argparse.Namespace, records: list[dict[str, Any]], decryp
                               "(online_diagonal_encodes > 0), so compare its errors, not its time",
         },
         "backend": report["backend"],
+        **({"multi_gpu": report["multi_gpu"]} if "multi_gpu" in report else {}),
         "self_check": report["self_check"],
         "jit_check": report.get("jit_check"),
         "memory_after_keygen": report.get("memory_after_keygen"),
@@ -908,6 +915,9 @@ def main() -> int:
                         help="heongpu: bootstrapping preset (slim: SlotToCoeff first, real slots only)")
     parser.add_argument("--online-repeats", type=int, default=1,
                         help="heongpu: timed online passes; the last one is recorded and decrypted, all are timed")
+    parser.add_argument("--gpus", type=int, default=None,
+                        help="heongpu backend (Cheddar build): GPUs of the node to split matvecs, the Mamba scan and "
+                             "the state refresh over")
     parser.add_argument("--cache-gb", type=float, default=None,
                         help="heongpu: cap on pre-encoded diagonals in GiB (0: every diagonal encoded just in time)")
     parser.add_argument("--compact-weights", action="store_true",

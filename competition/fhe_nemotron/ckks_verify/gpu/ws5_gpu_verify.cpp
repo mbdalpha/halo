@@ -16,7 +16,11 @@
 //
 //   ws5_gpu_verify --mode blocks|stack --fixtures a.json[,b.json...] --out report.json
 //                  --decrypted-dir DIR [--preset regular|slim] [--usable-levels 14] [--reserve-gb 12] [--cache-gb G]
-//                  [--correct-sites POLICY[;POLICY...]] [--online-repeats 1]
+//                  [--correct-sites POLICY[;POLICY...]] [--online-repeats 1] [--gpus G]
+//
+// --gpus G (or WS5_GPUS) runs on G GPUs of one node, with Cheddar's session only (cheddar/session): each matvec's giant
+// steps split into one contiguous range per GPU, and each Mamba SSM state ciphertext lives on one GPU, which runs its
+// scan update and refresh. Everything else runs on GPU 0 (see Ops, Peer and Fleet).
 //
 // A precise refresh bootstraps the first bootstrap's residual a second time, scaled by 2^CORRECTION_LOG2 (doublings, no
 // level), which cancels most of the first one's error (about 1e-5 of the range for the regular preset). The correction
@@ -27,18 +31,25 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <future>
 #include <iostream>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "json.hpp"
@@ -171,11 +182,14 @@ struct Fixture
     double bound(const std::string& site) const { return meta.at("refresh_bounds").at(site).get<double>(); }
 };
 
+// Counts are one device's operations, or every device's: a peer's are folded into the primary's after each join (so a
+// phase's counts include the work its matvecs and refreshes sent to other GPUs). bootstrap_ms and transfer_ms add
+// device time over devices; matvec_ms is the primary's wall time inside matvecs (with their joins).
 struct Counts
 {
     long rotations = 0, ct_muls = 0, pt_muls = 0, cached_pt_muls = 0, const_muls = 0, encodes = 0,
-         diagonal_encodes = 0, bootstraps = 0, correction_bootstraps = 0;
-    double bootstrap_ms = 0;
+         diagonal_encodes = 0, bootstraps = 0, correction_bootstraps = 0, matvecs = 0, transfers = 0;
+    double bootstrap_ms = 0, matvec_ms = 0, transfer_ms = 0, transfer_bytes = 0;
 
     json to_json() const
     {
@@ -184,24 +198,79 @@ struct Counts
                 {"const_muls", const_muls},     {"encodes", encodes},
                 {"diagonal_encodes", diagonal_encodes}, {"bootstraps", bootstraps},
                 {"correction_bootstraps", correction_bootstraps},
-                {"bootstrap_ms", bootstrap_ms}};
+                {"bootstrap_ms", bootstrap_ms}, {"matvecs", matvecs}, {"matvec_ms", matvec_ms},
+                {"transfers", transfers}, {"transfer_ms", transfer_ms}, {"transfer_bytes", transfer_bytes}};
+    }
+
+    // combine applies op to every field of this and o.
+    template <class Op> Counts combine(const Counts& o, Op op) const
+    {
+        Counts c;
+        c.rotations = op(rotations, o.rotations);
+        c.ct_muls = op(ct_muls, o.ct_muls);
+        c.pt_muls = op(pt_muls, o.pt_muls);
+        c.cached_pt_muls = op(cached_pt_muls, o.cached_pt_muls);
+        c.const_muls = op(const_muls, o.const_muls);
+        c.encodes = op(encodes, o.encodes);
+        c.diagonal_encodes = op(diagonal_encodes, o.diagonal_encodes);
+        c.bootstraps = op(bootstraps, o.bootstraps);
+        c.correction_bootstraps = op(correction_bootstraps, o.correction_bootstraps);
+        c.matvecs = op(matvecs, o.matvecs);
+        c.transfers = op(transfers, o.transfers);
+        c.bootstrap_ms = op(bootstrap_ms, o.bootstrap_ms);
+        c.matvec_ms = op(matvec_ms, o.matvec_ms);
+        c.transfer_ms = op(transfer_ms, o.transfer_ms);
+        c.transfer_bytes = op(transfer_bytes, o.transfer_bytes);
+        return c;
     }
 
     Counts minus(const Counts& o) const
     {
-        Counts c;
-        c.rotations = rotations - o.rotations;
-        c.ct_muls = ct_muls - o.ct_muls;
-        c.pt_muls = pt_muls - o.pt_muls;
-        c.cached_pt_muls = cached_pt_muls - o.cached_pt_muls;
-        c.const_muls = const_muls - o.const_muls;
-        c.encodes = encodes - o.encodes;
-        c.diagonal_encodes = diagonal_encodes - o.diagonal_encodes;
-        c.bootstraps = bootstraps - o.bootstraps;
-        c.correction_bootstraps = correction_bootstraps - o.correction_bootstraps;
-        c.bootstrap_ms = bootstrap_ms - o.bootstrap_ms;
-        return c;
+        return combine(o, [](auto a, auto b) { return a - b; });
     }
+    Counts plus(const Counts& o) const
+    {
+        return combine(o, [](auto a, auto b) { return a + b; });
+    }
+};
+
+// Peer is one more GPU of the node: a thread bound to its device (Cheddar binds one device to each CPU thread) that runs
+// posted tasks in order. Whatever lives on that device is made and released by its tasks, since a Cheddar allocation
+// returns to its own device's pool and stream. Defined after Ops.
+class Peer;
+void dispose_on(Peer& p, std::shared_ptr<void> v);
+
+// OnPeer holds an object that lives on a peer's device; its last reference is dropped on that peer's thread.
+template <class T> class OnPeer
+{
+  public:
+    OnPeer() = default;
+    OnPeer(std::shared_ptr<T> v, Peer* p) : v_(std::move(v)), p_(p) {}
+    OnPeer(OnPeer&& o) noexcept : v_(std::move(o.v_)), p_(o.p_) {}
+    OnPeer& operator=(OnPeer&& o) noexcept
+    {
+        reset();
+        v_ = std::move(o.v_);
+        p_ = o.p_;
+        return *this;
+    }
+    OnPeer(const OnPeer&) = delete;
+    OnPeer& operator=(const OnPeer&) = delete;
+    ~OnPeer() { reset(); }
+
+    void reset()
+    {
+        if (v_ && p_)
+            dispose_on(*p_, std::move(v_));
+        v_.reset();
+    }
+    T& operator*() const { return *v_; }
+    T* operator->() const { return v_.get(); }
+    explicit operator bool() const { return static_cast<bool>(v_); }
+
+  private:
+    std::shared_ptr<T> v_;
+    Peer* p_ = nullptr;
 };
 
 // A Layout maps each slot to the index of the vector entry it holds, -1 for none.
@@ -320,8 +389,16 @@ struct Diagonals
     int d_out = 0, d_in = 0, num = 0, baby = 0, giants = 0, fold_stride = 0, fold_span = 0;
     Layout rows, cols;
     int depth = -1;
-    std::shared_ptr<ws5::Matrix> dev;
-    std::vector<std::unique_ptr<Plain>> gpu;
+    // Copy is the matrix on one device: its weights and the diagonals setup pre-encoded there (only those of the giant
+    // steps that device computes). local is the primary GPU's; peers[r - 1] lives on peer r.
+    struct Copy
+    {
+        std::shared_ptr<ws5::Matrix> dev;
+        std::vector<std::unique_ptr<Plain>> gpu;
+    };
+    Copy local;
+    std::vector<OnPeer<Copy>> peers;
+    Copy& on(int rank) { return rank == 0 ? local : *peers.at(rank - 1); }
 
     Diagonals() = default;
     Diagonals(std::string n, Packing p, int dout, int din, Layout r, Layout c, int count, int fstride, int fspan)
@@ -334,7 +411,7 @@ struct Diagonals
             pack.raw = pack.owned.data();
         baby = choose_baby(num);
         giants = num / baby;
-        gpu.resize(num);
+        local.gpu.resize(num);
     }
 
     static Diagonals tiled(std::string n, Packing p, int dout, int din, int in_pad, int out_pad, int slots)
@@ -369,7 +446,10 @@ struct Diagonals
         return m;
     }
 
-    void upload(ws5::Jit& jit) { dev = jit.upload(pack.raw, pack.dtype, pack.raw_rows, pack.raw_cols, maps()); }
+    std::shared_ptr<ws5::Matrix> upload(ws5::Jit& jit, const ws5::SlotMaps& m) const
+    {
+        return jit.upload(pack.raw, pack.dtype, pack.raw_rows, pack.raw_cols, m);
+    }
 
     // covers checks that after the fold every slot (sampled every `step`) holds the whole dot product of one row: the
     // folded partials share their row and see every column once.
@@ -456,7 +536,22 @@ struct Corrections
     }
 };
 
-// Ops wraps the session with counters, level tracking, the memory high-water mark and the refresh rule.
+struct Fleet;
+
+// Held is a ciphertext that lives on device `rank` (a carried state stays on the GPU that updates it); its last
+// reference is released on that device's thread.
+struct Held
+{
+    std::shared_ptr<const CT> ct;
+    int rank = 0;
+};
+
+// giant_range is rank r's contiguous share [first, end) of n giant steps over `ranks` devices.
+std::pair<int, int> giant_range(int n, int ranks, int r) { return {r * n / ranks, (r + 1) * n / ranks}; }
+
+// Ops wraps the session with counters, level tracking, the memory high-water mark and the refresh rule. With a fleet
+// (more GPUs), matvecs and the carried-state refresh spread over its devices; each peer runs its share through its
+// own Ops.
 struct Ops
 {
     Session& s;
@@ -705,48 +800,77 @@ struct Ops
         return out;
     }
 
-    // matvec computes W x (+ bias, a vector in the output layout) from the baby steps of x, one fused giant step at a
-    // time: pre-encoded diagonals where setup kept a whole giant step's at this depth, otherwise encoded now on the
-    // device from the resident weights.
-    CT matvec(Diagonals& D, const std::vector<CT>& bab, const Vec* bias)
+    // adopt copies c, a settled ciphertext of another device's session, to this one.
+    CT adopt(const CT& c)
     {
-        if (static_cast<int>(bab.size()) != D.baby)
-            throw std::runtime_error(D.name + ": baby-step count mismatch");
+        ws5::Copied st;
+        CT out = ws5::adopt(s, c, st);
+        n.transfers++;
+        n.transfer_ms += st.ms;
+        n.transfer_bytes += st.bytes;
+        return out;
+    }
+
+    // giant_steps returns the sum over giant steps g0 <= g < g1 of D's step g rotated left by g * baby, settled: the baby
+    // steps of x, one fused giant step at a time (pre-encoded diagonals where setup kept a whole giant step's at this
+    // depth in `on`, otherwise encoded now on this device from the resident weights), summed Horner-wise.
+    CT giant_steps(const Diagonals& D, Diagonals::Copy& on, const CT& x, int g0, int g1)
+    {
+        const std::vector<CT> bab = babies(x, D);
         const int depth = bab[0].depth();
-        if (D.depth < 0)
-            D.depth = depth;
-        std::vector<std::unique_ptr<CT>> groups(D.giants);
+        std::vector<std::unique_ptr<CT>> groups(g1 - g0);
         std::vector<const Plain*> cached(D.baby);
-        for (int g = 0; g < D.giants; g++)
+        for (int g = g0; g < g1; g++)
         {
             for (int b = 0; b < D.baby; b++)
             {
                 const int i = g * D.baby + b;
-                cached[b] = D.gpu[i] && D.depth == depth ? D.gpu[i].get() : nullptr;
+                cached[b] = on.gpu[i] && D.depth == depth ? on.gpu[i].get() : nullptr;
             }
             ws5::StepCounts sc;
-            groups[g] = std::make_unique<CT>(jit.giant_step(*D.dev, D.baby, bab, g * D.baby, cached, sc));
+            groups[g - g0] = std::make_unique<CT>(jit.giant_step(*on.dev, D.baby, bab, g * D.baby, cached, sc));
             n.diagonal_encodes += sc.encoded;
             n.cached_pt_muls += sc.cached;
             sample_memory();
         }
         std::unique_ptr<CT> total;
-        for (int g = D.giants - 1; g >= 0; g--)
+        for (int g = g1 - 1; g >= g0; g--)
         {
             if (total)
                 total = std::make_unique<CT>(rot(*total, D.baby));
-            if (!groups[g])
-                continue;
-            total = total ? std::make_unique<CT>(*total + *groups[g]) : std::move(groups[g]);
+            total = total ? std::make_unique<CT>(*total + *groups[g - g0]) : std::move(groups[g - g0]);
         }
-        if (!total)
-            throw std::runtime_error(D.name + ": matvec with an all-zero matrix");
-        CT out = D.fold_stride ? fold(*total, D.fold_stride, D.fold_span) : *total;
+        return jit.settled(g0 > 0 ? rot(*total, g0 * D.baby) : *total);
+    }
+
+    // matvec computes W x (+ bias, a vector in the output layout). With a fleet, the giant steps split into one
+    // contiguous range per device (sharded_giant_steps). matvec_ms is its wall time, joins included.
+    CT matvec(Diagonals& D, const CT& x_in, const Vec* bias)
+    {
+        s.synchronize();
+        const double t0 = now_ms();
+        const CT x = jit.settled(x_in);
+        if (D.depth < 0)
+            D.depth = x.depth();
+        const int ranks = std::min(fleet_size(), D.giants);
+        const CT total = ranks > 1 ? sharded_giant_steps(D, x, ranks) : giant_steps(D, D.local, x, 0, D.giants);
+        CT out = D.fold_stride ? fold(total, D.fold_stride, D.fold_span) : total;
         if (bias && !bias->empty())
             out = addv(out, *bias);
         track(out);
+        s.synchronize();
+        n.matvecs++;
+        n.matvec_ms += now_ms() - t0;
         return out;
     }
+
+    // Defined after Fleet.
+    int fleet_size() const;
+    CT sharded_giant_steps(Diagonals& D, const CT& x, int ranks);
+    Held hold(const CT& c);
+    std::vector<Held> place(const std::vector<CT>& cts);
+    std::vector<Held> refresh_held(const std::vector<Held>& cts, double bound, const std::string& site);
+    std::vector<Vec> decrypt_held(const std::vector<Held>& cts);
 
     // cheb evaluates sum_k c_k(slot) T_k(t) on t in [-1, 1] for each coefficient set (coeffs[k] holds one value per
     // slot), sharing T_1, T_2, T_4, ...: p = q + T_m r at the largest power of two m <= deg, since
@@ -805,7 +929,319 @@ struct Ops
             v.push_back(Vec(slots, x));
         return cheb(t, v, site);
     }
+
+    Fleet* fleet = nullptr;
+    // A peer's own Ops: its Peer and rank (the primary's: none, 0).
+    Peer* self = nullptr;
+    int rank = 0;
 };
+
+class Peer
+{
+  public:
+    explicit Peer(int device) : device_(device), thread_([this] { loop(); }) {}
+    ~Peer()
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            stop_ = true;
+        }
+        cv_.notify_all();
+        thread_.join();
+    }
+    Peer(const Peer&) = delete;
+    Peer& operator=(const Peer&) = delete;
+
+    // run posts f to the peer's thread; its result (or exception) arrives through the future.
+    template <class F> auto run(F f) -> std::future<decltype(f())>
+    {
+        using R = decltype(f());
+        auto task = std::make_shared<std::packaged_task<R()>>(std::move(f));
+        std::future<R> out = task->get_future();
+        post([task] { (*task)(); });
+        return out;
+    }
+
+    void post(std::function<void()> f)
+    {
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            queue_.push_back(std::move(f));
+        }
+        cv_.notify_one();
+    }
+
+    int device() const { return device_; }
+
+    // The peer's session, Jit and Ops, made and released by tasks on its thread. folded totals the counts folded into
+    // the primary's (this device's share of the work).
+    std::unique_ptr<Session> session;
+    std::unique_ptr<ws5::Jit> jit;
+    std::unique_ptr<Ops> ops;
+    Counts folded;
+
+  private:
+    void loop()
+    {
+        ws5::use_device(device_);
+        for (;;)
+        {
+            std::function<void()> task;
+            {
+                std::unique_lock<std::mutex> lock(mutex_);
+                cv_.wait(lock, [&] { return stop_ || !queue_.empty(); });
+                if (queue_.empty())
+                    return;
+                task = std::move(queue_.front());
+                queue_.pop_front();
+            }
+            // The task, and whatever it captured, is released here, on this device's thread.
+            task();
+        }
+    }
+
+    int device_;
+    std::mutex mutex_;
+    std::condition_variable cv_;
+    std::deque<std::function<void()>> queue_;
+    bool stop_ = false;
+    std::thread thread_;
+};
+
+void dispose_on(Peer& p, std::shared_ptr<void> v)
+{
+    p.post([v = std::move(v)] {});
+}
+
+// Fleet is the primary GPU (rank 0, the main thread's) and its peers (ranks 1..size-1, device r on rank r).
+struct Fleet
+{
+    std::vector<std::unique_ptr<Peer>> peers;
+
+    int size() const { return static_cast<int>(peers.size()) + 1; }
+    Peer& peer(int rank) { return *peers.at(rank - 1); }
+
+    // fold moves peer r's counts (and refresh log) since the last fold into the primary's.
+    void fold(Ops& primary, int r)
+    {
+        Peer& p = peer(r);
+        primary.n = primary.n.plus(p.ops->n);
+        p.folded = p.folded.plus(p.ops->n);
+        p.ops->n = Counts{};
+        for (const json& e : p.ops->refreshes)
+            primary.refreshes.push_back(e);
+        p.ops->refreshes = json::array();
+    }
+
+    // gather waits for every peer's part (so none still reads the caller's data when one failed), hands each to take
+    // in rank order (parts[i] from rank i + 1), and releases each on its own device's thread.
+    template <class T, class F> void gather(std::vector<std::future<T>>& parts, F take)
+    {
+        for (auto& f : parts)
+            f.wait();
+        std::exception_ptr error;
+        for (size_t i = 0; i < parts.size(); i++)
+        {
+            try
+            {
+                auto v = std::make_shared<T>(parts[i].get());
+                if (!error)
+                    take(i, *v);
+                dispose_on(peer(static_cast<int>(i) + 1), std::move(v));
+            }
+            catch (...)
+            {
+                if (!error)
+                    error = std::current_exception();
+            }
+        }
+        if (error)
+            std::rethrow_exception(error);
+    }
+
+    ~Fleet()
+    {
+        for (auto& p : peers)
+        {
+            Peer* q = p.get();
+            q->run([q] {
+                 q->ops.reset();
+                 q->jit.reset();
+                 q->session.reset();
+             }).wait();
+        }
+    }
+};
+
+// WaitAll waits, when it goes out of scope, for every future still pending (peer tasks that read the caller's data).
+template <class T> struct WaitAll
+{
+    std::vector<std::future<T>>& futures;
+    ~WaitAll()
+    {
+        for (auto& f : futures)
+            if (f.valid())
+                f.wait();
+    }
+};
+
+int Ops::fleet_size() const { return fleet ? fleet->size() : 1; }
+
+// sharded_giant_steps splits D's giant steps into one contiguous range per rank: each peer copies x, forms its own baby
+// steps and returns its range's sum (rotated into place), which the primary copies back and adds to its own.
+// A peer copies device memory only once the device that wrote it has finished: each fork synchronizes the primary
+// first, and each peer task synchronizes its device before it returns what it made.
+CT Ops::sharded_giant_steps(Diagonals& D, const CT& x, int ranks)
+{
+    s.synchronize();
+    std::vector<std::future<CT>> parts;
+    for (int r = 1; r < ranks; r++)
+    {
+        Peer& p = fleet->peer(r);
+        const std::pair<int, int> g = giant_range(D.giants, ranks, r);
+        parts.push_back(p.run([&D, &x, &p, r, g] {
+            Ops& po = *p.ops;
+            CT part = po.giant_steps(D, D.on(r), po.adopt(x), g.first, g.second);
+            po.s.synchronize();
+            return part;
+        }));
+    }
+    std::unique_ptr<CT> total;
+    try
+    {
+        const std::pair<int, int> g = giant_range(D.giants, ranks, 0);
+        total = std::make_unique<CT>(giant_steps(D, D.local, x, g.first, g.second));
+    }
+    catch (...)
+    {
+        try
+        {
+            fleet->gather(parts, [](size_t, const CT&) {});
+        }
+        catch (...)
+        {
+        }
+        throw;
+    }
+    fleet->gather(parts, [&](size_t, const CT& part) { total = std::make_unique<CT>(*total + adopt(part)); });
+    for (int r = 1; r < ranks; r++)
+        fleet->fold(*this, r);
+    return *total;
+}
+
+// hold keeps c (this rank's) as a Held: a peer's is released on the peer's thread.
+Held Ops::hold(const CT& c)
+{
+    if (!self)
+        return {std::make_shared<const CT>(c), 0};
+    Peer* p = self;
+    return {std::shared_ptr<const CT>(new CT(c), [p](const CT* x) { p->post([x] { delete x; }); }), rank};
+}
+
+// place spreads cts (the primary's) over the fleet, ciphertext k to rank k mod ranks: a carried state is held where
+// it is updated (copied there as part of the untimed state setup).
+std::vector<Held> Ops::place(const std::vector<CT>& cts)
+{
+    const int ranks = std::min(fleet_size(), static_cast<int>(cts.size()));
+    std::vector<Held> out(cts.size());
+    for (size_t k = 0; k < cts.size(); k += ranks)
+        out[k] = hold(cts[k]);
+    if (ranks == 1)
+        return out;
+    s.synchronize();
+    std::vector<std::future<std::vector<Held>>> parts;
+    WaitAll<std::vector<Held>> guard{parts};
+    for (int r = 1; r < ranks; r++)
+    {
+        Peer& p = fleet->peer(r);
+        parts.push_back(p.run([&cts, &p, r, ranks] {
+            Ops& po = *p.ops;
+            std::vector<Held> mine;
+            for (size_t k = r; k < cts.size(); k += ranks)
+                mine.push_back(po.hold(po.adopt(cts[k])));
+            return mine;
+        }));
+    }
+    for (int r = 1; r < ranks; r++)
+    {
+        std::vector<Held> mine = parts[r - 1].get();
+        size_t j = 0;
+        for (size_t k = r; k < cts.size(); k += ranks)
+            out[k] = std::move(mine.at(j++));
+    }
+    for (int r = 1; r < ranks; r++)
+        fleet->fold(*this, r);
+    return out;
+}
+
+// refresh_held refreshes every carried-state ciphertext of cts (|c| <= bound) at site, each on the device holding it.
+std::vector<Held> Ops::refresh_held(const std::vector<Held>& cts, double bound, const std::string& site)
+{
+    std::vector<Held> out(cts.size());
+    const int ranks = fleet_size();
+    std::vector<std::future<std::vector<Held>>> parts;
+    WaitAll<std::vector<Held>> guard{parts};
+    for (int r = 1; r < ranks; r++)
+    {
+        Peer& p = fleet->peer(r);
+        parts.push_back(p.run([&cts, &p, &site, r, bound] {
+            Ops& po = *p.ops;
+            std::vector<Held> mine;
+            for (const Held& h : cts)
+                if (h.rank == r)
+                    mine.push_back(po.hold(po.refresh(*h.ct, bound, site)));
+            po.s.synchronize();
+            return mine;
+        }));
+    }
+    for (size_t k = 0; k < cts.size(); k++)
+        if (cts[k].rank == 0)
+            out[k] = hold(refresh(*cts[k].ct, bound, site));
+    s.synchronize();
+    for (int r = 1; r < ranks; r++)
+    {
+        std::vector<Held> mine = parts[r - 1].get();
+        size_t j = 0;
+        for (size_t k = 0; k < cts.size(); k++)
+            if (cts[k].rank == r)
+                out[k] = std::move(mine.at(j++));
+    }
+    for (int r = 1; r < ranks; r++)
+        fleet->fold(*this, r);
+    return out;
+}
+
+// decrypt_held decrypts each of cts on the device holding it (every session holds the secret key).
+std::vector<Vec> Ops::decrypt_held(const std::vector<Held>& cts)
+{
+    std::vector<Vec> out(cts.size());
+    const int ranks = fleet_size();
+    std::vector<std::future<std::vector<Vec>>> parts;
+    WaitAll<std::vector<Vec>> guard{parts};
+    for (int r = 1; r < ranks; r++)
+    {
+        Peer& p = fleet->peer(r);
+        parts.push_back(p.run([&cts, &p, r] {
+            std::vector<Vec> mine;
+            for (const Held& h : cts)
+                if (h.rank == r)
+                    mine.push_back(p.session->decrypt(*h.ct));
+            return mine;
+        }));
+    }
+    for (size_t k = 0; k < cts.size(); k++)
+        if (cts[k].rank == 0)
+            out[k] = s.decrypt(*cts[k].ct);
+    for (int r = 1; r < ranks; r++)
+    {
+        std::vector<Vec> mine = parts[r - 1].get();
+        size_t j = 0;
+        for (size_t k = 0; k < cts.size(); k++)
+            if (cts[k].rank == r)
+                out[k] = std::move(mine.at(j++));
+    }
+    return out;
+}
 
 Vec coeffs_of(const json& j) { return j.get<Vec>(); }
 
@@ -977,11 +1413,11 @@ struct MLP : Block
     {
         phases["down_proj_diagonals"] = d_down.num;
         CT normed = block_norm(o, xs[0], refresh_input, f, dm, ph, f.name + ":input");
-        CT upc = o.matvec(d_up, o.babies(normed, d_up), &upb);
+        CT upc = o.matvec(d_up, normed, &upb);
         const Vec coeffs = coeffs_of(f.meta.at("relu2").at("cheb_coeffs"));
         upc = o.ensure(upc, cheb_depth(static_cast<int>(coeffs.size()) - 1) + OUTPUT_LEVELS + 1, 1.0, f.name + ":relu2");
         CT act = o.drop_to(o.cheb_scalar(upc, coeffs, f.name + ":relu2"), OUTPUT_LEVELS + 1);
-        CT downc = o.matvec(d_down, o.babies(act, d_down), &downb);
+        CT downc = o.matvec(d_down, act, &downb);
         return {downc + xs[0]};
     }
 };
@@ -1032,7 +1468,9 @@ struct Mamba : Block
     // B,C tile (B for q < pieces, C after), times the tile's refresh scale. out_mask[c] picks the channel-layout slots
     // that copy c of the rotated-copies layout takes. d_chan and gated_scale are in out_proj's input layout too.
     std::vector<Vec> sel, block_mask, decay, bc_mask, out_mask;
-    std::vector<CT> conv_prev, ssm_prev, ssm_new, ssm_refreshed;
+    std::vector<CT> conv_prev;
+    // The SSM state ciphertexts, each held on the GPU that updates and refreshes it (Ops::place).
+    std::vector<Held> ssm_prev, ssm_new, ssm_refreshed;
     Diagonals d_in, d_out;
 
     int chan(int g, int j) const { return j * ngp + g; }
@@ -1309,17 +1747,16 @@ struct Mamba : Block
         Vec ssm = f.tensor("ssm_state");
         std::vector<Vec> sv(nst, Vec(slots, 0.0));
         each_state_slot([&](int k, int slot, size_t i) { sv[k][slot] = ssm[i]; });
-        ssm_prev.clear();
+        std::vector<CT> enc;
         for (const Vec& v : sv)
-            ssm_prev.push_back(o.drop_to(o.enc(v), ssm_level < 0 ? 1 << 30 : ssm_level));
+            enc.push_back(o.drop_to(o.enc(v), ssm_level < 0 ? 1 << 30 : ssm_level));
+        ssm_prev = o.place(enc);
     }
 
-    Vec state_values(Ops& o, const std::vector<CT>& cts) const
+    Vec state_values(Ops& o, const std::vector<Held>& cts) const
     {
         Vec out(static_cast<size_t>(dinner) * ds);
-        std::vector<Vec> dec;
-        for (const CT& c : cts)
-            dec.push_back(o.s.decrypt(c));
+        const std::vector<Vec> dec = o.decrypt_held(cts);
         each_state_slot([&](int k, int slot, size_t i) { out[i] = dec[k][slot]; });
         return out;
     }
@@ -1339,18 +1776,49 @@ struct Mamba : Block
         o.s.synchronize();
         Counts c0 = o.n;
         double t0 = now_ms();
-        ssm_refreshed.clear();
-        for (const CT& c : ssm_new)
-            ssm_refreshed.push_back(o.refresh(c, f.bound("ssm_state"), f.name + ":ssm_state"));
+        ssm_refreshed = o.refresh_held(ssm_new, f.bound("ssm_state"), f.name + ":ssm_state");
         o.s.synchronize();
         double ms = now_ms() - t0;
         return {{"ms", ms}, {"ciphertexts", ssm_new.size()}, {"log2_range", log2_range(f.bound("ssm_state"))},
-                {"levels_left_before", ssm_new[0].levels_left()}, {"levels_left_after", ssm_refreshed[0].levels_left()},
-                {"ops", o.n.minus(c0).to_json()}};
+                {"levels_left_before", ssm_new[0].ct->levels_left()},
+                {"levels_left_after", ssm_refreshed[0].ct->levels_left()}, {"ops", o.n.minus(c0).to_json()}};
     }
 
     // blocks_of spreads block k of a channel-layout ciphertext (sel[k] masks it) to every block: ciphertext k's slice.
     CT blocks_of(Ops& o, const CT& c, int k) { return o.spread(o.mulv(c, sel[k]), blk, chan_period); }
+
+    // ScanShare is one rank's part of the scan: the new states of the ciphertexts it holds, the sum of their y z terms
+    // (held on its device; empty when it holds none) and the level the old states were consumed at.
+    struct ScanShare
+    {
+        std::vector<Held> states;
+        Held yz;
+        int consumed_level = -1;
+    };
+
+    // scan_share runs the scan of the state ciphertexts `rank` holds in prev, on its own copies of the inputs.
+    ScanShare scan_share(Ops& so, int rank, const std::vector<Held>& prev, const CT& dtx, const CT* dA, const CT& b_rows,
+                         const CT& c_rows, const CT& zg_out)
+    {
+        ScanShare out;
+        std::unique_ptr<CT> yz;
+        for (int k = 0; k < nst; k++)
+        {
+            if (prev[k].rank != rank)
+                continue;
+            // The old state enters one level above the inflow, which sets the new state's level either way.
+            CT inflow = so.mul(blocks_of(so, dtx, k), b_rows);
+            out.consumed_level = inflow.levels_left() + 1;
+            CT decayed = dA ? so.mul(*prev[k].ct, blocks_of(so, *dA, k)) : so.mulv(*prev[k].ct, decay[k]);
+            CT state = decayed + inflow;
+            out.states.push_back(so.hold(state));
+            CT term = so.mul(so.fold(so.mul(state, c_rows), blk, slots), so.mulv(zg_out, block_mask[k]));
+            yz = yz ? std::make_unique<CT>(*yz + term) : std::make_unique<CT>(term);
+        }
+        if (yz)
+            out.yz = so.hold(so.jit.settled(*yz));
+        return out;
+    }
 
     // state_rows spreads B (first = 0) or C (first = pieces) from the B,C tile into the state layout, value [g, n] at
     // n * blk + c * ngp + g for every c: piece q rotates to part q at c-position 0, then a spread fills c.
@@ -1378,7 +1846,7 @@ struct Mamba : Block
         double t = now_ms();
         Counts c0 = o.n;
         CT normed = block_norm(o, xs[0], refresh_input, f, dm, ph, pfx + "input");
-        CT proj = o.matvec(d_in, o.babies(normed, d_in), &proj_bias);
+        CT proj = o.matvec(d_in, normed, &proj_bias);
         mark("norm_in_proj", t, c0);
         conv_level = proj.levels_left();
         CT acc = o.mulv(proj, tile_vec(conv_last));
@@ -1415,24 +1883,53 @@ struct Mamba : Block
         // (2^-kg): scaling z first left that noise, or a 2^-kg-sized z's own rescale noise, at full size in the range
         // (10x the block's output error on the H100 for P1c's kg <= 10, 5x for the relaxed preset's kg <= 18).
         CT zg_out = to_out(o, zg);
-        ssm_new.clear();
-        std::unique_ptr<CT> yz;
+        // Each rank scans the state ciphertexts it holds (they stay on its GPU) on its own copies of dt x, B, C and z;
+        // GPU 0 adds the ranks' y z sums.
+        const int ranks = o.fleet_size();
+        std::vector<ScanShare> shares;
+        {
+            std::vector<std::future<ScanShare>> parts;
+            WaitAll<ScanShare> guard{parts};
+            if (ranks > 1)
+                o.s.synchronize();
+            for (int r = 1; r < ranks; r++)
+            {
+                Peer& p = o.fleet->peer(r);
+                parts.push_back(p.run([this, &p, r, &dtx, &dA, &b_rows, &c_rows, &zg_out] {
+                    Ops& po = *p.ops;
+                    const CT d = po.adopt(*dtx), b = po.adopt(b_rows), c = po.adopt(c_rows), z = po.adopt(zg_out);
+                    const std::unique_ptr<CT> a = dA ? std::make_unique<CT>(po.adopt(*dA)) : nullptr;
+                    ScanShare out = scan_share(po, r, ssm_prev, d, a.get(), b, c, z);
+                    po.s.synchronize();
+                    return out;
+                }));
+            }
+            shares.push_back(scan_share(o, 0, ssm_prev, *dtx, dA.get(), b_rows, c_rows, zg_out));
+            for (auto& part : parts)
+                shares.push_back(part.get());
+        }
+        for (int r = 1; r < ranks; r++)
+            o.fleet->fold(o, r);
+        ssm_level = shares[0].consumed_level;
+        std::vector<size_t> next(ranks, 0);
+        ssm_new.assign(nst, Held{});
         for (int k = 0; k < nst; k++)
         {
-            // The old state enters one level above the inflow, which sets the new state's level either way. It is
-            // released once consumed: the new state replaces it.
-            CT inflow = o.mul(blocks_of(o, *dtx, k), b_rows);
-            ssm_level = inflow.levels_left() + 1;
-            CT decayed = dA ? o.mul(ssm_prev[k], blocks_of(o, *dA, k)) : o.mulv(ssm_prev[k], decay[k]);
-            ssm_prev[k] = CT();
-            CT state = decayed + inflow;
-            ssm_new.push_back(state);
-            CT term = o.mul(o.fold(o.mul(state, c_rows), blk, slots), o.mulv(zg_out, block_mask[k]));
-            yz = yz ? std::make_unique<CT>(*yz + term) : std::make_unique<CT>(term);
+            const int r = ssm_prev[k].rank;
+            ssm_new[k] = std::move(shares[r].states.at(next[r]++));
         }
+        std::unique_ptr<CT> yz;
+        for (const ScanShare& sh : shares)
+        {
+            if (!sh.yz.ct)
+                continue;
+            const CT part = sh.yz.rank == 0 ? *sh.yz.ct : o.adopt(*sh.yz.ct);
+            yz = yz ? std::make_unique<CT>(*yz + part) : std::make_unique<CT>(part);
+        }
+        shares.clear();
         ssm_prev.clear();
         phases["ssm_state_ciphertexts"] = nst;
-        phases["ssm_state_levels_left"] = ssm_new[0].levels_left();
+        phases["ssm_state_levels_left"] = ssm_new[0].ct->levels_left();
         phases["out_proj_diagonals"] = d_out.num;
         CT gated = o.mulv(*yz + o.mulv(o.mul(to_out(o, xa), zg_out), d_chan), gated_scale);
         mark("scan", t, c0);
@@ -1442,7 +1939,7 @@ struct Mamba : Block
         Ops::Refreshed rg = o.boot(gated, pfx + "gated", kg);
         CT normed_g = group_norm(o, o.scale(rg, 1.0), gated_in_scale, ng, gsize, ngp, out_span, out_span / chan_period,
                                  f.meta.at("group_norm"), f.name);
-        CT branch = o.matvec(d_out, o.babies(normed_g, d_out), nullptr);
+        CT branch = o.matvec(d_out, normed_g, nullptr);
         mark("out", t, c0);
         return {branch + xs[0]};
     }
@@ -1698,7 +2195,7 @@ struct Attention : Block
     Ops::Refreshed project(Ops& o, const CT& x, bool refresh_input, const std::string& t)
     {
         CT normed = block_norm(o, x, refresh_input, f, dm, ph, t + "input");
-        CT qkv = o.matvec(d_qkv, o.babies(normed, d_qkv), nullptr);
+        CT qkv = o.matvec(d_qkv, normed, nullptr);
         return o.boot(qkv, t + "q|k|v", json::array({k_q, k_k, k_v}));
     }
 
@@ -1806,7 +2303,7 @@ struct Attention : Block
             acc = acc ? std::make_unique<CT>(*acc + term) : std::make_unique<CT>(term);
         }
         CT ctx = o.fold(*acc, pa, o.slots);
-        CT branch = o.matvec(d_o, o.babies(ctx, d_o), nullptr);
+        CT branch = o.matvec(d_o, ctx, nullptr);
         mark("finalize");
         phases["staged"] = staged_info;
         phases["stage_levels"] = stage_levels;
@@ -1914,7 +2411,7 @@ struct Attention : Block
             CT tz = o.addv(o.mulv(z, inv_scale), inv_off);
             CT invz = o.cheb(tz, inv_c, f.name + ":inv_z");
             CT ctx = o.mul(num, invz);
-            CT branch = o.matvec(d_o, o.babies(ctx, d_o), nullptr);
+            CT branch = o.matvec(d_o, ctx, nullptr);
             outs.push_back(branch + xs[r]);
         }
         o.s.synchronize();
@@ -1924,8 +2421,8 @@ struct Attention : Block
     }
 };
 
-// make_block builds a fixture's block and moves its weight matrices to the device.
-std::unique_ptr<Block> make_block(const Fixture& f, ws5::Jit& jit, int slots)
+// make_block builds a fixture's block and moves its weight matrices to the device, and to every peer's (in parallel).
+std::unique_ptr<Block> make_block(const Fixture& f, ws5::Jit& jit, int slots, Fleet* fleet)
 {
     std::unique_ptr<Block> b;
     if (f.type == "mlp")
@@ -1937,7 +2434,43 @@ std::unique_ptr<Block> make_block(const Fixture& f, ws5::Jit& jit, int slots)
     else
         throw std::runtime_error("unsupported block_type " + f.type);
     for (Diagonals* d : b->matrices())
-        d->upload(jit);
+    {
+        const ws5::SlotMaps maps = d->maps();
+        std::vector<std::future<std::shared_ptr<Diagonals::Copy>>> parts;
+        for (int r = 1; fleet && r < fleet->size(); r++)
+        {
+            Peer& p = fleet->peer(r);
+            parts.push_back(p.run([d, &maps, &p] {
+                auto c = std::make_shared<Diagonals::Copy>();
+                c->dev = d->upload(*p.jit, maps);
+                c->gpu.resize(d->num);
+                return c;
+            }));
+        }
+        std::exception_ptr error;
+        try
+        {
+            d->local.dev = d->upload(jit, maps);
+        }
+        catch (...)
+        {
+            error = std::current_exception();
+        }
+        for (size_t i = 0; i < parts.size(); i++)
+        {
+            try
+            {
+                d->peers.emplace_back(parts[i].get(), &fleet->peer(static_cast<int>(i) + 1));
+            }
+            catch (...)
+            {
+                if (!error)
+                    error = std::current_exception();
+            }
+        }
+        if (error)
+            std::rethrow_exception(error);
+    }
     return b;
 }
 
@@ -2070,35 +2603,42 @@ json memory_status()
             {"pool_free_gib", gib(pool.get_free_device_pool_memory())}};
 }
 
-// setup encodes, on the device, the diagonals of every matrix the prime pass met, shallowest (smallest) first, and
-// keeps them while the budget lasts (matrices lists those it kept any of); the rest are encoded just in time. Throws
-// if a matrix was never multiplied.
-json setup(Ops& o, std::vector<Diagonals*> mats, double budget_bytes)
+// setup encodes, on device `rank` (the calling thread's), the diagonals of its giant steps (giant_range, as matvec
+// splits them over `ranks` devices) of every matrix the prime pass met, shallowest (smallest) first, and keeps them
+// while the budget lasts (matrices lists those it kept any of); the rest are encoded just in time. Throws if a matrix
+// was never multiplied.
+json setup(Ops& o, int rank, int ranks, std::vector<Diagonals*> mats, double budget_bytes)
 {
     std::stable_sort(mats.begin(), mats.end(), [](const Diagonals* a, const Diagonals* b) { return a->depth > b->depth; });
     const double t0 = now_ms();
     double bytes = 0;
-    long cached = 0;
+    long cached = 0, assigned = 0;
     bool full = budget_bytes <= 0;
     json per = json::array();
     for (Diagonals* D : mats)
     {
         if (D->depth < 0)
             throw std::runtime_error(D->name + ": the prime pass never multiplied this matrix");
+        const int dr = std::min(ranks, D->giants);
+        if (rank >= dr)
+            continue;
+        const std::pair<int, int> g = giant_range(D->giants, dr, rank);
+        Diagonals::Copy& on = D->on(rank);
+        assigned += static_cast<long>(g.second - g.first) * D->baby;
         long dc = 0;
         double db = 0;
-        for (int i = 0; i < D->num && !full; i++)
+        for (int i = g.first * D->baby; i < g.second * D->baby && !full; i++)
         {
             try
             {
-                auto p = std::make_unique<Plain>(o.jit.encode(*D->dev, D->baby, i, D->depth));
+                auto p = std::make_unique<Plain>(o.jit.encode(*on.dev, D->baby, i, D->depth));
                 const double pb = static_cast<double>(p->size()) * sizeof(std::uint64_t);
                 full = bytes + pb > budget_bytes;
                 if (full)
                     break;
                 bytes += pb;
                 db += pb;
-                D->gpu[i] = std::move(p);
+                on.gpu[i] = std::move(p);
                 dc++;
             }
             catch (const std::exception&)
@@ -2113,8 +2653,72 @@ json setup(Ops& o, std::vector<Diagonals*> mats, double budget_bytes)
     }
     o.s.synchronize();
     o.jit.drain_timing();
-    return {{"setup_ms", now_ms() - t0}, {"diagonals_gpu_encoded", cached}, {"gpu_encoded_gib", gib(bytes)},
-            {"budget_gib", gib(budget_bytes)}, {"budget_exhausted", full}, {"matrices", per}};
+    return {{"rank", rank}, {"setup_ms", now_ms() - t0}, {"diagonals_assigned", assigned},
+            {"diagonals_gpu_encoded", cached}, {"gpu_encoded_gib", gib(bytes)}, {"budget_gib", gib(budget_bytes)},
+            {"budget_exhausted", full}, {"matrices", per}};
+}
+
+// footprint is the device memory every diagonal of mats would take pre-encoded at its matvec's depth: one diagonal of
+// each matrix encoded to size it.
+json footprint(Ops& o, const std::vector<Diagonals*>& mats)
+{
+    double bytes = 0;
+    long diagonals = 0;
+    for (const Diagonals* D : mats)
+    {
+        const Plain p = o.jit.encode(*D->local.dev, D->baby, 0, D->depth);
+        bytes += static_cast<double>(p.size()) * sizeof(std::uint64_t) * D->num;
+        diagonals += D->num;
+    }
+    o.s.synchronize();
+    o.jit.drain_timing();
+    return {{"diagonals", diagonals}, {"gib", gib(bytes)}};
+}
+
+// budget_for is the byte budget for pre-encoded diagonals on the calling thread's device.
+double budget_for(double cache_gib, double reserve_gib)
+{
+    const json m = memory_status();
+    return std::min(cache_gib, std::max(0.0, m["device_free_gib"].get<double>() + m["pool_free_gib"].get<double>() -
+                                                 reserve_gib)) *
+           1024.0 * 1024.0 * 1024.0;
+}
+
+// peer_folded is each peer's folded counts (rank r at r - 1).
+std::vector<Counts> peer_folded(Ops& o)
+{
+    std::vector<Counts> out;
+    for (int r = 1; o.fleet && r < o.fleet->size(); r++)
+        out.push_back(o.fleet->peer(r).folded);
+    return out;
+}
+
+// drain_ranks drains every device's just-in-time timing since the last drain (each on its own thread). It returns
+// their sum, and in `ranks` each device's share of the work since the snapshots: its timing and counts (rank 0's are
+// the primary's total minus what the peers' folded into it).
+ws5::Timing drain_ranks(Ops& o, const Counts& before, const std::vector<Counts>& peers_before, json& ranks)
+{
+    const ws5::Timing own = o.jit.drain_timing();
+    ws5::Timing total = own;
+    auto timing = [](const ws5::Timing& t) {
+        return json{{"encode_ms", t.encode_ms}, {"mac_ms", t.mac_ms}, {"batches", t.batches}};
+    };
+    ranks = json::array();
+    Counts peers;
+    for (int r = 1; o.fleet && r < o.fleet->size(); r++)
+    {
+        Peer& p = o.fleet->peer(r);
+        const ws5::Timing t = p.run([&p] { return p.jit->drain_timing(); }).get();
+        total.encode_ms += t.encode_ms;
+        total.mac_ms += t.mac_ms;
+        total.batches += t.batches;
+        const Counts d = p.folded.minus(peers_before.at(r - 1));
+        peers = peers.plus(d);
+        ranks.push_back({{"rank", r}, {"jit", timing(t)}, {"ops", d.to_json()}});
+    }
+    if (o.fleet)
+        ranks.insert(ranks.begin(), json{{"rank", 0}, {"jit", timing(own)}, {"ops", o.n.minus(before).minus(peers).to_json()}});
+    return total;
 }
 
 // PassResult is one timed evaluation of a run's blocks (consecutive layers in a stack) on given inputs.
@@ -2135,6 +2739,8 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
                     const std::vector<const Fixture*>& fx, const std::vector<std::vector<CT>>& inputs, bool stack)
 {
     PassResult r;
+    for (int p = 1; o.fleet && p < o.fleet->size(); p++)
+        o.fleet->peer(p).ops->corrections = o.corrections;
     const double te = now_ms();
     for (auto& b : blocks)
         b->encrypt_state(o);
@@ -2148,6 +2754,7 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
     {
         blocks[i]->phases = json::object();
         Counts c0 = o.n;
+        const std::vector<Counts> p0 = peer_folded(o);
         size_t r0 = o.refreshes.size();
         o.min_levels_left = 1 << 30;
         const std::vector<CT>& xs = stack && i > 0 ? r.outs.back() : inputs[stack ? 0 : i];
@@ -2155,7 +2762,8 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
         r.outs.push_back(blocks[i]->eval(o, xs, stack && i > 0));
         session.synchronize();
         const double ms = now_ms() - t0;
-        const ws5::Timing jt = o.jit.drain_timing();
+        json ranks;
+        const ws5::Timing jt = drain_ranks(o, c0, p0, ranks);
         o.sample_memory();
         json refs(o.refreshes.begin() + r0, o.refreshes.end());
         r.layers.push_back({{"block_name", fx[i]->name}, {"block_type", fx[i]->type}, {"mode", blocks[i]->mode()},
@@ -2165,6 +2773,8 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
                             {"output_levels_left", r.outs.back()[0].levels_left()}, {"phases", blocks[i]->phases},
                             {"jit", {{"encode_ms", jt.encode_ms}, {"mac_ms", jt.mac_ms}, {"batches", jt.batches}}},
                             {"pool_peak_gib_so_far", gib(o.pool_peak)}});
+        if (o.fleet)
+            r.layers.back()["ranks"] = ranks;
         std::cerr << "[gpu] " << fx[i]->name << " " << ms << " ms, bootstraps " << o.n.minus(c0).bootstraps
                   << ", diagonal encodes " << o.n.minus(c0).diagonal_encodes << ", jit encode " << jt.encode_ms
                   << " ms, mac " << jt.mac_ms << " ms, pool peak " << gib(o.pool_peak) << " GiB" << std::endl;
@@ -2179,9 +2789,17 @@ void refresh_states(Ops& o, std::vector<std::unique_ptr<Block>>& blocks, PassRes
 {
     for (size_t i = 0; i < blocks.size(); i++)
     {
+        const Counts c0 = o.n;
+        const std::vector<Counts> p0 = peer_folded(o);
         json st = blocks[i]->refresh_state(o);
+        json ranks;
+        drain_ranks(o, c0, p0, ranks);
         if (!st.is_null())
+        {
+            if (o.fleet)
+                st["ranks"] = ranks;
             pass.layers[i]["state_refresh"] = st;
+        }
     }
 }
 
@@ -2199,7 +2817,7 @@ json jit_check(Ops& o, Diagonals& D)
     for (int levels : {1 << 30, 8})
     {
         const std::vector<CT> bab = o.babies(o.drop_to(o.enc(x), levels), D);
-        const ws5::CheckResult r = o.jit.check(*D.dev, D.pack.raw, D.pack.dtype, D.pack.raw_cols, D.maps(), D.baby, 0, bab);
+        const ws5::CheckResult r = o.jit.check(*D.local.dev, D.pack.raw, D.pack.dtype, D.pack.raw_cols, D.maps(), D.baby, 0, bab);
         out.push_back({{"matrix", D.name}, {"depth", r.depths}, {"values_compared", r.values_compared},
                        {"value_mismatches", r.value_mismatches}, {"plaintext_words_compared", r.plaintext_words_compared},
                        {"plaintext_word_mismatches", r.plaintext_word_mismatches},
@@ -2209,6 +2827,82 @@ json jit_check(Ops& o, Diagonals& D)
     }
     if (!exact)
         throw std::runtime_error("just-in-time diagonals differ from HEonGPU's encoder: " + out.dump());
+    return out;
+}
+
+// peer_check sends one ciphertext to each peer, which rotates it by one, halves it and bootstraps it with its own
+// keys; the primary decrypts the result. A peer that did not hold the primary's secret (or its device's constants)
+// would return noise. Throws above 1e-4.
+json peer_check(Ops& o, Fleet& fleet)
+{
+    Vec probe(o.slots), want(o.slots);
+    for (int i = 0; i < o.slots; i++)
+        probe[i] = 0.8 * std::sin(0.37 * i + 0.1);
+    for (int i = 0; i < o.slots; i++)
+        want[i] = 0.5 * probe[(i + 1) % o.slots];
+    const CT c = o.s.encrypt(probe);
+    o.s.synchronize();
+    std::vector<std::future<CT>> parts;
+    WaitAll<CT> guard{parts};
+    for (int r = 1; r < fleet.size(); r++)
+    {
+        Peer& p = fleet.peer(r);
+        parts.push_back(p.run([&p, &c] {
+            Ops& po = *p.ops;
+            CT b = po.jit.settled(po.mulc(po.rot(po.adopt(c), 1), 0.5).bootstrap());
+            po.s.synchronize();
+            return b;
+        }));
+    }
+    json out = json::array();
+    double worst = 0;
+    fleet.gather(parts, [&](size_t i, const CT& b) {
+        ws5::Copied back;
+        const Vec got = o.s.decrypt(ws5::adopt(o.s, b, back));
+        double e = 0;
+        for (int k = 0; k < o.slots; k++)
+            e = std::max(e, std::abs(got[k] - want[k]));
+        worst = std::max(worst, e);
+        const Counts& pn = fleet.peer(static_cast<int>(i) + 1).ops->n;
+        out.push_back({{"rank", i + 1}, {"max_abs_error", e}, {"to_peer_ms", pn.transfer_ms},
+                       {"from_peer_ms", back.ms}, {"bytes", back.bytes}});
+    });
+    for (int r = 1; r < fleet.size(); r++)
+        fleet.fold(o, r);
+    if (!(worst < 1e-4))
+        throw std::runtime_error("peer_check: a peer's rotate + bootstrap decrypts wrong on the primary: " + out.dump());
+    return out;
+}
+
+// shard_check multiplies one fresh ciphertext by D on the primary alone and split over the fleet, and compares the two
+// decryptions: splitting the giant steps must change nothing beyond CKKS noise. Throws above 1e-4 of the output's size.
+json shard_check(Ops& o, Diagonals& D)
+{
+    std::mt19937_64 rng(11);
+    std::uniform_real_distribution<double> u(-1.0, 1.0);
+    Vec x(o.slots);
+    for (double& v : x)
+        v = u(rng);
+    const CT c = o.drop_to(o.enc(x), 8);
+    const int depth = D.depth;
+    Fleet* fleet = o.fleet;
+    o.fleet = nullptr;
+    D.depth = -1;
+    const Vec one = o.s.decrypt(o.matvec(D, c, nullptr));
+    o.fleet = fleet;
+    D.depth = -1;
+    const Vec many = o.s.decrypt(o.matvec(D, c, nullptr));
+    D.depth = depth;
+    double diff = 0, ref = 0;
+    for (int i = 0; i < o.slots; i++)
+    {
+        diff = std::max(diff, std::abs(one[i] - many[i]));
+        ref = std::max(ref, std::abs(one[i]));
+    }
+    json out = {{"matrix", D.name}, {"giants", D.giants}, {"ranks", std::min(o.fleet_size(), D.giants)},
+                {"max_abs_difference", diff}, {"max_abs_output", ref}};
+    if (!(diff <= 1e-4 * std::max(1.0, ref)))
+        throw std::runtime_error("shard_check: the split matvec differs from the single-GPU one: " + out.dump());
     return out;
 }
 
@@ -2237,6 +2931,9 @@ int main(int argc, char* argv[])
                 policies.push_back(Corrections::parse(p));
     }
     const int repeats = args.count("--online-repeats") ? std::max(1, std::stoi(args["--online-repeats"])) : 1;
+    // --gpus (or WS5_GPUS): devices of this node to spread matvecs and state refreshes over (default 1).
+    const char* gpus_env = std::getenv("WS5_GPUS");
+    const int gpus = std::max(1, args.count("--gpus") ? std::stoi(args["--gpus"]) : gpus_env && *gpus_env ? std::atoi(gpus_env) : 1);
     const std::string ddir = args.count("--decrypted-dir") ? args["--decrypted-dir"] : ".";
     std::vector<std::string> paths;
     {
@@ -2288,6 +2985,61 @@ int main(int argc, char* argv[])
         report["self_check"] = self_check(o);
         report["memory_after_keygen"] = memory_status();
 
+        // Peers: one thread per further GPU, each building its session (the primary's secret, its own keys), Jit and
+        // Ops in parallel; then peer_check.
+        std::unique_ptr<Fleet> fleet;
+        if (gpus > 1)
+        {
+            const int have = ws5::device_count();
+            if (have < gpus)
+                throw std::runtime_error("--gpus " + std::to_string(gpus) + " but " + std::to_string(have) + " devices");
+            const double tf = now_ms();
+            const ws5::PeerLinks links = ws5::enable_peer_links(session, gpus);
+            const double links_ms = now_ms() - tf;
+            fleet = std::make_unique<Fleet>();
+            for (int r = 1; r < gpus; r++)
+                fleet->peers.push_back(std::make_unique<Peer>(r));
+            std::vector<std::future<json>> made;
+            WaitAll<json> guard{made};
+            for (int r = 1; r < gpus; r++)
+            {
+                Peer& p = fleet->peer(r);
+                made.push_back(p.run([&p, &preset, &session, &o, gpus] {
+                    const double t = now_ms();
+                    p.session = ws5::peer_session(preset, session, gpus);
+                    p.jit = std::make_unique<ws5::Jit>(*p.session);
+                    p.ops.reset(new Ops{*p.session, *p.jit, o.slots, o.corrections});
+                    p.ops->sine_c = o.sine_c;
+                    p.ops->boot_fit = o.boot_fit;
+                    p.ops->self = &p;
+                    p.ops->rank = p.device();
+                    cudaDeviceProp pp;
+                    cudaGetDeviceProperties(&pp, p.device());
+                    return json{{"rank", p.device()}, {"gpu", pp.name}, {"keygen_ms", now_ms() - t},
+                                {"memory_after_keygen", memory_status()}};
+                }));
+            }
+            json peers = json::array();
+            for (auto& f : made)
+                peers.push_back(f.get());
+            o.fleet = fleet.get();
+            report["multi_gpu"] = {
+                {"gpus", gpus},
+                {"peers_ms", now_ms() - tf},
+                {"peers", peers},
+                {"peer_links", {{"can_access", links.can_access}, {"probe_bytes", links.probe_bytes},
+                                {"gbps_from_0", links.gbps_from_0}, {"gbps_to_0", links.gbps_to_0},
+                                {"ms", links_ms}}},
+                {"matvec_split", "each matvec's giant steps in contiguous ranges, one per device (rank r: giant steps "
+                                 "[r n / G, (r + 1) n / G)); every device copies x from GPU 0, forms its own hoisted "
+                                 "baby steps and its range's fused giant steps (its own just-in-time or pre-encoded "
+                                 "diagonals), rotates its sum into place; GPU 0 copies the G - 1 sums back and adds"},
+                {"state_split", "SSM state ciphertext k lives on rank k mod G: its scan update and its refresh run "
+                                "there, in place; GPU 0 sends each Mamba scan's inputs (dt x, B, C, z) and adds the "
+                                "ranks' y z sums"},
+                {"peer_check", peer_check(o, *fleet)}};
+        }
+
         const bool stack = mode == "stack";
         if (!stack && mode != "blocks")
             throw std::runtime_error("--mode is blocks or stack");
@@ -2319,11 +3071,11 @@ int main(int argc, char* argv[])
             for (size_t i : run)
             {
                 fx.push_back(&fixtures[i]);
-                blocks.push_back(make_block(fixtures[i], jit, o.slots));
+                blocks.push_back(make_block(fixtures[i], jit, o.slots, fleet.get()));
                 for (Diagonals* d : blocks.back()->matrices())
                 {
                     mats.push_back(d);
-                    weight_bytes += static_cast<double>(jit.bytes(*d->dev));
+                    weight_bytes += static_cast<double>(jit.bytes(*d->local.dev));
                     dtype_counts[ws5::dtype_name(d->pack.dtype)]++;
                 }
             }
@@ -2332,6 +3084,8 @@ int main(int argc, char* argv[])
                               {"matrices_by_dtype", dtype_counts}};
             if (!report.contains("jit_check"))
                 report["jit_check"] = jit_check(o, *mats.at(0));
+            if (fleet && !report["multi_gpu"].contains("shard_check"))
+                report["multi_gpu"]["shard_check"] = shard_check(o, *mats.at(0));
             double te = now_ms();
             std::vector<std::vector<CT>> real;
             for (const Fixture* f : fx)
@@ -2349,13 +3103,34 @@ int main(int argc, char* argv[])
                                      "state levels"}};
             prime.outs.clear();
 
+            // Every device pre-encodes the diagonals of its own giant steps, within its own memory, in parallel.
             json before = memory_status();
-            double budget = std::min(cache_gib, std::max(0.0, before["device_free_gib"].get<double>() +
-                                                                  before["pool_free_gib"].get<double>() - reserve_gib)) *
-                            1024.0 * 1024.0 * 1024.0;
-            rec["setup"] = setup(o, mats, budget);
-            rec["setup"]["memory_before"] = before;
-            rec["setup"]["memory_after"] = memory_status();
+            const int ranks = o.fleet_size();
+            std::vector<std::future<json>> peer_setups;
+            {
+                WaitAll<json> guard{peer_setups};
+                for (int r = 1; r < ranks; r++)
+                {
+                    Peer& p = fleet->peer(r);
+                    peer_setups.push_back(p.run([&p, r, ranks, mats, cache_gib, reserve_gib] {
+                        const json m0 = memory_status();
+                        json out = setup(*p.ops, r, ranks, mats, budget_for(cache_gib, reserve_gib));
+                        out["memory_before"] = m0;
+                        out["memory_after"] = memory_status();
+                        return out;
+                    }));
+                }
+                rec["setup"] = setup(o, 0, ranks, mats, budget_for(cache_gib, reserve_gib));
+                rec["setup"]["memory_before"] = before;
+                rec["setup"]["memory_after"] = memory_status();
+                if (ranks > 1)
+                {
+                    rec["setup"]["peers"] = json::array();
+                    for (auto& f : peer_setups)
+                        rec["setup"]["peers"].push_back(f.get());
+                }
+            }
+            rec["diagonal_footprint"] = footprint(o, mats);
 
             // The last online pass is the one recorded and decrypted; every pass's times are kept for their spread.
             PassResult online;

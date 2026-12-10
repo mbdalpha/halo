@@ -344,4 +344,103 @@ std::size_t Jit::scratch_bytes() const
     return impl_->vbuf_diagonals * impl_->slots * sizeof(double) + impl_->pbuf_words * sizeof(word);
 }
 
+int device_count()
+{
+    int n = 0;
+    cuda_check(cudaGetDeviceCount(&n), "cudaGetDeviceCount");
+    return n;
+}
+
+void use_device(int device) { cuda_check(cudaSetDevice(device), "cudaSetDevice"); }
+
+std::unique_ptr<Session> peer_session(const heongpu::CKKSBootstrappingPreset& preset, const Session& primary,
+                                      int devices)
+{
+    auto s = std::make_unique<Session>(preset, primary);
+    s->synchronize();
+    s->backend().share_pool(devices);
+    return s;
+}
+
+CT adopt(const Session& to, const CT& c, Copied& stats) { return to.adopt(c, stats.ms, stats.bytes); }
+
+// enable_peer_links turns on peer access between every pair of devices that has it (NVLink through NVSwitch on an
+// H100 SXM node), opens the primary's pool to the others, then times a 256 MiB copy from device 0 to each device and
+// back on a fresh stream.
+PeerLinks enable_peer_links(const Session& primary, int devices)
+{
+    PeerLinks l;
+    l.can_access.assign(devices, std::vector<int>(devices, 0));
+    l.gbps_from_0.assign(devices, 0.0);
+    l.gbps_to_0.assign(devices, 0.0);
+    int current = 0;
+    cuda_check(cudaGetDevice(&current), "cudaGetDevice");
+    for (int a = 0; a < devices; a++)
+    {
+        cuda_check(cudaSetDevice(a), "cudaSetDevice");
+        for (int b = 0; b < devices; b++)
+        {
+            if (a == b)
+                continue;
+            int can = 0;
+            cuda_check(cudaDeviceCanAccessPeer(&can, a, b), "cudaDeviceCanAccessPeer");
+            l.can_access[a][b] = can;
+            if (can)
+            {
+                const cudaError_t e = cudaDeviceEnablePeerAccess(b, 0);
+                if (e == cudaErrorPeerAccessAlreadyEnabled)
+                    cudaGetLastError();
+                else
+                    cuda_check(e, "cudaDeviceEnablePeerAccess");
+            }
+        }
+    }
+    cuda_check(cudaSetDevice(current), "cudaSetDevice");
+    primary.backend().share_pool(devices);
+    const std::size_t bytes = std::size_t(256) << 20;
+    l.probe_bytes = static_cast<double>(bytes);
+    std::vector<void*> buf(devices, nullptr);
+    for (int d = 0; d < devices; d++)
+    {
+        cuda_check(cudaSetDevice(d), "cudaSetDevice");
+        cuda_check(cudaMalloc(&buf[d], bytes), "cudaMalloc");
+        cuda_check(cudaMemset(buf[d], 0, bytes), "cudaMemset");
+    }
+    cuda_check(cudaSetDevice(0), "cudaSetDevice");
+    cudaStream_t st;
+    cudaEvent_t a, b;
+    cuda_check(cudaStreamCreateWithFlags(&st, cudaStreamNonBlocking), "cudaStreamCreate");
+    cudaEventCreate(&a);
+    cudaEventCreate(&b);
+    auto time_copy = [&](int dst, int src) {
+        float best = 1e30f;
+        for (int rep = 0; rep < 3; rep++)
+        {
+            cudaEventRecord(a, st);
+            cuda_check(cudaMemcpyPeerAsync(buf[dst], dst, buf[src], src, bytes, st), "cudaMemcpyPeerAsync");
+            cudaEventRecord(b, st);
+            cuda_check(cudaEventSynchronize(b), "cudaEventSynchronize");
+            float ms = 0;
+            cudaEventElapsedTime(&ms, a, b);
+            best = std::min(best, ms);
+        }
+        return static_cast<double>(bytes) / (best * 1e-3) / 1e9;
+    };
+    for (int d = 1; d < devices; d++)
+    {
+        l.gbps_from_0[d] = time_copy(d, 0);
+        l.gbps_to_0[d] = time_copy(0, d);
+    }
+    cudaEventDestroy(a);
+    cudaEventDestroy(b);
+    cudaStreamDestroy(st);
+    for (int d = 0; d < devices; d++)
+    {
+        cuda_check(cudaSetDevice(d), "cudaSetDevice");
+        cudaFree(buf[d]);
+    }
+    cuda_check(cudaSetDevice(current), "cudaSetDevice");
+    return l;
+}
+
 } // namespace ws5

@@ -17,6 +17,12 @@
 // then Permute. The ModUp depends only on the ciphertext, so rotate_hoisted runs it once for all of a matvec's baby
 // steps, through Cheddar's public ModSwitchHandler and Context calls in HRot's own order; each result equals HRot's
 // word for word (checked at setup). CHEDDAR_HOIST=0 rotates each baby step on its own instead.
+//
+// Several GPUs. Cheddar binds one device to each CPU thread, so a peer session is built on its own thread, after that
+// thread selects its device. It holds the primary session's secret (UserInterface's secret-import constructor, from
+// cheddar/patches/multi_device.patch) and its own evaluation keys, so a ciphertext copied between the two devices
+// (adopt) decrypts and evaluates on either. Cheddar allocates from RMM's stream-ordered pool, which other devices may
+// read only once the pool grants them access (share_pool); peer access between contexts does not cover it.
 #pragma once
 
 #include <cuda_runtime.h>
@@ -34,6 +40,8 @@
 #include <utility>
 #include <vector>
 
+#include <rmm/mr/device/binning_memory_resource.hpp>
+#include <rmm/mr/device/cuda_async_memory_resource.hpp>
 #include <rmm/mr/device/cuda_memory_resource.hpp>
 #include <rmm/mr/device/per_device_resource.hpp>
 
@@ -172,6 +180,10 @@ struct Backend
     std::unique_ptr<cheddar::UserInterface<word>> ui;
     std::unique_ptr<GpuEncoder> enc;
     int slots = 0, in_level = 0, out_level = 0;
+    // The device this backend's context lives on (the constructing thread's), and the stream-ordered pool behind its
+    // allocations (Cheddar's MemoryPool bins over an RMM cuda_async_memory_resource).
+    int device = 0;
+    cudaMemPool_t pool = nullptr;
     // Cheddar's HRot(k) as a left rotation by rot_sign * k (probed at setup).
     int rot_sign = 1;
     std::set<int> rot_keys;
@@ -192,8 +204,10 @@ struct Backend
     // from free device memory, so the pool shrank it run by run (26.8, 22.2, 17.7 GiB over the three blocks).
     mutable rmm::mr::cuda_memory_resource exact;
 
-    explicit Backend(const CKKSBootstrappingPreset& preset)
+    // primary: a backend on another device whose secret this one takes (a peer); null samples a new secret.
+    explicit Backend(const CKKSBootstrappingPreset& preset, const Backend* primary = nullptr)
     {
+        cudaGetDevice(&device);
         const nlohmann::json& j = preset.param;
         auto words = [&](const char* key) {
             std::vector<word> out;
@@ -223,7 +237,11 @@ struct Backend
                                   j.value("log_message_ratio", 5), j.value("num_double_angle", 3),
                                   j.value("initial_K", 2), j.value("stc_first", false));
         ctx = cheddar::BootContext<word>::Create(*param, bp);
-        ui = std::make_unique<cheddar::UserInterface<word>>(ctx);
+        using Bins = rmm::mr::binning_memory_resource<rmm::mr::cuda_async_memory_resource>;
+        if (auto* bins = dynamic_cast<Bins*>(rmm::mr::get_current_device_resource()))
+            pool = bins->get_upstream()->pool_handle();
+        ui = primary ? std::make_unique<cheddar::UserInterface<word>>(ctx, *primary->ui)
+                     : std::make_unique<cheddar::UserInterface<word>>(ctx);
         slots = param->degree_ / 2;
         in_level = ctx->boot_param_.GetInputLevel();
         out_level = ctx->boot_param_.GetEndLevel();
@@ -325,6 +343,63 @@ struct Backend
         auto view = coeffs.View();
         ctx->ntt_handler_.INTTAndMultConst(view, np, pt.ConstView(), ninv_dv.ConstView());
         return enc->slots(coeffs.mx_.data(), pt.GetScale(), primes, cheddar::gpu::stream());
+    }
+
+    // share_pool lets each other device of the first `devices` read and write this device's pool (copies and kernels
+    // across devices need it); a device that cannot reach this one directly is an error.
+    void share_pool(int devices) const
+    {
+        if (!pool)
+            throw std::runtime_error("cheddar session: Cheddar's device resource is not the expected RMM pool");
+        for (int d = 0; d < devices; d++)
+        {
+            if (d == device)
+                continue;
+            int can = 0;
+            cudaDeviceCanAccessPeer(&can, d, device);
+            if (!can)
+                throw std::runtime_error("cheddar session: device " + std::to_string(d) + " cannot reach device " +
+                                         std::to_string(device) + " directly");
+            cudaMemAccessDesc desc{};
+            desc.location.type = cudaMemLocationTypeDevice;
+            desc.location.id = d;
+            desc.flags = cudaMemAccessFlagsProtReadWrite;
+            const cudaError_t e = cudaMemPoolSetAccess(pool, &desc, 1);
+            if (e != cudaSuccess)
+                throw std::runtime_error(std::string("cheddar session: cudaMemPoolSetAccess: ") + cudaGetErrorString(e));
+        }
+    }
+
+    // adopt returns a copy on this backend's device of src, a ciphertext of the backend on src_device that no thread is
+    // still writing. The copy runs on this thread's stream, peer to peer (NVLink when peer access is enabled), and is
+    // complete on return; ms is its device time and bytes its size.
+    std::shared_ptr<const Ct> adopt(const Ct& src, int src_device, double& ms, double& bytes) const
+    {
+        if (src.HasRx())
+            throw std::runtime_error("cheddar session: adopt of a ciphertext that is not relinearized");
+        auto out = std::make_shared<Ct>(src.GetNP());
+        out->SetScale(src.GetScale());
+        out->SetNumSlots(src.GetNumSlots());
+        const cudaStream_t st = cheddar::gpu::stream();
+        cudaEvent_t start, stop;
+        cudaEventCreate(&start);
+        cudaEventCreate(&stop);
+        cudaEventRecord(start, st);
+        const std::size_t b = src.bx_.size() * sizeof(word), a = src.ax_.size() * sizeof(word);
+        cudaError_t e1 = cudaMemcpyPeerAsync(out->bx_.data(), device, src.bx_.data(), src_device, b, st);
+        cudaError_t e2 = cudaMemcpyPeerAsync(out->ax_.data(), device, src.ax_.data(), src_device, a, st);
+        cudaEventRecord(stop, st);
+        cudaError_t e3 = cudaEventSynchronize(stop);
+        float t = 0;
+        cudaEventElapsedTime(&t, start, stop);
+        cudaEventDestroy(start);
+        cudaEventDestroy(stop);
+        for (cudaError_t e : {e1, e2, e3})
+            if (e != cudaSuccess)
+                throw std::runtime_error(std::string("cheddar session: peer copy failed: ") + cudaGetErrorString(e));
+        ms = t;
+        bytes = static_cast<double>(a + b);
+        return out;
     }
 
     // at returns c at level lvl (itself when it is there already).
@@ -674,6 +749,9 @@ template <Scheme S> class SessionCiphertext
     SessionCiphertext operator+(double c) const { return wrap(b_->add(*ct(), c)); }
     SessionCiphertext operator-(double c) const { return *this + (-c); }
 
+    // backend is the session this ciphertext belongs to.
+    detail::Backend* backend() const { return b_; }
+
   private:
     SessionCiphertext wrap(std::shared_ptr<const Ct> c) const { return {Raw{std::move(c)}, b_}; }
     std::shared_ptr<const Ct> ct() const { return b_->resolve(raw_); }
@@ -715,6 +793,22 @@ template <Scheme S> class HESession
     explicit HESession(const CKKSBootstrappingPreset& preset)
         : b_(std::make_unique<detail::Backend>(preset)), enc_{b_.get()}, ops_{b_.get()}
     {
+    }
+
+    // A peer session on the calling thread's device, under primary's secret key.
+    HESession(const CKKSBootstrappingPreset& preset, const HESession& primary)
+        : b_(std::make_unique<detail::Backend>(preset, primary.b_.get())), enc_{b_.get()}, ops_{b_.get()}
+    {
+    }
+
+    // adopt returns c, a settled ciphertext of another session, copied to this session's device (see Backend::adopt).
+    CT adopt(const CT& c, double& ms, double& bytes) const
+    {
+        if (c.ciphertext().pending)
+            throw std::runtime_error("cheddar session: adopt of a ciphertext with a pending rescale");
+        if (c.backend() == b_.get())
+            return c;
+        return {Raw{b_->adopt(*c.ciphertext().ct, c.backend()->device, ms, bytes)}, b_.get()};
     }
 
     void synchronize() const { cudaDeviceSynchronize(); }

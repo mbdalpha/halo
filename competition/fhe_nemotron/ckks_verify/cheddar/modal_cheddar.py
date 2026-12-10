@@ -2,15 +2,23 @@
 
     modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::bench
     modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::verify --spec "<verify_ckks_blocks args>" \
-        [--variants "nohoist:CHEDDAR_HOIST=0;hoisted:CHEDDAR_HOIST=1"]
+        [--variants "nohoist:CHEDDAR_HOIST=0;hoisted:CHEDDAR_HOIST=1"] [--gpus 4 --timeout 1200]
+    modal run competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py::build_check
 
 ``bench`` times Cheddar's primitives and measures its bootstrap's precision (cheddar_bench.cpp), one process per
 parameter file, and writes results/ckks/cheddar_primitives_h100.json. ``verify`` runs verify_ckks_blocks with the
 HEonGPU verifier (gpu/ws5_gpu_verify.cpp) built against session/heongpu/heongpu.hpp, Cheddar under HEonGPU's session
 API, on fixtures that gpu/modal_gpu.py exported to the ws5-ckks-fixtures volume (``spec`` names them with
 --fixtures-from; the volume is mounted read-only). ``variants`` runs the spec once per variant, one after another in the
-same container, each with its own environment and tag (an A/B on one GPU). Strictly one GPU container at a time:
-nothing here fans out.
+same container, each with its own environment and tag (an A/B on one GPU). ``gpus`` asks for a node with that many
+H100s (``gpu="H100!:<n>"``: the ! stops Modal from filling the request with H200s, which it did once for H100:4); the
+verifier spreads over them when the spec (--gpus) or a variant (WS5_GPUS) says so, and the container stops before any
+work if its GPUs are not H100s.
+Strictly one GPU container at a time: nothing here fans out.
+
+Cheddar is built with cheddar/patches/multi_device.patch: its process-wide statics become per thread (one thread per
+device) and UserInterface gains a constructor that takes another device's secret, so peer sessions share one key.
+``build_check`` builds the image and lists the binaries on a CPU container, so compile errors cost no GPU time.
 """
 
 from __future__ import annotations
@@ -19,6 +27,7 @@ import json
 import os
 import shlex
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -37,9 +46,11 @@ image = (
     modal.Image.from_registry(CUDA_IMAGE, add_python="3.12")
     .apt_install("git", "build-essential", "libgmp-dev", "wget")
     .pip_install("cmake>=3.24,<4", "ninja", "numpy")
+    .add_local_file(str(_HERE / "patches" / "multi_device.patch"), "/ws5patches/multi_device.patch", copy=True)
     .run_commands(
         "git clone https://github.com/scale-snu/cheddar-fhe.git /cheddar",
         f"cd /cheddar && git checkout {CHEDDAR_COMMIT}",
+        "cd /cheddar && git apply /ws5patches/multi_device.patch",
         "cd /cheddar && cmake -S . -B build -G Ninja -D CMAKE_BUILD_TYPE=Release -D CMAKE_CUDA_ARCHITECTURES=90 "
         "-D BUILD_UNITTEST=OFF && cmake --build build --target cheddar -j 16",
         f"mkdir -p /ws5json {PARAM_DIR} && wget -q {JSON_HPP} -O /ws5json/json.hpp && cp /cheddar/parameters/*.json {PARAM_DIR}/",
@@ -59,14 +70,29 @@ image = (
     .add_local_dir(str(_PKG), _REMOTE_PKG, ignore=["results/**", "writeup/**", "eval_data_prereg/**", "**/__pycache__/**"])
 )
 fixtures = modal.Volume.from_name("ws5-ckks-fixtures").read_only()
-app = modal.App("ws5-cheddar", image=image)
+# WS5_MODAL_APP names the app (its billing line), so runs of different work on this file stay apart.
+app = modal.App(os.environ.get("WS5_MODAL_APP", "ws5-cheddar"), image=image)
 # The next-token check reads token text from the fixtures' head.json; nothing here needs the Hub.
 ENV = {"CHEDDAR_PARAM_DIR": PARAM_DIR, "HF_HUB_OFFLINE": "1"}
 
 
 def _smi() -> str:
-    return subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
-                          capture_output=True, text=True).stdout.strip()
+    """One GPU's name, driver and memory, with the count when the container has several."""
+    lines = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
+                           capture_output=True, text=True).stdout.strip().splitlines()
+    return f"{len(lines)}x {lines[0]}" if len(lines) > 1 else (lines[0] if lines else "no GPU")
+
+
+@app.function(cpu=2, timeout=600)
+def build_check() -> str:
+    return subprocess.run("ls -la /cheddar/build/ws5/cheddar/ && nm -C /cheddar/build/libcheddar.a 2>/dev/null | "
+                          "grep -c 'UserInterface.*UserInterface' || true", shell=True, capture_output=True,
+                          text=True).stdout
+
+
+@app.local_entrypoint()
+def build() -> None:
+    print(build_check.remote())
 
 
 @app.function(gpu="H100", timeout=1800)
@@ -134,11 +160,34 @@ def _variants(spec: str, variants: str) -> list[tuple[str, str, dict[str, str]]]
     return runs
 
 
+def _runs(spec: str, variants: str) -> list[tuple[str, str, dict[str, str]]]:
+    """_variants of each spec in ``spec`` (several separated by ' ;; ' run one after another in the container)."""
+    return [run for one in spec.split(" ;; ") if one.strip() for run in _variants(one.strip(), variants)]
+
+
+def _tail_progress(out_dir: Path, stop: threading.Event) -> None:
+    """Print each verifier log's per-layer progress ([gpu] lines) and errors as they appear, so a stuck multi-GPU run
+    shows in the ``modal run`` output and can be stopped before its timeout."""
+    seen: dict[Path, int] = {}
+    while not stop.wait(10):
+        for path in out_dir.glob("verifier_*.log"):
+            text = path.read_text(errors="replace")
+            for line in text[seen.get(path, 0):].splitlines():
+                if line.startswith("[gpu]") or "ERROR" in line or "error" in line:
+                    print(f"[{path.stem}] {line}", flush=True)
+            seen[path] = len(text)
+
+
 @app.function(gpu="H100", cpu=8, memory=98304, timeout=3600, volumes={"/fix": fixtures})
-def run_verify(spec: str, params: str, variants: str = "") -> dict[str, str]:
+def run_verify(spec: str, params: str, variants: str = "", expect_gpu: str = "") -> dict[str, str]:
+    if expect_gpu and expect_gpu not in _smi():
+        raise RuntimeError(f"asked for {expect_gpu} GPUs, got {_smi()}")
     out_dir = Path("/tmp/ckks_out")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stop = threading.Event()
+    threading.Thread(target=_tail_progress, args=(out_dir, stop), daemon=True).start()
     logs = {}
-    for tag, args, extra in _variants(spec, variants):
+    for tag, args, extra in _runs(spec, variants):
         cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary",
                "/cheddar/build/ws5/cheddar/cheddar_verify", "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir),
                *shlex.split(args)]
@@ -148,6 +197,7 @@ def run_verify(spec: str, params: str, variants: str = "") -> dict[str, str]:
         logs[f"modal_{tag}.log"] = (
             f"$ {shlex.join(cmd)}\nCHEDDAR_PARAMS={params or '(preset default)'} {extra}\nexit={proc.returncode} "
             f"({time.time() - t0:.0f} s)\n--- stdout ---\n{proc.stdout[-20000:]}\n--- stderr ---\n{proc.stderr[-20000:]}")
+    stop.set()
     files = {p.name: p.read_text() for p in out_dir.glob("*") if p.is_file()} if out_dir.exists() else {}
     files.update(logs)
     files["nvidia_smi"] = _smi()
@@ -155,20 +205,25 @@ def run_verify(spec: str, params: str, variants: str = "") -> dict[str, str]:
 
 
 @app.local_entrypoint()
-def verify(spec: str, params: str = "", variants: str = "", dest: str = str(_PKG / "results" / "ckks")) -> None:
-    """One GPU container running verify_ckks_blocks on exported fixtures (``spec`` needs --fixtures-from and --tag),
-    once per variant."""
-    runs = _variants(spec, variants)
+def verify(spec: str, params: str = "", variants: str = "", dest: str = str(_PKG / "results" / "ckks"), gpus: int = 1,
+           timeout: int = 3600) -> None:
+    """One GPU container (``gpus`` H100s of one node) running verify_ckks_blocks on exported fixtures (``spec`` needs
+    --fixtures-from and --tag), once per variant. ``timeout`` caps the container's seconds."""
+    runs = _runs(spec, variants)
+    fn = run_verify.with_options(gpu=f"H100!:{gpus}" if gpus > 1 else "H100!", cpu=2 * gpus + 8 if gpus > 1 else 8,
+                                 timeout=timeout)
     t0 = time.time()
-    files = run_verify.remote(spec, params, variants)
-    print(f"[ledger] cheddar verify {', '.join(tag for tag, _, _ in runs)}: H100 container {time.time() - t0:.0f} s")
+    files = fn.remote(spec, params, variants, "H100")
+    print(f"[ledger] cheddar verify {', '.join(tag for tag, _, _ in runs)}: {gpus}x H100 container "
+          f"{time.time() - t0:.0f} s")
     smi = files.pop("nvidia_smi")
     dest_path = Path(dest)
     dest_path.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         if name.startswith("receipt_"):
             receipt = json.loads(text)
-            receipt["host"]["runner"] = f"Modal container gpu=H100 ({smi}), cpu=8"
+            receipt["host"]["runner"] = (f"Modal container gpu=H100!{f':{gpus}' if gpus > 1 else ''} ({smi}), "
+                                         f"cpu={2 * gpus + 8 if gpus > 1 else 8}")
             text = json.dumps(receipt, indent=2) + "\n"
         (dest_path / name).write_text(text)
         print(f"wrote {dest_path / name}")
