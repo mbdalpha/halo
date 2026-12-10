@@ -28,10 +28,17 @@ DEFAULT_USABLE_LEVELS_PER_REFRESH = 11
 
 VALID_BLOCK_TYPES = ("mamba", "mlp", "attention")
 VALID_MAMBA_DECAY_MODES = ("poly_selective", "static")
-VALID_ATTN_MODES = ("bounded_poly_exp", "power_relu2", "pow_exp")
-# How attention divides by its row sum Z: a Chebyshev 1/Z, or a plaintext 1/(a_h + b_h * n) of the public count n of
-# keys the row may attend to (no division in the circuit).
-VALID_ATTN_NORM_MODES = ("poly_inv", "static_count")
+VALID_ATTN_MODES = ("bounded_poly_exp", "power_relu2", "pow_exp", "sq_poly")
+# sq_poly weighs a key by g(u)^2, never negative for any input; g approximates the kernel's square root.
+VALID_SQ_POLY_KERNELS = ("affine", "relu", "exp")
+# u = s - m_h, or s - s_first - m_h with s_first the row's score on its first allowed key.
+VALID_ATTN_SHIFT_MODES = ("static", "first_key")
+# How attention divides by its row sum Z: a Chebyshev 1/Z, a plaintext 1/(a_h + b_h * n) of the public count n of
+# keys the row may attend to (no division in the circuit), count_inv, a Chebyshev 1/z of z = Z / (a_h + b_h * n)
+# rescaled by that plaintext factor, or staged (sq_poly only): t = g / (a_h + b_h * n), then per squaring t = t^2 and
+# t = t / sum(t) by a per-stage Chebyshev 1/z, so every divisor is the sum of squares of a near-distribution, inside
+# [1/n, 1] however far the logits spread.
+VALID_ATTN_NORM_MODES = ("poly_inv", "static_count", "count_inv", "staged")
 # The circuit's op families, each named by the polynomial module that implements it (patch_student.op_family).
 OP_FAMILIES = ("mlp", "norm", "attn", "mamba_silu", "mamba_norm", "mamba_decay")
 
@@ -448,7 +455,12 @@ class MambaDecayPolyConfig:
 class AttentionPolyConfig:
     """``pow_exp`` weighs a key by ``(1 + (s - m)/n)^n`` with ``n = exp_deg`` a power of two: ``log2 n`` squarings,
     never negative, and inside ``[0, 1]`` for ``s - m`` in ``[-2n, 0]``. ``exp_cheb_coeffs`` holds the same polynomial
-    in the Chebyshev basis on ``[-B, 0]``. ``norm_mode`` says how the row is divided by its sum (``VALID_ATTN_NORM_MODES``)."""
+    in the Chebyshev basis on ``[-B, 0]``. ``sq_poly`` weighs a key by ``g_h(u)^(2^squarings)``, never negative, with
+    ``g_h`` a per-head Chebyshev series of degree ``exp_deg`` on ``[g_lo_h, g_hi_h]`` and ``u`` set by ``shift_mode``;
+    ``kernel`` (``VALID_SQ_POLY_KERNELS``) names its target: ``affine`` ``u^2``, ``relu`` ``max(u, 0)^2`` (one
+    squaring each) and ``exp`` ``exp(u)`` from ``g ~ exp(u / 2^squarings)``. ``norm_mode`` says how the row is divided
+    by its sum (``VALID_ATTN_NORM_MODES``), refined by ``inv_newton`` Newton steps ``y (2 - z y)``; ``staged`` keeps
+    one ``1/z`` series per squaring and head in ``stage_lo``, ``stage_hi`` and ``stage_coeffs``."""
 
     mode: str = "bounded_poly_exp"
     shift_m: list[float] = field(default_factory=list)
@@ -462,6 +474,26 @@ class AttentionPolyConfig:
     norm_mode: str = "poly_inv"
     z_intercept: list[float] = field(default_factory=list)
     z_slope: list[float] = field(default_factory=list)
+    inv_newton: int = 0
+    kernel: str = ""
+    squarings: int = 1
+    shift_mode: str = "static"
+    g_lo: list[float] = field(default_factory=list)
+    g_hi: list[float] = field(default_factory=list)
+    g_coeffs: list[list[float]] = field(default_factory=list)
+    stage_lo: list[list[float]] = field(default_factory=list)
+    stage_hi: list[list[float]] = field(default_factory=list)
+    stage_coeffs: list[list[list[float]]] = field(default_factory=list)
+
+    @property
+    def counts_keys(self) -> bool:
+        """Whether the row scale ``1/(a_h + b_h n)`` of the public key count enters the normalization."""
+        return self.norm_mode in ("static_count", "count_inv", "staged")
+
+    @property
+    def fits_inverse(self) -> bool:
+        """Whether a Chebyshev ``1/z`` (``inv_*``) enters the normalization."""
+        return self.norm_mode in ("poly_inv", "count_inv")
 
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -479,6 +511,19 @@ class AttentionPolyConfig:
             data["norm_mode"] = str(self.norm_mode)
             data["z_intercept"] = [float(v) for v in self.z_intercept]
             data["z_slope"] = [float(v) for v in self.z_slope]
+        if self.inv_newton:
+            data["inv_newton"] = int(self.inv_newton)
+        if self.mode == "sq_poly":
+            data["kernel"] = str(self.kernel)
+            data["squarings"] = int(self.squarings)
+            data["shift_mode"] = str(self.shift_mode)
+            data["g_lo"] = [float(v) for v in self.g_lo]
+            data["g_hi"] = [float(v) for v in self.g_hi]
+            data["g_coeffs"] = [[float(c) for c in row] for row in self.g_coeffs]
+        if self.norm_mode == "staged":
+            data["stage_lo"] = [[float(v) for v in row] for row in self.stage_lo]
+            data["stage_hi"] = [[float(v) for v in row] for row in self.stage_hi]
+            data["stage_coeffs"] = [[[float(c) for c in head] for head in stage] for stage in self.stage_coeffs]
         return data
 
     @classmethod
@@ -502,6 +547,16 @@ class AttentionPolyConfig:
             norm_mode=str(data.get("norm_mode", "poly_inv")),
             z_intercept=[float(v) for v in data.get("z_intercept", [])],
             z_slope=[float(v) for v in data.get("z_slope", [])],
+            inv_newton=int(data.get("inv_newton", 0)),
+            kernel=str(data.get("kernel", "")),
+            squarings=int(data.get("squarings", 1)),
+            shift_mode=str(data.get("shift_mode", "static")),
+            g_lo=[float(v) for v in data.get("g_lo", [])],
+            g_hi=[float(v) for v in data.get("g_hi", [])],
+            g_coeffs=[[float(c) for c in row] for row in data.get("g_coeffs", [])],
+            stage_lo=[[float(v) for v in row] for row in data.get("stage_lo", [])],
+            stage_hi=[[float(v) for v in row] for row in data.get("stage_hi", [])],
+            stage_coeffs=[[[float(c) for c in head] for head in stage] for stage in data.get("stage_coeffs", [])],
         )
 
     def validate(self, ctx: str = "attn") -> None:
@@ -509,23 +564,35 @@ class AttentionPolyConfig:
             raise ValueError(f"{ctx}: invalid mode {self.mode!r}, expected one of {VALID_ATTN_MODES}")
         if self.norm_mode not in VALID_ATTN_NORM_MODES:
             raise ValueError(f"{ctx}: invalid norm_mode {self.norm_mode!r}, expected one of {VALID_ATTN_NORM_MODES}")
+        if self.shift_mode not in VALID_ATTN_SHIFT_MODES:
+            raise ValueError(f"{ctx}: invalid shift_mode {self.shift_mode!r}, expected one of {VALID_ATTN_SHIFT_MODES}")
+        if self.inv_newton < 0:
+            raise ValueError(f"{ctx}: inv_newton must be >= 0, got {self.inv_newton}")
         if not (math.isfinite(self.logit_range_B) and self.logit_range_B > 0.0):
             raise ValueError(f"{ctx}: logit_range_B must be finite > 0, got {self.logit_range_B}")
-        if self.exp_deg < 0 or len(self.exp_cheb_coeffs) != self.exp_deg + 1:
-            raise ValueError(f"{ctx}: exp_cheb_coeffs length must equal exp_deg + 1 ({self.exp_deg + 1})")
-        if self.mode == "pow_exp" and (self.exp_deg < 2 or self.exp_deg & (self.exp_deg - 1)):
-            raise ValueError(f"{ctx}: pow_exp needs exp_deg a power of two >= 2, got {self.exp_deg}")
-        if not all(math.isfinite(c) for c in self.exp_cheb_coeffs):
-            raise ValueError(f"{ctx}: non-finite exp_cheb_coeffs")
         h = len(self.shift_m)
         if h == 0 or not all(math.isfinite(m) for m in self.shift_m):
             raise ValueError(f"{ctx}: shift_m must be non-empty and finite")
-        if self.norm_mode == "static_count":
+        if self.mode == "sq_poly":
+            self._validate_sq_poly(ctx, h)
+        else:
+            if self.shift_mode != "static":
+                raise ValueError(f"{ctx}: shift_mode {self.shift_mode!r} needs mode 'sq_poly'")
+            if self.exp_deg < 0 or len(self.exp_cheb_coeffs) != self.exp_deg + 1:
+                raise ValueError(f"{ctx}: exp_cheb_coeffs length must equal exp_deg + 1 ({self.exp_deg + 1})")
+            if self.mode == "pow_exp" and (self.exp_deg < 2 or self.exp_deg & (self.exp_deg - 1)):
+                raise ValueError(f"{ctx}: pow_exp needs exp_deg a power of two >= 2, got {self.exp_deg}")
+            if not all(math.isfinite(c) for c in self.exp_cheb_coeffs):
+                raise ValueError(f"{ctx}: non-finite exp_cheb_coeffs")
+        if self.counts_keys:
             if len(self.z_intercept) != h or len(self.z_slope) != h:
-                raise ValueError(f"{ctx}: static_count needs {h} z_intercept and z_slope entries")
+                raise ValueError(f"{ctx}: {self.norm_mode} needs {h} z_intercept and z_slope entries")
             for idx, (a, b) in enumerate(zip(self.z_intercept, self.z_slope)):
                 if not (math.isfinite(a) and math.isfinite(b) and a > 0.0 and b >= 0.0):
-                    raise ValueError(f"{ctx}[head {idx}]: static_count needs a > 0 and b >= 0, got a={a}, b={b}")
+                    raise ValueError(f"{ctx}[head {idx}]: {self.norm_mode} needs a > 0 and b >= 0, got a={a}, b={b}")
+        if self.norm_mode == "staged":
+            self._validate_stages(ctx, h)
+        if not self.fits_inverse:
             return
         if self.inv_deg < 0:
             raise ValueError(f"{ctx}: inv_deg must be >= 0, got {self.inv_deg}")
@@ -543,6 +610,36 @@ class AttentionPolyConfig:
                 raise ValueError(f"{ctx}[head {idx}]: inv_cheb_coeffs length != {self.inv_deg + 1}")
             if not all(math.isfinite(c) for c in self.inv_cheb_coeffs[idx]):
                 raise ValueError(f"{ctx}[head {idx}]: non-finite inv_cheb_coeffs")
+
+    def _validate_stages(self, ctx: str, h: int) -> None:
+        if self.mode != "sq_poly":
+            raise ValueError(f"{ctx}: norm_mode 'staged' needs mode 'sq_poly'")
+        stages = (self.stage_lo, self.stage_hi, self.stage_coeffs)
+        if any(len(x) != self.squarings for x in stages) or any(len(row) != h for x in stages for row in x):
+            raise ValueError(f"{ctx}: staged needs {self.squarings} stages x {h} heads of stage_lo, stage_hi, stage_coeffs")
+        for j in range(self.squarings):
+            for idx in range(h):
+                lo, hi, coeffs = self.stage_lo[j][idx], self.stage_hi[j][idx], self.stage_coeffs[j][idx]
+                if not (math.isfinite(lo) and math.isfinite(hi) and 0.0 < lo < hi):
+                    raise ValueError(f"{ctx}[stage {j}, head {idx}]: requires 0 < stage_lo < stage_hi, got [{lo}, {hi}]")
+                if len(coeffs) != self.inv_deg + 1 or not all(math.isfinite(c) for c in coeffs):
+                    raise ValueError(f"{ctx}[stage {j}, head {idx}]: stage_coeffs needs {self.inv_deg + 1} finite values")
+
+    def _validate_sq_poly(self, ctx: str, h: int) -> None:
+        if self.kernel not in VALID_SQ_POLY_KERNELS:
+            raise ValueError(f"{ctx}: invalid kernel {self.kernel!r}, expected one of {VALID_SQ_POLY_KERNELS}")
+        if self.exp_deg < 1 or self.squarings < 1:
+            raise ValueError(f"{ctx}: sq_poly needs exp_deg >= 1 and squarings >= 1, got {self.exp_deg}, {self.squarings}")
+        if len(self.g_lo) != h or len(self.g_hi) != h or len(self.g_coeffs) != h:
+            raise ValueError(f"{ctx}: sq_poly needs {h} g_lo, g_hi and g_coeffs entries")
+        for idx in range(h):
+            lo, hi = self.g_lo[idx], self.g_hi[idx]
+            if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
+                raise ValueError(f"{ctx}[head {idx}]: sq_poly requires g_lo < g_hi, got [{lo}, {hi}]")
+            if len(self.g_coeffs[idx]) != self.exp_deg + 1:
+                raise ValueError(f"{ctx}[head {idx}]: g_coeffs length != {self.exp_deg + 1}")
+            if not all(math.isfinite(c) for c in self.g_coeffs[idx]):
+                raise ValueError(f"{ctx}[head {idx}]: non-finite g_coeffs")
 
 
 @dataclass
@@ -826,6 +923,29 @@ def norm_ckks_levels(deg: int, newton_steps: int = 0) -> int:
     return poly_ckks_depth(deg) + 3 * newton_steps + 1
 
 
+def attention_kernel_levels(attn: AttentionPolyConfig) -> tuple[int, int]:
+    """``(kernel, normalization)`` CKKS levels of one attention layer's softmax replacement.
+
+    The older modes keep their historical count: the kernel's polynomial depth, and the depth of the ``1/Z`` series (or
+    one plaintext multiply for ``static_count``). ``sq_poly`` counts every level on the path: ``g``'s depth (an affine
+    ``g`` folds its scale into ``q_proj``: none) plus the square; then the plaintext count scale (``count_inv``), the
+    ``1/z`` series, 2 per Newton step and the final multiply of the weights by ``1/Z``. Subtracting the first key's score
+    (``first_key``) costs none: that key sits in the plaintext prefix, so its score is a plaintext-weight inner product
+    computed beside ``q k^T``. ``staged`` moves the squarings into the normalization: the count scale, then per stage
+    the square, the ``1/z`` series, 2 per Newton step and the multiply."""
+    if attn.mode != "sq_poly":
+        inv_l = 1 if attn.norm_mode == "static_count" else poly_ckks_depth(attn.inv_deg)
+        return poly_ckks_depth(attn.exp_deg), inv_l
+    g_l = 0 if attn.exp_deg <= 1 else poly_ckks_depth(attn.exp_deg)
+    if attn.norm_mode == "staged":
+        return g_l, 1 + attn.squarings * (2 + poly_ckks_depth(attn.inv_deg) + 2 * attn.inv_newton)
+    kernel_l = g_l + attn.squarings
+    if attn.norm_mode == "static_count":
+        return kernel_l, 1
+    count_l = 1 if attn.counts_keys else 0
+    return kernel_l, count_l + poly_ckks_depth(attn.inv_deg) + 2 * attn.inv_newton + 1
+
+
 def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
     """Compute exact per-layer and total CKKS multiplicative levels and estimated refreshes/token.
 
@@ -905,9 +1025,7 @@ def compute_ckks_budget(cfg: FHECircuitConfig) -> dict[str, Any]:
             pre_norm_l = norm_ckks_levels(layer.norm.deg, layer.norm.newton_steps)
             qkv_proj_l = 1
             qk_matmul_l = 1
-            exp_l = poly_ckks_depth(layer.attn.exp_deg)
-            # A static_count row scale is one plaintext multiply.
-            inv_l = 1 if layer.attn.norm_mode == "static_count" else poly_ckks_depth(layer.attn.inv_deg)
+            exp_l, inv_l = attention_kernel_levels(layer.attn)
             av_matmul_l = 1
             o_proj_l = 1
             total_l = pre_norm_l + qkv_proj_l + qk_matmul_l + exp_l + inv_l + av_matmul_l + o_proj_l

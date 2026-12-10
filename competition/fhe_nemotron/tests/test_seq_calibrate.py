@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import torch
 
@@ -21,6 +22,7 @@ from competition.fhe_nemotron.seq_calibrate import (  # noqa: E402
     domain_round_robin,
     norm_poly,
 )
+from competition.fhe_nemotron import poly_ops  # noqa: E402
 from competition.fhe_nemotron.poly_ops import PlaintextPrefix  # noqa: E402
 from competition.fhe_nemotron.schema import eval_chebyshev_torch  # noqa: E402
 from competition.fhe_nemotron.tests.test_poly_ops import _stock_nemotron_h, _StockNemotronHRMSNorm  # noqa: E402
@@ -125,6 +127,130 @@ class TestSequentialCalibration(unittest.TestCase):
         self.assertIn({"domain": "tables", "i": 0}, picked)
         self.assertEqual(picked, domain_round_robin(rows, 6, seed=3))
         self.assertEqual(len(domain_round_robin(rows, 100, seed=3)), len(rows))
+
+
+# (sq_poly kernel spec, levels of the kernel, levels of the row normalization): g's depth (an affine g folds into
+# q_proj) plus its squarings; count_inv is the plaintext count scale, the degree-7 1/z, 2 per Newton step and the final
+# multiply; staged is the count scale, then per squaring the square, the 1/z, its Newton step and the multiply.
+SQ_POLY = (
+    ("attn_kernel:affine", 1, 1 + 3 + 2 + 1),
+    ("attn_kernel:relu,attn_deg:15", 5, 7),
+    ("attn_kernel:exp,attn_deg:15", 5, 7),
+    ("attn_kernel:exp,attn_deg:7,attn_sq:4", 7, 7),
+    ("attn_kernel:exp,attn_deg:7,attn_sq:4,attn_norm:staged", 3, 1 + 4 * (1 + 3 + 2 + 1)),
+)
+SQ_NORM = "attn:sq_poly,attn_norm:count_inv,attn_inv_deg:7,attn_newton:1,prefix:2"
+
+
+class TestSquaredPolynomialAttention(unittest.TestCase):
+    def test_every_design_is_finite_reproducible_from_json_and_counted(self) -> None:
+        """The whole circuit polynomial (attention included) at alpha=1 with no clamp: finite logits, the saved config
+        reproduces them on fresh weights, and the budget counts the attention levels."""
+        for kernel, kernel_levels, norm_levels in SQ_POLY:
+            with self.subTest(kernel=kernel):
+                model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+                fresh = copy.deepcopy(model)
+                ids, mask = _rows()
+                spec = CalibrationSpec.parse(f"norm:soft,norm_deg:7,norm_newton:1,act:lsq,{SQ_NORM},{kernel}")
+                ctrl, sites = calibrate_circuit(model, spec, ids, mask)
+                self.assertIn("attn", {rec["family"] for rec in sites.values()})
+                with torch.no_grad():
+                    logits = model(ids).logits
+                self.assertTrue(torch.isfinite(logits).all())
+                with tempfile.TemporaryDirectory() as tmp:
+                    cfg = FHECircuitConfig.load(ctrl.config.save(Path(tmp) / "c.json"))
+                install_fhe_circuit(fresh, cfg).set_alpha(1.0)
+                fresh.eval()
+                with torch.no_grad():
+                    self.assertLess((fresh(ids).logits - logits).abs().max().item(), 1e-5)
+                attn = [layer for layer in compute_ckks_budget(cfg)["per_layer"].values()
+                        if layer["block_type"] == "attention"]
+                self.assertTrue(attn)
+                self.assertEqual({(layer["attn_exp"], layer["attn_inv"]) for layer in attn},
+                                 {(kernel_levels, norm_levels)})
+
+    def test_exp_design_matches_the_exact_softmax(self) -> None:
+        """exp(u) = exp(u/2^j)^(2^j) with only attention polynomial: the logits match stock ops, as softmax is invariant
+        to the first-key shift and the fit is accurate on the calibrated range. With the queries scaled 8x, rows spread
+        far above their first key; dividing after every squaring (staged) still matches."""
+        only_attn = "prefix:2,exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay"
+        cases = (
+            (1.0, "attn_kernel:exp,attn_deg:15,attn_sq:3,attn_norm:count_inv,attn_inv_deg:15,attn_newton:2"),
+            (1.0, "attn_kernel:exp,attn_deg:7,attn_sq:5,attn_norm:staged,attn_inv_deg:15,attn_newton:2"),
+            (8.0, "attn_kernel:exp,attn_deg:7,attn_sq:5,attn_norm:staged,attn_inv_deg:15,attn_newton:2"),
+        )
+        for q_scale, kernel in cases:
+            with self.subTest(q_scale=q_scale, kernel=kernel):
+                model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+                with torch.no_grad():
+                    for mod in model.modules():
+                        if hasattr(mod, "q_proj"):
+                            mod.q_proj.weight.mul_(q_scale)
+                stock = copy.deepcopy(model)
+                ids, mask = _rows()
+                _, sites = calibrate_circuit(model, CalibrationSpec.parse(f"attn:sq_poly,{kernel},{only_attn}"), ids, mask)
+                (rec,) = [r for r in sites.values() if r["family"] == "attn"]
+                self.assertLess(max(rec["heads"]["tv_circuit"]), 1e-3)
+                with torch.no_grad():
+                    got = model(ids[:1]).logits[0, 2:]
+                    want = stock(ids[:1]).logits[0, 2:]
+                self.assertLess(((got - want).abs().max() / want.abs().max()).item(), 1e-3)
+
+    def test_heads_in_chunks_give_the_same_logits_and_telemetry(self) -> None:
+        """A calibration batch evaluates attention a few heads at a time; one head at a time must change nothing."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        ctrl, _ = calibrate_circuit(model, CalibrationSpec.parse(
+            f"attn_kernel:exp,attn_deg:15,{SQ_NORM},exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay"), ids, mask)
+        runs = []
+        for chunk in (poly_ops._ATTN_CHUNK_ELEMS, 1):
+            with mock.patch.object(poly_ops, "_ATTN_CHUNK_ELEMS", chunk), torch.no_grad():
+                ctrl.set_collect_aux(True)
+                logits = model(ids, attention_mask=mask).logits
+                runs.append((logits, ctrl.out_of_range_by_family()))
+                ctrl.reset_aux()
+        self.assertLess((runs[0][0] - runs[1][0]).abs().max().item(), 1e-5)
+        self.assertEqual(runs[0][1].keys(), runs[1][1].keys())
+        for key, value in runs[0][1].items():
+            self.assertAlmostEqual(value, runs[1][1][key], places=6)
+
+    def test_staged_rows_with_one_dominant_key_stay_finite_and_normalized(self) -> None:
+        """Calibration rows are never peaked in the early stages, yet a row with a single key, or one key far above
+        the rest, makes every stage's sum of squares 1: the stage domains cover it, and the row still sums to 1."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        ctrl, _ = calibrate_circuit(model, CalibrationSpec.parse(
+            "attn:sq_poly,attn_kernel:exp,attn_deg:7,attn_sq:5,attn_norm:staged,attn_inv_deg:31,attn_newton:2,"
+            "prefix:2,exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay"), ids, mask)
+        (mod,) = [m for m in ctrl.poly_modules if type(m).__name__ == "FHEAttention"]
+        n_heads, k = mod.num_heads, 24
+        g = torch.full((1, n_heads, 2, k), 0.3)
+        g[:, :, 0, 5] = 3.0  # one key far above the rest (its weight ~ (3 / 0.3)^32 times theirs)
+        mask_f = torch.ones(1, 1, 2, k)
+        mask_f[:, :, 1, 1:] = 0.0  # a row with a single key
+        g = g * mask_f
+        with torch.no_grad():
+            w, _, _, _ = mod._staged(g, mask_f, slice(None))
+        self.assertTrue(torch.isfinite(w).all())
+        self.assertLess((w.sum(-1) - 1.0).abs().max().item(), 1e-2)
+        self.assertGreater(w[:, :, 0, 5].min().item(), 0.99)
+
+    def test_kernel_is_never_negative_far_outside_its_domain(self) -> None:
+        """A single squaring already makes every weight >= 0: ten domain widths past either end the kernel is
+        non-negative (or +inf in fp32), never negative or NaN."""
+        for kernel in ("attn_kernel:relu,attn_deg:15", "attn_kernel:exp,attn_deg:15"):
+            with self.subTest(kernel=kernel):
+                model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+                ids, mask = _rows()
+                ctrl, _ = calibrate_circuit(model, CalibrationSpec.parse(
+                    f"{kernel},{SQ_NORM},exact:mlp+norm+mamba_silu+mamba_norm+mamba_decay"), ids, mask)
+                (mod,) = [m for m in ctrl.poly_modules if type(m).__name__ == "FHEAttention"]
+                lo, hi = mod.g_lo.view(1, -1, 1, 1), mod.g_hi.view(1, -1, 1, 1)
+                t = torch.linspace(-10.0, 11.0, 4001).view(1, 1, 1, -1)
+                with torch.no_grad():
+                    w = mod._kernel(lo + t * (hi - lo), slice(None))
+                self.assertFalse(torch.isnan(w).any())
+                self.assertTrue((w >= 0).all())
 
 
 class TestNormDesigns(unittest.TestCase):
