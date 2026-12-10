@@ -53,12 +53,15 @@ class FHELossWeights:
 
 @dataclass(frozen=True)
 class HomotopySchedule:
-    """Alpha ramps linearly 0 -> 1 over the first ``frac`` of ``total_steps``, then holds at 1."""
+    """Alpha ramps linearly 0 -> 1 over the first ``frac`` of ``total_steps``, then holds at 1 (from step 0 when
+    ``frac`` is 0)."""
 
     total_steps: int
     frac: float = 0.25
 
     def alpha(self, step: int) -> float:
+        if self.frac <= 0:
+            return 1.0
         ramp = max(1, round(self.frac * self.total_steps))
         return min(1.0, step / ramp)
 

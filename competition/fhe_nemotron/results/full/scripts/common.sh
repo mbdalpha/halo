@@ -6,5 +6,6 @@ NORMS=norm:soft,norm_margin:3,group_margin:15
 P1_NORMS=$NORMS,norm_deg:15,norm_newton:1
 P1=$P1_NORMS,exact:attn+mlp+mamba_silu
 # Training: alpha 1 from step 0 with no clamps (exactly as judged), half the micro-batches anchored to stock ops.
-TRAIN_FLAGS="--corpus $CORPUS --calibrate $P1 --grad-accum 16 --max-length 1024 --lr 1.5e-5 --anchor-every 2
-  --homotopy-frac 0 --var-weight 0.2 --recalibrate-at 0.25 0.5 0.75 --max-auto-recalibrations 8"
+# 64 calib rows: 128 next to the optimizer state ran an H200 out of memory at the first recalibration.
+TRAIN_FLAGS="--corpus $CORPUS --calibrate $P1 --calib-rows 64 --grad-accum 16 --max-length 1024 --lr 1.5e-5
+  --anchor-every 2 --homotopy-frac 0 --var-weight 0.2 --recalibrate-at 0.25 0.5 0.75 --max-auto-recalibrations 8"
