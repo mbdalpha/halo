@@ -1336,13 +1336,18 @@ struct Ops
     // Defined after Fleet.
     int fleet_size() const;
     template <class F> std::vector<CT> fan_out(const std::vector<CT>& xs, F f);
-    std::vector<Held> place_on(const std::vector<CT>& cts, int rank);
+    // A Seal is one carried-state vector to encrypt on device `rank`, dropped to `level` levels left.
+    struct Seal
+    {
+        const Vec* v;
+        int rank, level;
+    };
+    std::vector<Held> encrypt_on(const std::vector<Seal>& seals);
     std::map<const ChebNode*, CT> cheb_fleet(const std::vector<const ChebNode*>& subtrees, const std::map<int, CT>& pw,
                                              int need, const std::function<void()>& meanwhile);
     std::vector<CT> sharded_giant_steps(const std::vector<Diagonals*>& Ds, const std::vector<CT>& xs, Job job,
                                         int ranks);
     Held hold(const CT& c);
-    std::vector<Held> place(const std::vector<CT>& cts);
     std::vector<Held> refresh_held(const std::vector<Held>& cts, double bound, const std::string& site);
     std::vector<Vec> decrypt_held(const std::vector<Held>& cts);
 
@@ -1762,26 +1767,44 @@ template <class F> std::vector<CT> Ops::fan_out(const std::vector<CT>& xs, F f)
     return out;
 }
 
-// place_on keeps cts (the primary's) on device `rank`, copied there.
-std::vector<Held> Ops::place_on(const std::vector<CT>& cts, int rank)
+// encrypt_on encrypts each seal on its device, every device at once (encryption samples its noise on the host, about
+// 30 ms a ciphertext, so a batch's carried state took minutes on GPU 0 alone).
+std::vector<Held> Ops::encrypt_on(const std::vector<Seal>& seals)
 {
-    std::vector<Held> out;
-    if (rank == 0)
+    std::vector<Held> out(seals.size());
+    const int ranks = fleet_size();
+    std::vector<int> busy;
+    std::vector<std::future<std::vector<Held>>> parts;
+    WaitAll<std::vector<Held>> guard{parts};
+    for (int r = 1; r < ranks; r++)
     {
-        for (const CT& c : cts)
-            out.push_back(hold(c));
-        return out;
+        if (std::none_of(seals.begin(), seals.end(), [r](const Seal& x) { return x.rank == r; }))
+            continue;
+        Peer& p = fleet->peer(r);
+        busy.push_back(r);
+        parts.push_back(p.run([&p, &seals, r] {
+            Ops& po = *p.ops;
+            std::vector<Held> mine;
+            for (const Seal& x : seals)
+                if (x.rank == r)
+                    mine.push_back(po.hold(po.drop_to(po.enc(*x.v), x.level)));
+            po.s.synchronize();
+            return mine;
+        }));
     }
+    for (size_t i = 0; i < seals.size(); i++)
+        if (seals[i].rank == 0)
+            out[i] = hold(drop_to(enc(*seals[i].v), seals[i].level));
     s.synchronize();
-    Peer& p = fleet->peer(rank);
-    out = p.run([&cts, &p] {
-               Ops& po = *p.ops;
-               std::vector<Held> mine;
-               for (const CT& c : cts)
-                   mine.push_back(po.hold(po.adopt(c)));
-               return mine;
-           }).get();
-    fleet->fold(*this, rank);
+    for (size_t k = 0; k < busy.size(); k++)
+    {
+        std::vector<Held> mine = parts[k].get();
+        size_t j = 0;
+        for (size_t i = 0; i < seals.size(); i++)
+            if (seals[i].rank == busy[k])
+                out[i] = std::move(mine.at(j++));
+        fleet->fold(*this, busy[k]);
+    }
     return out;
 }
 
@@ -1792,42 +1815,6 @@ Held Ops::hold(const CT& c)
         return {std::make_shared<const CT>(c), 0};
     Peer* p = self;
     return {std::shared_ptr<const CT>(new CT(c), [p](const CT* x) { p->post([x] { delete x; }); }), rank};
-}
-
-// place spreads cts (the primary's) over the fleet, ciphertext k to rank k mod ranks: a carried state is held where
-// it is updated (copied there as part of the untimed state setup).
-std::vector<Held> Ops::place(const std::vector<CT>& cts)
-{
-    const int ranks = std::min(fleet_size(), static_cast<int>(cts.size()));
-    std::vector<Held> out(cts.size());
-    for (size_t k = 0; k < cts.size(); k += ranks)
-        out[k] = hold(cts[k]);
-    if (ranks == 1)
-        return out;
-    s.synchronize();
-    std::vector<std::future<std::vector<Held>>> parts;
-    WaitAll<std::vector<Held>> guard{parts};
-    for (int r = 1; r < ranks; r++)
-    {
-        Peer& p = fleet->peer(r);
-        parts.push_back(p.run([&cts, &p, r, ranks] {
-            Ops& po = *p.ops;
-            std::vector<Held> mine;
-            for (size_t k = r; k < cts.size(); k += ranks)
-                mine.push_back(po.hold(po.adopt(cts[k])));
-            return mine;
-        }));
-    }
-    for (int r = 1; r < ranks; r++)
-    {
-        std::vector<Held> mine = parts[r - 1].get();
-        size_t j = 0;
-        for (size_t k = r; k < cts.size(); k += ranks)
-            out[k] = std::move(mine.at(j++));
-    }
-    for (int r = 1; r < ranks; r++)
-        fleet->fold(*this, r);
-    return out;
 }
 
 // refresh_held refreshes every carried-state ciphertext of cts (|c| <= bound) at site, each on the device holding it.
@@ -2656,22 +2643,38 @@ struct Mamba : Block
 
     void encrypt_state(Ops& o) override
     {
-        // A pass starts from the state of the previous token, which replaces what an earlier pass left.
+        // A pass starts from the state of the previous token, which replaces what an earlier pass left. Every
+        // ciphertext is encrypted on the device that holds it (Ops::encrypt_on): a user's whole state on its own GPU
+        // when the batch fans out, else the conv inputs on GPU 0 and SSM state ciphertext k on rank k mod G.
         st.assign(users.size(), State{});
+        const int cl = conv_level < 0 ? 1 << 30 : conv_level, sl = ssm_level < 0 ? 1 << 30 : ssm_level;
+        const int spread = std::min(o.fleet_size(), nst);
+        std::vector<std::vector<Vec>> conv(users.size()), ssm(users.size());
+        std::vector<Ops::Seal> seals;
         for (size_t u = 0; u < users.size(); u++)
         {
-            std::vector<CT> conv;
             for (const Vec& v : prev_inputs(*users[u]))
-                conv.push_back(o.drop_to(o.enc(tile_vec(v)), conv_level < 0 ? 1 << 30 : conv_level));
-            Vec ssm = users[u]->tensor("ssm_state");
-            std::vector<Vec> sv(nst, Vec(slots, 0.0));
-            each_state_slot([&](int k, int slot, size_t i) { sv[k][slot] = ssm[i]; });
-            std::vector<CT> enc;
-            for (const Vec& v : sv)
-                enc.push_back(o.drop_to(o.enc(v), ssm_level < 0 ? 1 << 30 : ssm_level));
+                conv[u].push_back(tile_vec(v));
+            const Vec values = users[u]->tensor("ssm_state");
+            ssm[u].assign(nst, Vec(slots, 0.0));
+            each_state_slot([&](int k, int slot, size_t i) { ssm[u][k][slot] = values[i]; });
+        }
+        for (size_t u = 0; u < users.size(); u++)
+        {
             const int rank = fans_out(o) ? o.fan_rank(u, users.size()) : 0;
-            st[u].conv_prev = o.place_on(conv, rank);
-            st[u].ssm_prev = fans_out(o) ? o.place_on(enc, rank) : o.place(enc);
+            for (const Vec& v : conv[u])
+                seals.push_back({&v, rank, cl});
+            for (int k = 0; k < nst; k++)
+                seals.push_back({&ssm[u][k], fans_out(o) ? rank : k % spread, sl});
+        }
+        std::vector<Held> held = o.encrypt_on(seals);
+        size_t i = 0;
+        for (size_t u = 0; u < users.size(); u++)
+        {
+            for (size_t k = 0; k < conv[u].size(); k++)
+                st[u].conv_prev.push_back(std::move(held[i++]));
+            for (int k = 0; k < nst; k++)
+                st[u].ssm_prev.push_back(std::move(held[i++]));
         }
     }
 
@@ -3165,6 +3168,8 @@ struct Attention : Block
         if (!decode)
             return;
         const int kl = k_level < 0 ? 1 << 30 : k_level, vl = v_level < 0 ? 1 << 30 : v_level;
+        // Staged: per user, its key groups and first key (first), its value groups (second), as slot vectors.
+        std::vector<std::pair<std::vector<Vec>, std::vector<Vec>>> kvs(users.size());
         for (size_t u = 0; u < users.size(); u++)
         {
             State& su = st[u];
@@ -3179,7 +3184,6 @@ struct Attention : Block
                 continue;
             }
             const int cached = seq - 1;
-            std::vector<CT> ks, vs;
             for (int g = 0; g * nb < cached; g++)
             {
                 Vec kv(o.phys, 0.0), vv(o.phys, 0.0);
@@ -3189,15 +3193,33 @@ struct Attention : Block
                     std::copy(kt.begin(), kt.end(), kv.begin() + b * pa);
                     std::copy(vt.begin(), vt.end(), vv.begin() + b * pa);
                 }
-                ks.push_back(o.drop_to(o.enc(kv), kl));
-                vs.push_back(o.drop_to(o.enc(vv), vl));
+                kvs[u].first.push_back(std::move(kv));
+                kvs[u].second.push_back(std::move(vv));
             }
-            ks.push_back(o.drop_to(o.enc(pack(kc, 0, o.phys)), kl));
+            kvs[u].first.push_back(pack(kc, 0, o.phys));
+        }
+        if (!staged)
+            return;
+        // Every user's cache is encrypted on the device that runs its row, every device at once (Ops::encrypt_on).
+        std::vector<Ops::Seal> seals;
+        for (size_t u = 0; u < users.size(); u++)
+        {
             const int rank = fans_out(o) ? o.fan_rank(u, users.size()) : 0;
-            su.k_groups = o.place_on(ks, rank);
-            su.k_first = su.k_groups.back();
-            su.k_groups.pop_back();
-            su.v_groups = o.place_on(vs, rank);
+            for (const Vec& v : kvs[u].first)
+                seals.push_back({&v, rank, kl});
+            for (const Vec& v : kvs[u].second)
+                seals.push_back({&v, rank, vl});
+        }
+        std::vector<Held> held = o.encrypt_on(seals);
+        size_t i = 0;
+        for (size_t u = 0; u < users.size(); u++)
+        {
+            State& su = st[u];
+            for (size_t g = 0; g + 1 < kvs[u].first.size(); g++)
+                su.k_groups.push_back(std::move(held[i++]));
+            su.k_first = std::move(held[i++]);
+            for (size_t g = 0; g < kvs[u].second.size(); g++)
+                su.v_groups.push_back(std::move(held[i++]));
         }
     }
 

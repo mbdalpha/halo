@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import signal
 import subprocess
 import threading
 import time
@@ -248,7 +249,9 @@ STACK_USERS = [f"/fix/b42-u{k}/fixtures_b42-u{k}" for k in range(8)]
 def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str, str]:
     """Several runs one after another in this container, so they share its GPUs and host. A step is {"kind": "verify"
     (verify_ckks_blocks.py) or "batched" (batched_verify.py), "args": its arguments (with --tag), "binary": "current"
-    or "base", "env": extra environment}; "batched" steps name users by count ("users": B takes STACK_USERS[:B])."""
+    or "base", "env": extra environment}; "batched" steps name users by count ("users": B takes STACK_USERS[:B]).
+    "timeout_s" stops a step that runs longer, and "skip_after_s" skips a step that would start later than that into
+    the container, so one slow step cannot cost the receipts of the others."""
     if expect_gpu and expect_gpu not in _smi():
         raise RuntimeError(f"asked for {expect_gpu} GPUs, got {_smi()}")
     out_dir = Path("/tmp/ckks_out")
@@ -256,10 +259,15 @@ def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str,
     stop = threading.Event()
     threading.Thread(target=_tail_progress, args=(out_dir, stop), daemon=True).start()
     logs = {}
+    start = time.time()
     for step in steps:
         binary = BINARIES[step.get("binary", "current")]
         args = shlex.split(step["args"])
         tag = args[args.index("--tag") + 1]
+        if time.time() - start > step.get("skip_after_s", float("inf")):
+            logs[f"modal_{tag}.log"] = f"skipped: {time.time() - start:.0f} s into the container"
+            print(f"[suite] {tag}: skipped", flush=True)
+            continue
         if step["kind"] == "verify":
             cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary", binary,
                    "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir), *args]
@@ -270,7 +278,16 @@ def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str,
         env = {**os.environ, **ENV, "PYTHONPATH": "/repo", **({"CHEDDAR_PARAMS": params} if params else {}),
                **step.get("env", {})}
         t0 = time.time()
-        proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env=env)
+        # Its own process group, so a timeout also stops the verifier the wrapper started.
+        child = subprocess.Popen(cmd, cwd="/repo", stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                                 start_new_session=True)
+        try:
+            out, err = child.communicate(timeout=step.get("timeout_s"))
+        except subprocess.TimeoutExpired:
+            os.killpg(child.pid, signal.SIGKILL)
+            out, err = child.communicate()
+            err += "\ntimed out"
+        proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
         logs[f"modal_{tag}.log"] = (
             f"$ {shlex.join(cmd)}\nCHEDDAR_PARAMS={params or '(preset default)'} {step.get('env', {})}\n"
             f"exit={proc.returncode} ({time.time() - t0:.0f} s)\n--- stdout ---\n{proc.stdout[-20000:]}\n"

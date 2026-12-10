@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import functools
 import hashlib
 import json
 import os
@@ -88,13 +89,21 @@ def _head_norm(h: np.ndarray, cfg: dict[str, Any], gain: np.ndarray) -> np.ndarr
     return h * y * gain
 
 
+@functools.lru_cache(maxsize=1)
+def head_weights(head0: Path) -> tuple[np.ndarray, np.ndarray]:
+    """User 0's lm_head [vocab x hidden] and final-norm gain, loaded once for every lane."""
+    h0 = json.loads(head0.read_text())
+    bin_path = head0.with_name(h0["weights_file"])
+    return (_load_tensor(h0, bin_path, "lm_head").reshape(h0["tensors"]["lm_head"]["shape"]),
+            _load_tensor(h0, bin_path, "norm_weight"))
+
+
 def next_token(head0: Path, head_u: Path, decrypted: np.ndarray) -> dict[str, Any]:
     """User u's next token from its lane of the last layer, and from its PyTorch chain's last hidden state, through the
     circuit's final norm and lm_head in float64 (the client's side: it decrypts its own last hidden state). The weights
     are user 0's head fixture's (every lane shares them); the hidden state, logits and references are user u's."""
-    h0, hu = json.loads(head0.read_text()), json.loads(head_u.read_text())
-    w = _load_tensor(h0, head0.with_name(h0["weights_file"]), "lm_head")
-    gain = _load_tensor(h0, head0.with_name(h0["weights_file"]), "norm_weight")
+    hu = json.loads(head_u.read_text())
+    w, gain = head_weights(head0)
     hidden = _load_tensor(hu, head_u.with_name(hu["weights_file"]), "hidden")
     pytorch_logits = _load_tensor(hu, head_u.with_name(hu["weights_file"]), "logits")
 
