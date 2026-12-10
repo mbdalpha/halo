@@ -87,6 +87,20 @@ class TestSequentialCalibration(unittest.TestCase):
         for rec in acts:
             self.assertAlmostEqual(rec["bound"], widen[rec["family"]] * rec["abs_max"], places=4)
 
+    def test_padding_far_outside_every_domain_leaves_a_rows_real_positions_unchanged(self) -> None:
+        """Padding is never encrypted, so the circuit never calibrates on it: a pad token whose variances overflow
+        every polynomial must still not reach the real positions of its row (through 0 * inf in a masked product)."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        calibrate_circuit(model, CalibrationSpec.parse("norm:soft,norm_newton:1,act:lsq,exact:attn"), ids, mask)
+        pad = min(set(range(128)) - set(ids.flatten().tolist()))
+        with torch.no_grad():
+            model.get_input_embeddings().weight[pad] = 1e6
+            alone = model(ids[1:2, :18]).logits
+            batched = model(torch.where(mask.bool(), ids, pad), attention_mask=mask).logits
+        self.assertTrue(torch.isfinite(alone).all())
+        self.assertLess((batched[1, :18] - alone[0]).abs().max().item(), 1e-4)
+
     def test_corpus_calibration_rows_include_a_rare_domain(self) -> None:
         rows = [{"domain": "chat", "i": i} for i in range(50)] + [{"domain": "tables", "i": 0}]
         picked = domain_round_robin(rows, 6, seed=3)

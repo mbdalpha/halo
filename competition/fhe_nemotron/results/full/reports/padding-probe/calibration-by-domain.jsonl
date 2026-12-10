@@ -1,0 +1,15 @@
+{"all_rows": {"ok": false, "error": "CUDA out of memory. Tried to allocate 3.75 GiB. GPU 0 has a total capacity of 79.19 GiB of which 2.24 GiB is free. Process 1 has 76.94 GiB memory in use. Of the allocated memory 76.02 GiB is allocated by PyTorch, and 159.29 MiB is reserved by PyTorch but unallocated. If reserved but unallocated memo"}}
+{"domain": "instruction_chat", "rows": 10, "ok": true}
+{"domain": "instruction_following", "rows": 10, "ok": false, "error": "model.layers.40.mixer.norm: 1144/15768 non-finite input variance (calibrated so far: 61 sites)"}
+{"domain": "knowledge_chat", "rows": 10, "ok": true}
+{"domain": "logic_code", "rows": 10, "ok": false, "error": "model.layers.40.mixer.norm: 11808/62872 non-finite input variance (calibrated so far: 61 sites)"}
+{"domain": "math_reasoning", "rows": 10, "ok": true}
+{"domain": "multilingual_chat", "rows": 10, "ok": true}
+{"domain": "pretraining_replay", "rows": 10, "ok": true}
+{"domain": "privacy_enterprise", "rows": 10, "ok": false, "error": "model.layers.40.mixer.norm: 14416/57936 non-finite input variance (calibrated so far: 61 sites)"}
+{"domain": "rewriting", "rows": 10, "ok": false, "error": "model.layers.40.mixer.norm: 1880/10432 non-finite input variance (calibrated so far: 61 sites)"}
+{"domain": "stem_reasoning", "rows": 10, "ok": true}
+{"domain": "structured_data", "rows": 10, "ok": false, "error": "model.layers.40.mixer.norm: 26536/48248 non-finite input variance (calibrated so far: 61 sites)"}
+{"domain": "summarization", "rows": 9, "ok": true}
+{"domain": "tool_use", "rows": 9, "ok": false, "error": "model.layers.40.mixer.norm: 8160/39272 non-finite input variance (calibrated so far: 61 sites)"}
+{"gate_rows": {"ok": true}}

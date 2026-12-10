@@ -540,7 +540,9 @@ def install_fhe_circuit(
 
 def _prefix_mask_hook(prefix: PlaintextPrefix):
     """Before each backbone forward, mark the first ``prefix.length`` real tokens of every row (after any left
-    padding, counting tokens a cache already holds) as the plaintext prefix."""
+    padding, counting tokens a cache already holds) as the plaintext prefix, and padding with them: it is never
+    encrypted, so no polynomial was fitted to it, and a polynomial blowing up there reaches the real positions through
+    the zeros that mask it (0 * inf in the scan and in attention)."""
 
     def hook(_module: nn.Module, args: tuple, kwargs: dict) -> None:
         ref = kwargs.get("input_ids", args[0] if args else None)
@@ -550,7 +552,7 @@ def _prefix_mask_hook(prefix: PlaintextPrefix):
         mask = kwargs.get("attention_mask")
         if isinstance(mask, torch.Tensor) and mask.ndim == 2:
             real = mask[:, -seq:].bool()
-            prefix.mask = (mask.long().cumsum(-1)[:, -seq:] <= prefix.length) & real
+            prefix.mask = (mask.long().cumsum(-1)[:, -seq:] <= prefix.length) | ~real
             return
         cache = kwargs.get("cache")
         past = cache.get_seq_length() if cache is not None else 0
