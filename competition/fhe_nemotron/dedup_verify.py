@@ -426,6 +426,60 @@ def row_canonical_hash(row: dict[str, Any]) -> str:
     return sha256_str(" || ".join(normalize_text(t) for t in extract_row_texts(row)))
 
 
+def minhash_near_duplicates(
+    texts: list[str],
+    *,
+    threshold: float = 0.8,
+    shingle_chars: int = 9,
+    min_chars: int = 120,
+    bands: int = 16,
+    rows_per_band: int = 8,
+    seed: int = 0,
+) -> set[int]:
+    """Indices of texts that near-duplicate an earlier text (MinHash LSH over character shingles).
+
+    Character shingles of NFKC-lowercased, whitespace-collapsed text work for any script (CJK and Cyrillic
+    included). Each of the `bands * rows_per_band` hash functions is multiply-shift hashing
+    (`(a * x + b) mod 2^64 >> 32`, `a` odd), a universal family, so the per-function minima are independent.
+    Candidates from LSH banding are confirmed by the signature's estimated Jaccard >= `threshold`; the first
+    occurrence of each cluster is kept.
+    """
+    import numpy as np
+
+    num_perm = bands * rows_per_band
+    rng = np.random.default_rng(seed)
+    a = rng.integers(0, 2**63, size=num_perm, dtype=np.uint64) * np.uint64(2) + np.uint64(1)
+    b = rng.integers(0, 2**63, size=num_perm, dtype=np.uint64)
+    sigs = np.zeros((len(texts), num_perm), dtype=np.uint64)
+    has_sig = np.zeros(len(texts), dtype=bool)
+    with np.errstate(over="ignore"):
+        for i, t in enumerate(texts):
+            s = _WS_RE.sub(" ", unicodedata.normalize("NFKC", t).lower()).strip()
+            if len(s) < min_chars:  # too few shingles for a meaningful estimate; exact dedup covers these
+                continue
+            sh = {s[j : j + shingle_chars] for j in range(len(s) - shingle_chars + 1)}
+            x = np.fromiter((int.from_bytes(hashlib.blake2b(g.encode(), digest_size=8).digest(), "little")
+                             for g in sh), dtype=np.uint64, count=len(sh))
+            sigs[i] = ((x[:, None] * a + b) >> np.uint64(32)).min(axis=0)
+            has_sig[i] = True
+
+    dups: set[int] = set()
+    for band in range(bands):
+        buckets: dict[bytes, int] = {}
+        cols = sigs[:, band * rows_per_band : (band + 1) * rows_per_band]
+        for i in np.flatnonzero(has_sig):
+            i = int(i)
+            if i in dups:
+                continue
+            key = cols[i].tobytes()
+            j = buckets.get(key)
+            if j is None:
+                buckets[key] = i
+            elif float(np.mean(sigs[i] == sigs[j])) >= threshold:
+                dups.add(i)
+    return dups
+
+
 def audit_and_clean_jsonl(
     input_path: Path,
     index: EvalContaminationIndex,
