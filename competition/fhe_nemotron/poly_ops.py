@@ -277,6 +277,8 @@ class _PolyElementwiseAct(FHEPolyModule):
         self.deg = int(deg)
         self.bound = float(bound)
         self.learnable = bool(learnable)
+        # Training only: L_range pulls |x| below this target instead of 0.95 * bound (0: no target).
+        self.act_target = 0.0
 
         if cheb_coeffs is None:
             fitted = fit_chebyshev_1d(self._np_exact, -self.bound, self.bound, self.deg)
@@ -303,11 +305,13 @@ class _PolyElementwiseAct(FHEPolyModule):
 
         if self.collect_aux:
             abs_x = x_f.abs()
-            range_loss = _encrypted_mean(F.relu(abs_x / (0.95 * self.bound) - 1.0).square(), plain)
+            ref = self.act_target if self.act_target > 0 else 0.95 * self.bound
+            range_loss = _encrypted_mean(F.relu(abs_x / ref - 1.0).square(), plain)
             oor = float(_encrypted_mean((abs_x > self.bound).float(), plain).item())
+            enc_abs = abs_x.detach() if plain is None else abs_x.detach().masked_fill(plain, 0.0)
             self._record_aux(
                 range_loss=range_loss,
-                telemetry={"out_of_range_frac": oor, "out_of_range_act_frac": oor},
+                telemetry={"out_of_range_frac": oor, "out_of_range_act_frac": oor, "abs_max": float(enc_abs.max())},
             )
 
         if self.alpha <= 0.0:

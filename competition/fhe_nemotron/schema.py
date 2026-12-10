@@ -189,9 +189,45 @@ def eval_chebyshev_torch(
         hi_t = float(hi)
 
     t = (2.0 * x_f - (hi_t + lo_t)) / (hi_t - lo_t)
-    fused = _fused_clenshaw() if (c_t.ndim == 1 and t.is_cuda) else None
-    out = (fused or _clenshaw)(t, c_t)
+    if c_t.ndim == 1 and t.requires_grad and not c_t.requires_grad and torch.is_grad_enabled():
+        out = _ChebyshevSeries.apply(t, c_t)
+    else:
+        out = _series(t, c_t)
     return out.to(orig_dtype) if cast_back else out
+
+
+def _series(t: torch.Tensor, c_t: torch.Tensor) -> torch.Tensor:
+    fused = _fused_clenshaw() if (c_t.ndim == 1 and t.is_cuda) else None
+    return (fused or _clenshaw)(t, c_t)
+
+
+def chebyshev_derivative(c_t: torch.Tensor) -> torch.Tensor:
+    """Coefficients of d/dt of the series ``c_t`` (one degree lower): ``d_m = sum 2 j c_j`` over ``j > m`` with
+    ``j - m`` odd, halved at ``m = 0``."""
+    n = c_t.shape[-1] - 1
+    if n == 0:
+        return torch.zeros_like(c_t)
+    m = torch.arange(n, device=c_t.device)[:, None]
+    j = torch.arange(n + 1, device=c_t.device)[None, :]
+    weights = torch.where((j > m) & ((j - m) % 2 == 1), 2.0 * j, 0.0).to(c_t.dtype)
+    weights[0] *= 0.5
+    return weights @ c_t
+
+
+class _ChebyshevSeries(torch.autograd.Function):
+    """A fixed Chebyshev series whose forward also evaluates the derivative series and saves only that. Autograd
+    through Clenshaw keeps two tensors per degree, too many for degree-31 activations on 1024-token rows; the
+    derivative is evaluated in forward so the fused kernel never runs on autograd's backward thread."""
+
+    @staticmethod
+    def forward(ctx, t: torch.Tensor, c_t: torch.Tensor) -> torch.Tensor:
+        ctx.save_for_backward(_series(t, chebyshev_derivative(c_t)))
+        return _series(t, c_t)
+
+    @staticmethod
+    def backward(ctx, grad: torch.Tensor):
+        (slope,) = ctx.saved_tensors
+        return grad * slope, None
 
 
 def _clenshaw(t: torch.Tensor, c_t: torch.Tensor) -> torch.Tensor:
