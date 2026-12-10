@@ -1,0 +1,175 @@
+{
+ "model": "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16",
+ "student": "/mnt/fhe/runs/pilot2-p1c-norms/checkpoint",
+ "slices": {
+  "wikitext103_test": "first 32 windows x 1024 tokens (BOS + text)",
+  "arc_challenge_test": "first 200 items, letter log-prob argmax, chat template, reasoning off",
+  "gsm8k_test": "first 256 items, greedy, reasoning off, 'The answer is' / last number"
+ },
+ "arms": {
+  "student_fhe_p2": {
+   "wikitext_ppl": {
+    "ppl": 13.49183655363641,
+    "nll": 2.602084802809127,
+    "tokens": 32608,
+    "nonfinite_positions": 0,
+    "wall_s": 20.6,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0,
+     "out_of_range_act_frac": 4.991426161282675e-11,
+     "median_var_ratio": 3.5139500112213886,
+     "p99_var_ratio": 54.59271321051935
+    }
+   },
+   "arc": {
+    "acc": 0.775,
+    "correct": 155,
+    "n": 200,
+    "wall_s": 29.6
+   },
+   "gsm8k": {
+    "acc": 0.875,
+    "correct": 56,
+    "n": 64,
+    "max_new_tokens": 256,
+    "use_cache": false,
+    "wall_s": 457.2,
+    "samples": [
+     {
+      "gold": "18",
+      "got": "18",
+      "ok": true,
+      "tail": "s is 3 + 4 = 7 eggs.  \nThe number of eggs left to sell is 16 - 7 = 9 eggs.  \nShe sells each egg for $2.  \nSo, her earnings are 9 \u00d7 $2 = $18.  \nThe answer is 18."
+     },
+     {
+      "gold": "3",
+      "got": "3",
+      "ok": true,
+      "tail": "1. So, 1 bolt of white fiber is needed.\n\nStep 3: Add the blue and white fibers together.  \n2 bolts (blue) + 1 bolt (white) = 3 bolts in total.\n\nThe answer is 3."
+     },
+     {
+      "gold": "70000",
+      "got": "70000",
+      "ok": true,
+      "tail": "ncrease = $80,000 + $120,000 = $200,000.\n\nStep 4: Calculate the profit.  \nProfit = new value - total cost = $200,000 - $130,000 = $70,000.\n\nThe answer is 70000."
+     },
+     {
+      "gold": "540",
+      "got": "540",
+      "ok": true,
+      "tail": "h sprint is 60 meters.\n\nStep 5: Calculate the total distance run per week.  \nTotal distance = 9 sprints \u00d7 60 meters per sprint = 540 meters.\n\nThe answer is 540."
+     }
+    ]
+   },
+   "circuit": {
+    "path": "/mnt/fhe/runs/diag-v10-relu2/fhe_circuit_config_r127m3s127.json",
+    "exact_ops": [
+     "attn"
+    ],
+    "total_ckks_levels": 979,
+    "estimated_refreshes_per_token": 89,
+    "median_norm_var_ratio": 1000000.0026556943,
+    "p99_norm_var_ratio": 1000000.051682554
+   }
+  },
+  "student_fhe_p15": {
+   "wikitext_ppl": {
+    "ppl": 13.493770528261251,
+    "nll": 2.602228136596081,
+    "tokens": 32608,
+    "nonfinite_positions": 0,
+    "wall_s": 3.6,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0,
+     "out_of_range_act_frac": 0.0,
+     "median_var_ratio": 3.5146895826942597,
+     "p99_var_ratio": 54.60049577201567
+    }
+   },
+   "arc": {
+    "acc": 0.78,
+    "correct": 156,
+    "n": 200,
+    "wall_s": 14.9
+   },
+   "gsm8k": {
+    "acc": 0.84375,
+    "correct": 54,
+    "n": 64,
+    "max_new_tokens": 256,
+    "use_cache": false,
+    "wall_s": 405.9,
+    "samples": [
+     {
+      "gold": "18",
+      "got": "18",
+      "ok": true,
+      "tail": "s is 3 + 4 = 7 eggs.  \nThe number of eggs left to sell is 16 - 7 = 9 eggs.  \nShe sells each egg for $2.  \nSo, her earnings are 9 \u00d7 $2 = $18.  \nThe answer is 18."
+     },
+     {
+      "gold": "3",
+      "got": "3",
+      "ok": true,
+      "tail": " = 1. So, 1 bolt of white fiber is needed.\n\nStep 3: Add the blue and white fibers together.  \n2 bolts (blue) + 1 bolt (white) = 3 bolts total.\n\nThe answer is 3."
+     },
+     {
+      "gold": "70000",
+      "got": "70000",
+      "ok": true,
+      "tail": "ncrease = $80,000 + $120,000 = $200,000.\n\nStep 4: Calculate the profit.  \nProfit = new value - total cost = $200,000 - $130,000 = $70,000.\n\nThe answer is 70000."
+     },
+     {
+      "gold": "540",
+      "got": "540",
+      "ok": true,
+      "tail": "h sprint is 60 meters.\n\nStep 5: Calculate the total distance run per week.  \nTotal distance = 9 sprints \u00d7 60 meters per sprint = 540 meters.\n\nThe answer is 540."
+     }
+    ]
+   },
+   "circuit": {
+    "path": "/mnt/fhe/runs/diag-v10-relu2/fhe_circuit_config_r127m3.json",
+    "exact_ops": [
+     "attn",
+     "mamba_silu"
+    ],
+    "total_ckks_levels": 874,
+    "estimated_refreshes_per_token": 80,
+    "median_norm_var_ratio": 999999.9955650062,
+    "p99_norm_var_ratio": 1000000.0499239471
+   }
+  },
+  "student_fhe_p1": {
+   "wikitext_ppl": {
+    "ppl": 13.475088930178199,
+    "nll": 2.60084271641545,
+    "tokens": 32608,
+    "nonfinite_positions": 0,
+    "wall_s": 3.2,
+    "telemetry": {
+     "out_of_range_norm_frac": 0.0,
+     "out_of_range_act_frac": 0.0,
+     "median_var_ratio": 3.508376257531875,
+     "p99_var_ratio": 54.70721495327401
+    }
+   },
+   "arc": {
+    "acc": 0.79,
+    "correct": 158,
+    "n": 200,
+    "wall_s": 14.4
+   },
+   "circuit": {
+    "path": "competition/fhe_nemotron/results/gate/reports/gate-v2/p1c-recal-fhe-circuit-config.json",
+    "exact_ops": [
+     "attn",
+     "mamba_silu",
+     "mlp"
+    ],
+    "total_ckks_levels": 789,
+    "estimated_refreshes_per_token": 72,
+    "median_norm_var_ratio": 1000000.0012368812,
+    "p99_norm_var_ratio": 1000000.0519597162
+   }
+  }
+ }
+}
