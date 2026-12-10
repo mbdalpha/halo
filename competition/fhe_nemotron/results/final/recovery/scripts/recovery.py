@@ -17,7 +17,8 @@ finishes. ``soup:t`` is ``(1 - t) * trained + t * base`` and ``combo:x:s:t`` the
 rounded once to bf16 (``s`` > 1 extrapolates the update from ``trained`` to ``x``).
 
 ``soup`` writes such a combination as a checkpoint directory with ``save_pretrained`` (as training saved its checkpoints), plus
-the trained checkpoint's tokenizer and chat template (its circuit file is not copied; calibrate the soup on itself).
+the trained checkpoint's tokenizer and chat template (its circuit file is not copied; calibrate the soup on itself), and
+fails unless the directory reloads as exactly the combination's tensors.
 
 Weights are handled as module state dicts (``model.*`` names); the safetensors files name them ``backbone.*``, and
 transformers maps between the two on load and save.
@@ -198,6 +199,9 @@ def soup(args: argparse.Namespace) -> None:
     write_weights(model, dict(model.state_dict()), cpu_weights(DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION), args.t,
                   x, args.s)
     model.save_pretrained(out)
+    saved, combined = load_cpu(str(out), None).state_dict(), model.state_dict()
+    if set(saved) != set(combined) or any(not torch.equal(saved[k], v) for k, v in combined.items()):
+        raise SystemExit(f"{out} does not reload as the combination")
     for f in src.iterdir():
         if f.is_file() and f.name != "fhe_circuit_config.json" and not (out / f.name).exists():
             shutil.copy2(f, out / f.name)

@@ -16,18 +16,25 @@ from pathlib import Path
 
 RECOVERY = Path(__file__).resolve().parents[1]
 FINAL = RECOVERY.parent
-REPORTS = ["screen/soup0.json", "screen/soup0.1.json", "screen/soup0.15.json", "screen/soup0.2.json",
-           "screen/soup0.25.json", "screen/ckpt-checkpoint-step500.json", "screen/ckpt-checkpoint-step1000.json",
-           "screen/ckpt-checkpoint-step1500.json", "train/screen_rec200.json",
-           "screen3/combo-ifeval-rec-train-s1-t0.2.json", "screen3/combo-ifeval-rec-train-s2-t0.json",
-           "screen3/combo-ifeval-rec-train-s2-t0.2.json", "screen3/combo-ifeval-rec-train-s3-t0.json"]
-LABELS = {
-    "soup0": "028bf61e (t = 0, control)",
-    "soup0.1": "Soup t = 0.10", "soup0.15": "Soup t = 0.15", "soup0.2": "Soup t = 0.20", "soup0.25": "Soup t = 0.25",
-    "ckpt-checkpoint-step500": "Full run, step 500", "ckpt-checkpoint-step1000": "Full run, step 1000",
-    "ckpt-checkpoint-step1500": "Full run, step 1500", "rec200": "Recovery run, 200 steps (R)",
-    "combo-ifeval-rec-train-s1-t0.2": "R + soup t = 0.20", "combo-ifeval-rec-train-s2-t0": "028 + 2 (R - 028)",
-    "combo-ifeval-rec-train-s2-t0.2": "028 + 2 (R - 028), soup t = 0.20", "combo-ifeval-rec-train-s3-t0": "028 + 3 (R - 028)",
+# report (relative to recovery/) -> label. "R" is the 200-step recovery run, "R2" its 264-step continuation.
+REPORTS = {
+    "screen/soup0.json": "028bf61e (t = 0, control)",
+    "screen/soup0.1.json": "Soup t = 0.10", "screen/soup0.15.json": "Soup t = 0.15",
+    "screen/soup0.2.json": "Soup t = 0.20", "screen/soup0.25.json": "Soup t = 0.25",
+    "screen/ckpt-checkpoint-step500.json": "Full run, step 500",
+    "screen/ckpt-checkpoint-step1000.json": "Full run, step 1000",
+    "screen/ckpt-checkpoint-step1500.json": "Full run, step 1500",
+    "train/screen_rec200.json": "Recovery run, 200 steps (R)",
+    "screen3/combo-ifeval-rec-train-s1-t0.2.json": "R + soup t = 0.20",
+    "screen3/combo-ifeval-rec-train-s2-t0.json": "028 + 2 (R - 028)",
+    "screen3/combo-ifeval-rec-train-s2-t0.2.json": "028 + 2 (R - 028), soup t = 0.20",
+    "screen3/combo-ifeval-rec-train-s3-t0.json": "028 + 3 (R - 028)",
+    "train2/screen/combo-ifeval-rec2-s1-t0.json": "R2 at step 200",
+    "train2/screen/combo-ifeval-rec2-s0.8-t0.2.json": "R2 at step 200, soup t = 0.20",
+    "train2/screen/soup0.json": "R2 (R + 264 steps)",
+    "train2/screen/soup0.15.json": "R2, soup t = 0.15",
+    "train2/screen/soup0.2.json": "R2, soup t = 0.20",
+    "train2/screen/soup0.25.json": "R2, soup t = 0.25",
 }
 
 
@@ -55,11 +62,10 @@ def main() -> None:
     seeds, base = base_ifeval()
     base_mean = statistics.fmean(100 * sum(base[i] for i in seeds[s]) / len(seeds[s]) for s in seeds)
     rows = []
-    for rel in REPORTS:
+    for rel, label in REPORTS.items():
         d = json.loads((RECOVERY / rel).read_text())
-        name = "rec200" if rel.startswith("train/") else d["name"]
         u = d["ifeval_union_pass"]
-        row = {"name": name, "label": LABELS[name], "report": rel, "candidate": d["candidate"],
+        row = {"name": rel.removesuffix(".json"), "label": label, "report": rel, "candidate": d["candidate"],
                "stock_arc_s0": d["stock"]["arc_challenge"]["acc"], "stock_ppl_s0": d["stock"]["wikitext103"]["ppl"],
                "p1_arc_s0": d["p1"]["arc_challenge"]["acc"], "p1_ppl_s0": d["p1"]["wikitext103"]["ppl"],
                "p1_nonfinite_windows_s0": d["p1"]["wikitext103"]["ppl_nonfinite_windows"],
