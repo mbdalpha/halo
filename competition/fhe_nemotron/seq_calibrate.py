@@ -18,6 +18,9 @@ Norm designs (``norm:``) all evaluate a polynomial in the variance ``v`` with ``
 - ``soft``: degree ``norm_deg`` with ``sqrt(v) p(v) ~ 1`` by least squares over the observed variances plus a grid
   uniform in ``sqrt(v)`` up to ``max(v) (1 + norm_margin)``, so the normalized amplitude stays bounded across the whole
   observed range (an outlier is squashed, never amplified); then ``norm_newton`` bounded Newton steps.
+``static:`` names norm sites (``schema.NORM_SITES``: ``mamba``, ``mlp``, ``attention`` pre-norms, ``group``, ``final``)
+that take ``static`` with no Newton step whatever ``norm:`` says, e.g. ``norm:soft,norm_newton:1,static:mlp+attention``;
+``keep_soft:0+2`` leaves those layers' norms on the ``norm:`` design.
 Activations (``act:``) are ``lsq``, a least-squares fit on the observed inputs (what a linear layer after it sees as
 error), or ``cheb``, the uniform Chebyshev fit; both on ``[-B, B]``, ``B = max|x| (1 + act_margin)``, with
 ``relu2_margin`` and ``silu_margin`` overriding the margin per activation. Attention (``attn:``) is ``pow_exp``
@@ -40,6 +43,7 @@ import dataclasses
 import json
 import math
 import random
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,6 +78,7 @@ from competition.fhe_nemotron.poly_ops import (
 from competition.fhe_nemotron.schema import (
     DEFAULT_BASE_MODEL,
     DEFAULT_BASE_REVISION,
+    NORM_SITES,
     OP_FAMILIES,
     VALID_MAMBA_DECAY_MODES,
     ActPolyConfig,
@@ -144,19 +149,26 @@ class CalibrationSpec:
     # the recurrence cannot amplify its state inside the domain
     decay_stable: int = 0
     exact: tuple[str, ...] = ()
+    # norm sites (schema.NORM_SITES) that take the static design with no Newton step whatever ``norm`` says: degree 0,
+    # folded into the next linear layer, so the norm costs no level and its input needs no refresh
+    static: tuple[str, ...] = ()
+    # layers whose norms keep the ``norm`` design although their site is in ``static`` (+-joined indices)
+    keep_soft: tuple[int, ...] = ()
     prefix: int = 5
 
     @classmethod
     def parse(cls, text: str) -> CalibrationSpec:
-        """``key:value,key:value``; ``exact`` takes ``+``-joined op families."""
+        """``key:value,key:value``; ``exact`` takes ``+``-joined op families and ``static`` ``+``-joined norm sites."""
         fields = {f.name: f for f in dataclasses.fields(cls)}
         values: dict = {}
         for item in filter(None, text.split(",")):
             key, _, raw = item.partition(":")
             if key not in fields:
                 raise ValueError(f"unknown calibration key {key!r}; expected one of {sorted(fields)}")
-            if key == "exact":
+            if key in ("exact", "static"):
                 values[key] = tuple(op for op in raw.split("+") if op)
+            elif key == "keep_soft":
+                values[key] = tuple(int(i) for i in raw.split("+") if i)
             else:
                 values[key] = type(getattr(cls(), key))(raw)
         spec = cls(**values)
@@ -165,6 +177,9 @@ class CalibrationSpec:
             raise ValueError(f"exact {sorted(unknown)} not in {OP_FAMILIES}")
         if spec.decay not in VALID_MAMBA_DECAY_MODES:
             raise ValueError(f"decay {spec.decay!r} not in {VALID_MAMBA_DECAY_MODES}")
+        unknown = set(spec.static) - set(NORM_SITES)
+        if unknown:
+            raise ValueError(f"static {sorted(unknown)} not in {NORM_SITES}")
         return spec
 
 
@@ -323,6 +338,7 @@ class Calibration:
         self.valid: torch.Tensor | None = None
         self.sites: dict[str, dict] = {}
         self.names = {id(m): n for n, m in ctrl.model.named_modules()}
+        self.norm_site = {id(m): site for site, mods in ctrl.norm_sites().items() for m in mods}
         self.generator: torch.Generator | None = None
         self.seed = seed
         self.handles: dict[int, torch.utils.hooks.RemovableHandle] = {}
@@ -381,10 +397,14 @@ class Calibration:
         v_enc = v[self.encrypted(mod)]  # [N, groups]
         self._check(mod, "input variance", v_enc)
         s = self.spec
+        site = self.norm_site[id(mod)]
+        layer = re.search(r"\.layers\.(\d+)\.", self.names[id(mod)])
+        static = site in s.static and (layer is None or int(layer[1]) not in s.keep_soft)
+        design, newton = ("static", 0) if static else (s.norm, s.norm_newton)
         margin = s.group_margin if (mod.group_size is not None and s.group_margin >= 0) else s.norm_margin
-        fits = [norm_poly(s.norm, v_enc[:, g], deg=s.norm_deg, margin=margin, band=s.norm_band,
+        fits = [norm_poly(design, v_enc[:, g], deg=s.norm_deg, margin=margin, band=s.norm_band,
                           grid_weight=s.soft_grid) for g in range(groups)]
-        mod.deg, mod.newton_steps = fits[0][0], s.norm_newton
+        mod.deg, mod.newton_steps = fits[0][0], newton
         lo, hi, coeffs = [f[1] for f in fits], [f[2] for f in fits], [f[3] for f in fits]
         self._check(mod, "fitted coefficients", torch.tensor(coeffs))
         if mod.group_size is None:
@@ -402,12 +422,14 @@ class Calibration:
             h_seen = v_enc.sqrt() * mod._poly_inv_rms(v_enc)
         self._done(mod, {
             "family": op_family(mod),
+            "site": site,
             "h_domain_min_max": [float(h_span[h_span.shape[0] // 8 :].min()), float(h_span.max())],
             "h_seen_p01_p50_p99": [float(h_seen.quantile(q)) for q in (0.01, 0.5, 0.99)],
             "median_v": med.tolist(),
             "max_over_median": (v_enc.amax(0) / med).tolist(),
             "min_over_median": (v_enc.amin(0) / med).tolist(),
             "p999_over_median": (v_enc.quantile(0.999, dim=0) / med).tolist(),
+            "p01_p99_over_median": (v_enc.quantile(torch.tensor([0.01, 0.99], device=v.device), dim=0) / med).T.tolist(),
         })
 
     def _act(self, mod: _PolyElementwiseAct, args: tuple, kwargs: dict) -> None:
@@ -812,14 +834,21 @@ def write_back(ctrl: FHECircuitController) -> FHECircuitConfig:
 
 
 def calibrate_circuit(
-    model: nn.Module, spec: CalibrationSpec, input_ids: torch.Tensor, attention_mask: torch.Tensor
+    model: nn.Module, spec: CalibrationSpec, input_ids: torch.Tensor, attention_mask: torch.Tensor,
+    *, site_alpha: dict[str, float] | None = None,
 ) -> tuple[FHECircuitController, dict]:
     """Install a circuit with ``spec.decay`` Mamba decay on ``model`` (alpha=1, ``spec.exact`` held exact), calibrate
-    it on the rows, and return its controller and the per-site calibration record. The config is ``ctrl.config``."""
+    it on the rows, and return its controller and the per-site calibration record. The config is ``ctrl.config``.
+    ``site_alpha`` runs the norms of those sites (``schema.NORM_SITES``) at their own alpha in the calibration forward
+    (a tapered norm mid-ramp); they are still fitted."""
     cfg = build_default_fhe_config(model, preset="medium", mamba_decay_mode=spec.decay)
     cfg.plaintext_prefix_tokens = spec.prefix
     cfg.exact_ops = sorted(spec.exact)
     ctrl = install_fhe_circuit(model, cfg, train_safety_clamp=False)
+    norms = ctrl.norm_sites()
+    for site, alpha in (site_alpha or {}).items():
+        for mod in norms[site]:
+            mod.alpha = alpha
     was_training = model.training
     model.eval()
     sites = Calibration(ctrl, spec).run(input_ids, attention_mask)
@@ -1008,6 +1037,14 @@ def _site_summary(sites: dict[str, dict]) -> dict:
         if "max_over_median" in rec:
             fam["max_over_median"] = max(fam.get("max_over_median", 0.0), max(rec["max_over_median"]))
             fam["min_over_median"] = min(fam.get("min_over_median", 1.0), min(rec["min_over_median"]))
+            site = out.setdefault(f"norm_site:{rec['site']}", {})
+            site.setdefault("by_layer", {})[name.split(".")[2] if ".layers." in name else name] = {
+                "median_v": rec["median_v"], "max_over_median": max(rec["max_over_median"]),
+                "p01_over_median": min(p[0] for p in rec["p01_p99_over_median"]),
+                "p99_over_median": max(p[1] for p in rec["p01_p99_over_median"])}
+            site["max_over_median"] = max(v["max_over_median"] for v in site["by_layer"].values())
+            site["p99_over_median"] = max(v["p99_over_median"] for v in site["by_layer"].values())
+            site["p01_over_median"] = min(v["p01_over_median"] for v in site["by_layer"].values())
         if "rms_err" in rec:
             fam["max_rms_err_over_rms_x"] = max(fam.get("max_rms_err_over_rms_x", 0.0), rec["rms_err"] / max(rec["rms_x"], 1e-12))
             fam["max_bound"] = max(fam.get("max_bound", 0.0), rec["bound"])

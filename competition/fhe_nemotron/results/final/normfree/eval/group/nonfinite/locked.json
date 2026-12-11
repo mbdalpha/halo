@@ -1,0 +1,40 @@
+{
+ "model": "mbdalpha/nemotron-3-nano-4b-fhe",
+ "revision": "028bf61efe95ac2543b7d01eaa7e7c9d4381da48",
+ "fhe_config": "/mnt/fhe/runs/ws2-normfree/sweep/fhe_circuit_config_s_group.json",
+ "windows": 64,
+ "nonfinite": [
+  {
+   "id": "wikitext103:128",
+   "first_nonfinite": [
+    "model.layers.32.norm (PolyRMSNorm, norm, site attention)"
+   ],
+   "worst_norm_excursions_x_domain": [
+    [
+     "model.layers.31.mixer.norm (group, deg 0)",
+     Infinity
+    ],
+    [
+     "model.layers.32.norm (attention, deg 15)",
+     Infinity
+    ],
+    [
+     "model.layers.0.mixer.norm (group, deg 0)",
+     31.43
+    ],
+    [
+     "model.layers.11.mixer.norm (group, deg 0)",
+     4.42
+    ],
+    [
+     "model.layers.4.mixer.norm (group, deg 0)",
+     2.3
+    ],
+    [
+     "model.layers.2.mixer.norm (group, deg 0)",
+     2.26
+    ]
+   ]
+  }
+ ]
+}

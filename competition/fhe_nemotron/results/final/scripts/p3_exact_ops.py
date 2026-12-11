@@ -82,7 +82,7 @@ def main() -> int:
 
     start = time.perf_counter()
     torch.manual_seed(args.seed)
-    model, tokenizer = load_model(args.model, args.revision)
+    model, tokenizer = load_model(args.model, args.revision or None)  # "" for a local checkpoint
     settings = ScoreSettings()
     tasks = [
         load_hub_task("gsm8k", GSM8K, args.seed, None),
