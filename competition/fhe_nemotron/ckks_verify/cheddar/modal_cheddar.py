@@ -52,10 +52,11 @@ image = (
     .apt_install("git", "build-essential", "libgmp-dev", "wget")
     .pip_install("cmake>=3.24,<4", "ninja", "numpy")
     .add_local_file(str(_HERE / "patches" / "multi_device.patch"), "/ws5patches/multi_device.patch", copy=True)
+    .add_local_file(str(_HERE / "patches" / "overnight.patch"), "/ws5patches/overnight.patch", copy=True)
     .run_commands(
         "git clone https://github.com/scale-snu/cheddar-fhe.git /cheddar",
         f"cd /cheddar && git checkout {CHEDDAR_COMMIT}",
-        "cd /cheddar && git apply /ws5patches/multi_device.patch",
+        "cd /cheddar && git apply /ws5patches/multi_device.patch && git apply /ws5patches/overnight.patch",
         "cd /cheddar && cmake -S . -B build -G Ninja -D CMAKE_BUILD_TYPE=Release -D CMAKE_CUDA_ARCHITECTURES=90 "
         "-D BUILD_UNITTEST=OFF && cmake --build build --target cheddar -j 16",
         f"mkdir -p /ws5json {PARAM_DIR} && wget -q {JSON_HPP} -O /ws5json/json.hpp && cp /cheddar/parameters/*.json {PARAM_DIR}/",
@@ -74,7 +75,7 @@ image = (
         f"cp /cheddar/ws5/cheddar/params/*.json {PARAM_DIR}/",
         "echo 'add_subdirectory(ws5/cheddar)' >> /cheddar/CMakeLists.txt",
         "cd /cheddar && cmake -S . -B build -D WS5_JSON_DIR=/ws5json && "
-        f"cmake --build build --target cheddar_bench cheddar_verify{' cheddar_verify_base' if BASE_SOURCE else ''} -j 16",
+        f"cmake --build build --target cheddar_bench overnight_bench cheddar_verify{' cheddar_verify_base' if BASE_SOURCE else ''} -j 16",
     )
     .add_local_dir(str(_PKG), _REMOTE_PKG, ignore=["results/**", "writeup/**", "eval_data_prereg/**", "**/__pycache__/**"])
 )
@@ -149,6 +150,31 @@ def bench(params: str = DEFAULT_PARAMS, reps: int = 20, boot_reps: int = 10,
     }
     Path(out).write_text(json.dumps(report, indent=2) + "\n")
     print(f"wrote {out}")
+
+
+@app.function(gpu="H100!", timeout=900)
+def run_obench(params: str, reps: int) -> dict:
+    """overnight_bench.cpp on one H100: bootstrap stages, real-only and sparse-slot bootstraps, batched encoding."""
+    t0 = time.time()
+    proc = subprocess.run(["/cheddar/build/ws5/cheddar/overnight_bench", "--params", params, "--out", "/tmp/obench.json",
+                           "--reps", str(reps)], capture_output=True, text=True, env={**os.environ, **ENV})
+    out = Path("/tmp/obench.json")
+    return {"report": out.read_text() if out.exists() else "", "nvidia_smi": _smi(),
+            "log": f"exit={proc.returncode} ({time.time() - t0:.0f} s)\n{proc.stderr[-12000:]}"}
+
+
+@app.local_entrypoint()
+def obench(params: str = "bootparam_40_l18_stc_first_h192.json", reps: int = 10,
+           out: str = str(_PKG / "results" / "ckks" / "overnight_bench_h100.json")) -> None:
+    t0 = time.time()
+    r = run_obench.remote(params, reps)
+    print(r["log"])
+    print(f"[ledger] overnight bench: 1x H100 container {time.time() - t0:.0f} s")
+    if r["report"]:
+        report = json.loads(r["report"])
+        report["nvidia_smi"] = r["nvidia_smi"]
+        Path(out).write_text(json.dumps(report, indent=2) + "\n")
+        print(f"wrote {out}")
 
 
 def _variants(spec: str, variants: str) -> list[tuple[str, str, dict[str, str]]]:

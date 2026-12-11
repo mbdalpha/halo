@@ -1,6 +1,6 @@
 // Jit on Cheddar: see gpu/ws5_jit.hpp. The weights and slot maps stay on the device in the fixture's dtype. A giant
-// step gathers its diagonals there, encodes them as one batch with the session's GPU encoder (the kernels and FFT plan
-// of Backend::encode, batched, then Cheddar's NTT per diagonal) into one buffer, and multiplies and sums them with the
+// step gathers its diagonals there, encodes them as one batch with the session's GPU encoder (one batched cuFFT plan,
+// then one NTTBatch over every diagonal's limbs) into one buffer, and multiplies and sums them with the
 // baby steps in one ElementWiseHandler::PAccum, the kernel behind Cheddar's own Ct x Pt product. check() confirms the
 // gathered values against the host formula, the plaintext words against Backend::encode of those values from host
 // memory, and the fused giant step against multiply_plain and add.
@@ -101,7 +101,15 @@ struct Jit::Impl
     std::vector<std::pair<cudaEvent_t, cudaEvent_t>> encode_events, mac_events;
     std::vector<cudaEvent_t> free_events;
 
-    explicit Impl(Session& session) : s(session), b(session.backend()), slots(session.slot_count()) {}
+    // batched: a giant step's diagonals go through one cuFFT plan and one NTTBatch launch pair instead of one FFT and
+    // one NTT per diagonal (WS5_JIT_BATCHED=0 turns it off).
+    const bool batched;
+
+    explicit Impl(Session& session)
+        : s(session), b(session.backend()), slots(session.slot_count()),
+          batched(heongpu::detail::env_or("WS5_JIT_BATCHED", "1") != "0")
+    {
+    }
 
     ~Impl()
     {
@@ -167,13 +175,16 @@ struct Jit::Impl
         }
         auto timer = start_timer();
         gather(m, baby, first, count);
-        b.enc->coefficients_batch(vbuf, count, b.param->GetScale(lvl), primes, pbuf, stream());
+        b.enc->coefficients_batch(vbuf, count, b.param->GetScale(lvl), primes, pbuf, stream(), batched);
         const cheddar::NPInfo np = b.param->LevelToNP(lvl);
+        if (batched)
+            b.ctx->ntt_handler_.NTTBatch(pbuf, np, count, true);
         std::vector<cheddar::DvConstView<word>> out;
         for (int k = 0; k < count; k++)
         {
             cheddar::DvView<word> v(pbuf + static_cast<std::size_t>(k) * words, words);
-            b.ctx->ntt_handler_.NTT(v, np, cheddar::DvConstView<word>(v), true);
+            if (!batched)
+                b.ctx->ntt_handler_.NTT(v, np, cheddar::DvConstView<word>(v), true);
             out.emplace_back(v);
         }
         cudaEventRecord(timer.second, stream());

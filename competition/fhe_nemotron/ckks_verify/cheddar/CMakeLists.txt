@@ -11,6 +11,9 @@ target_link_libraries(ws5_cheddar_session PUBLIC cheddar CUDA::cufft)
 add_executable(cheddar_bench cheddar_bench.cpp)
 target_link_libraries(cheddar_bench PRIVATE ws5_cheddar_session)
 
+add_executable(overnight_bench overnight_bench.cpp)
+target_link_libraries(overnight_bench PRIVATE ws5_cheddar_session)
+
 # The HEonGPU verifier itself, with heongpu/heongpu.hpp resolved to session/heongpu/heongpu.hpp and its just-in-time
 # diagonals (gpu/ws5_jit.hpp) implemented on Cheddar.
 add_executable(cheddar_verify ../gpu/ws5_gpu_verify.cpp session/ws5_jit.cu)

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -50,9 +51,11 @@ __global__ void scatter(const double* values, const int* upos, const int* uneg, 
     y[uneg[i]] = v;
 }
 
-// residues: coefficient k of prime j at dst[j * n + k].
-__global__ void residues(const cufftDoubleComplex* x, int n, double scale_over_n, const word* primes, int num_primes,
-                         word* dst)
+// residues: coefficient k of prime j at dst[j * n + k]. A rounded coefficient below 2^52 in magnitude is reduced in
+// double arithmetic, exactly (q = floor(r / p) up to one, r - q p by fma, then one correction), which is several times
+// faster than 64-bit integer remainders on the GPU; larger ones take the integer path. Both give the same words.
+__global__ void residues(const cufftDoubleComplex* x, int n, double scale_over_n, const word* primes,
+                         const double* inv_primes, int num_primes, word* dst)
 {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n)
@@ -63,6 +66,22 @@ __global__ void residues(const cufftDoubleComplex* x, int n, double scale_over_n
     sincospi(static_cast<double>(k) / n, &s, &c);
     const double m = (x[k].x * c + x[k].y * s) * scale_over_n;
     const long long r = llrint(m);
+    if (inv_primes && r > -(1LL << 52) && r < (1LL << 52))
+    {
+        const double rd = static_cast<double>(r);
+        for (int j = 0; j < num_primes; j++)
+        {
+            const double p = static_cast<double>(primes[j]);
+            const double q = floor(rd * inv_primes[j]);
+            double v = fma(-q, p, rd);
+            if (v < 0)
+                v += p;
+            else if (v >= p)
+                v -= p;
+            dst[static_cast<size_t>(j) * n + k] = static_cast<word>(v);
+        }
+        return;
+    }
     for (int j = 0; j < num_primes; j++)
     {
         const long long p = primes[j];
@@ -144,8 +163,39 @@ struct GpuEncoder::Impl
     cufftDoubleComplex* batch = nullptr;
     int batch_count = 0;
     cufftHandle plan{};
-    // Device copies of each prime list met so far (one per level).
+    // Batched plans (cufftPlanMany), by batch size.
+    std::map<int, cufftHandle> batch_plans;
+    // Device copies of each prime list met so far (one per level), and of their inverses as doubles.
     std::map<std::vector<word>, word*> primes;
+    std::map<std::vector<word>, double*> inverses;
+    bool double_residues = true;
+
+    const double* device_inverses(const std::vector<word>& p)
+    {
+        auto it = inverses.find(p);
+        if (it != inverses.end())
+            return it->second;
+        std::vector<double> inv(p.size());
+        for (size_t i = 0; i < p.size(); i++)
+            inv[i] = 1.0 / static_cast<double>(p[i]);
+        double* d = nullptr;
+        check(cudaMalloc(&d, inv.size() * sizeof(double)), "malloc");
+        check(cudaMemcpy(d, inv.data(), inv.size() * sizeof(double), cudaMemcpyHostToDevice), "copy inverses");
+        inverses.emplace(p, d);
+        return d;
+    }
+
+    cufftHandle batch_plan(int count)
+    {
+        auto it = batch_plans.find(count);
+        if (it != batch_plans.end())
+            return it->second;
+        cufftHandle p{};
+        int dims[1] = {n};
+        check(cufftPlanMany(&p, 1, dims, nullptr, 1, n, nullptr, 1, n, CUFFT_Z2Z, count), "plan many");
+        batch_plans.emplace(count, p);
+        return p;
+    }
 
     const word* device_primes(const std::vector<word>& p)
     {
@@ -181,6 +231,8 @@ GpuEncoder::GpuEncoder(int log_degree) : impl_(std::make_unique<Impl>())
     check(cudaMemcpy(m.upos, upos.data(), m.slots * sizeof(int), cudaMemcpyHostToDevice), "copy");
     check(cudaMemcpy(m.uneg, uneg.data(), m.slots * sizeof(int), cudaMemcpyHostToDevice), "copy");
     check(cufftPlan1d(&m.plan, m.n, CUFFT_Z2Z, 1), "plan");
+    const char* d = std::getenv("WS5_DOUBLE_RESIDUES");
+    m.double_residues = !(d && std::string(d) == "0");
 }
 
 GpuEncoder::~GpuEncoder()
@@ -188,12 +240,16 @@ GpuEncoder::~GpuEncoder()
     Impl& m = *impl_;
     cudaDeviceSynchronize();
     cufftDestroy(m.plan);
+    for (auto& [count, p] : m.batch_plans)
+        cufftDestroy(p);
     cudaFree(m.upos);
     cudaFree(m.uneg);
     cudaFree(m.values);
     cudaFree(m.buf);
     cudaFree(m.batch);
     for (auto& [p, d] : m.primes)
+        cudaFree(d);
+    for (auto& [p, d] : m.inverses)
         cudaFree(d);
 }
 
@@ -207,14 +263,15 @@ void GpuEncoder::coefficients(const double* values, double scale, const std::vec
     scatter<<<(m.slots + threads - 1) / threads, threads, 0, stream>>>(m.values, m.upos, m.uneg, m.slots, m.n, m.buf);
     check(cufftSetStream(m.plan, stream), "set stream");
     check(cufftExecZ2Z(m.plan, m.buf, m.buf, CUFFT_FORWARD), "fft");
-    residues<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(m.buf, m.n, scale / m.n, dp,
+    residues<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(m.buf, m.n, scale / m.n, dp, m.double_residues ? m.device_inverses(primes) : nullptr,
                                                                     static_cast<int>(primes.size()), dst);
     check(cudaGetLastError(), "kernel");
 }
 
-// The batch runs each message's transform with the single-message plan, so every word equals coefficients'.
+// Without batched_fft the batch runs each message's transform with the single-message plan, so every word equals
+// coefficients'. With it one plan transforms the whole batch, one launch sequence instead of count.
 void GpuEncoder::coefficients_batch(const double* values, int count, double scale, const std::vector<word>& primes,
-                                    word* dst, cudaStream_t stream)
+                                    word* dst, cudaStream_t stream, bool batched_fft)
 {
     Impl& m = *impl_;
     const word* dp = m.device_primes(primes);
@@ -228,16 +285,28 @@ void GpuEncoder::coefficients_batch(const double* values, int count, double scal
     constexpr int threads = 256;
     scatter<<<dim3((m.slots + threads - 1) / threads, count), threads, 0, stream>>>(values, m.upos, m.uneg, m.slots,
                                                                                      m.n, m.batch);
-    check(cufftSetStream(m.plan, stream), "set stream");
-    for (int k = 0; k < count; k++)
+    if (batched_fft)
     {
-        cufftDoubleComplex* y = m.batch + static_cast<size_t>(k) * m.n;
-        check(cufftExecZ2Z(m.plan, y, y, CUFFT_FORWARD), "fft");
+        const cufftHandle p = m.batch_plan(count);
+        check(cufftSetStream(p, stream), "set stream");
+        check(cufftExecZ2Z(p, m.batch, m.batch, CUFFT_FORWARD), "fft many");
+    }
+    else
+    {
+        check(cufftSetStream(m.plan, stream), "set stream");
+        for (int k = 0; k < count; k++)
+        {
+            cufftDoubleComplex* y = m.batch + static_cast<size_t>(k) * m.n;
+            check(cufftExecZ2Z(m.plan, y, y, CUFFT_FORWARD), "fft");
+        }
     }
     residues<<<dim3((m.n + threads - 1) / threads, count), threads, 0, stream>>>(
-        m.batch, m.n, scale / m.n, dp, static_cast<int>(primes.size()), dst);
+        m.batch, m.n, scale / m.n, dp, m.double_residues ? m.device_inverses(primes) : nullptr,
+        static_cast<int>(primes.size()), dst);
     check(cudaGetLastError(), "kernel");
 }
+
+void GpuEncoder::set_double_residues(bool on) { impl_->double_residues = on; }
 
 std::vector<double> GpuEncoder::slots(const word* src, double scale, const std::vector<word>& primes, cudaStream_t stream)
 {
