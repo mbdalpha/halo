@@ -607,8 +607,10 @@ def run_mt_plaintext(fixtures_dir: str, steps: int, noise: str = "") -> dict[str
 
 
 @app.function(image=mt_image, gpu="H100!:8", cpu=24, memory=98304, timeout=540, volumes={"/fix": fixtures})
-def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str, gpus: int = 8) -> dict[str, str]:
-    """The decode on ``gpus`` H100s on the 129.7-bit chain; stops before any work unless the node has them."""
+def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str, gpus: int = 8,
+               timeout_s: float = 0, first_layer_s: float = 0) -> dict[str, str]:
+    """The decode on ``gpus`` H100s on the 129.7-bit chain; stops before any work unless the node has them. The
+    drive is stopped (and its logs still returned) past ``timeout_s``, or past ``first_layer_s`` with no [gpu] line."""
     smi = _smi()
     if (gpus > 1 and not smi.startswith(f"{gpus}x ")) or "H100" not in smi:
         raise RuntimeError(f"asked for {gpus} H100s, got {smi}")
@@ -616,11 +618,22 @@ def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str, gpus
     out.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
     threading.Thread(target=_tail_progress, args=(out, stop), daemon=True).start()
-    files = _mt_run(["python", MT_SCRIPT, "drive", "--binary", BINARIES["current"], "--fixtures-dir", fixtures_dir,
-                     "--out-dir", str(out), "--tag", tag, "--steps", str(steps), "--gpus", str(gpus),
-                     "--verifier-args", verifier_args],
-                    {**ENV, "PYTHONPATH": "/repo", "CHEDDAR_PARAMS": D8_PARAMS}, out)
+    cmd = ["python", MT_SCRIPT, "drive", "--binary", BINARIES["current"], "--fixtures-dir", fixtures_dir,
+           "--out-dir", str(out), "--tag", tag, "--steps", str(steps), "--gpus", str(gpus),
+           "--verifier-args", verifier_args]
+    t0 = time.time()
+    stdout, stderr = Path("/tmp/mt_drive.stdout"), Path("/tmp/mt_drive.stderr")
+    with stdout.open("w") as so, stderr.open("w") as se:
+        # Its own process group, so the watchdog also stops the verifier the drive started.
+        child = subprocess.Popen(cmd, cwd="/repo", stdout=so, stderr=se, start_new_session=True,
+                                 env={**os.environ, **ENV, "PYTHONPATH": "/repo", "CHEDDAR_PARAMS": D8_PARAMS})
+        reason = _watch(child, out / f"verifier_{tag}.log", t0, timeout_s or None, first_layer_s or None)
     stop.set()
+    files = {p.name: p.read_text(errors="replace") for p in out.glob("*") if p.is_file()}
+    files["modal_multitoken.log"] = (f"$ {shlex.join(cmd)}\nexit={child.returncode} ({time.time() - t0:.0f} s)"
+                                     f"{f' STOPPED: {reason}' if reason else ''}\n--- stdout ---\n"
+                                     f"{stdout.read_text(errors='replace')[-60000:]}\n--- stderr ---\n"
+                                     f"{stderr.read_text(errors='replace')[-12000:]}")
     files["nvidia_smi"] = smi
     return files
 
@@ -629,11 +642,12 @@ def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str, gpus
 def multitoken(stage: str, args: str = "", fixtures_dir: str = "", steps: int = 24, noise: str = "",
                tag: str = "cheddar_multitoken_8xh100_d8", verifier_args: str = "--primary-giants 0",
                dest: str = str(_PKG / "results" / "ckks"), logs: str = "/tmp/ws5mt/logs", gpus: int = 8,
-               timeout: int = 540) -> None:
+               timeout: int = 540, first_layer_s: int = 480) -> None:
     """stage: probe, export or calibrate (``args`` for multitoken.py), plan (``args``: a JSON file of run_mt_plan
     steps), standin_ab (``args``: "<records.json> <name:flags;...>"), plaintext (the stand-in's decode on
     ``fixtures_dir``; ``steps`` 0: the reference chain's length), or gpu (the decode on ``gpus`` H100s within
-    ``timeout`` seconds; a 90-step decode needs ~1800). Receipts of the gpu stage go to ``dest``, everything else to
+    ``timeout`` seconds; the drive stops 60 s before it, or after ``first_layer_s`` with no layer done, so its logs
+    still come back). Receipts of the gpu stage go to ``dest``, everything else to
     ``logs``."""
     t0 = time.time()
     if stage in ("probe", "export", "calibrate"):
@@ -648,7 +662,7 @@ def multitoken(stage: str, args: str = "", fixtures_dir: str = "", steps: int = 
     elif stage == "gpu":
         fn = run_mt_gpu.with_options(gpu=f"H100!:{gpus}" if gpus > 1 else "H100!", cpu=24 if gpus > 1 else 8,
                                      timeout=timeout)
-        files = fn.remote(fixtures_dir, steps, tag, verifier_args, gpus)
+        files = fn.remote(fixtures_dir, steps, tag, verifier_args, gpus, max(timeout - 60, 60), first_layer_s)
     else:
         raise SystemExit("stage is probe, export, calibrate, plan, standin_ab, plaintext or gpu")
     print(f"[ledger] multitoken {stage}: {f'{gpus}x H100' if stage == 'gpu' else 'cpu'} container "
