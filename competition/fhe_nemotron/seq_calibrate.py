@@ -471,9 +471,11 @@ class Calibration:
         dA_p = eval_chebyshev_torch(u, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False)
         dA_span = eval_chebyshev_torch(span, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False)
         # The recurrence's largest amplification over any run of encrypted positions in a row: max over t of
-        # sum_{s<k<=t} log|P_h(u_k)|, from the full [B, T, H] u (other positions contribute log 1).
+        # sum_{s<k<=t} log|P_h(u_k)|, from the full [B, T, H] u (other positions contribute log 1; a zero, which resets
+        # the state, counts as log 1e-30 so no run spans it).
         u_all = dt_raw.float() + dt_bias.float()
-        log_p = eval_chebyshev_torch(u_all, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False).abs().log()
+        p_all = eval_chebyshev_torch(u_all, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False).abs()
+        log_p = torch.where(p_all == 0, torch.full_like(p_all, -69.0), p_all.log())
         log_p = torch.where(self.encrypted(mod)[..., None], log_p, torch.zeros_like(log_p))
         csum = log_p.cumsum(1)
         csum = torch.cat([torch.zeros_like(csum[:, :1]), csum], 1)
@@ -483,6 +485,7 @@ class Calibration:
             "dA_max_abs_err": float((dA_p - dA).abs().max()),
             "dt_max_rel_err": float(((dt_p - dt).abs().amax(0) / dt.abs().amax(0).clamp_min(1e-30)).max()),
             "dA_seen_frac_negative": float((dA_p < 0).float().mean()),
+            "dA_seen_frac_zero": float((dA_p == 0).float().mean()),
             "dA_seen_frac_above_1": float((dA_p > 1).float().mean()),
             # where the scan's former clamp to [1e-4, 0.99999] would have changed P_h
             "dA_seen_frac_outside_old_clamp": float(((dA_p < 1e-4) | (dA_p > 0.99999)).float().mean()),
