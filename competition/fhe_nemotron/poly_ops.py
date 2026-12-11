@@ -684,11 +684,13 @@ class PolyMamba2Decay(FHEPolyModule):
         time_step_limit: tuple[float, float] = (0.0, float("inf")),
         *,
         need_log_dA: bool = True,
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
-        """Compute ``(dt_eff, dA_eff, log_dA_eff)`` in fp32.
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+        """Compute ``(dt_eff, dA_eff, log_dA_eff, dA_negative)`` in fp32.
 
-        When ``self.alpha == 1.0`` and ``need_log_dA=False`` (single-step CKKS recurrence),
-        executes strictly zero ``log``, ``exp``, or ``softplus`` operations!
+        ``log_dA_eff`` and ``dA_negative`` feed the parallel scan (``None`` unless ``need_log_dA``): ``log|dA|`` and
+        the mask of negative ``dA`` (``None`` where none is negative), so ``exp(sum log|dA|)`` times the sign parity
+        is ``prod dA`` for any nonzero ``dA``. When ``self.alpha == 1.0`` and ``need_log_dA=False`` (single-step CKKS
+        recurrence), executes strictly zero ``log``, ``exp``, or ``softplus`` operations!
         """
         u = dt_raw.to(torch.float32) + dt_bias.to(torch.float32)
         plain = self._plain_rows(u)
@@ -697,7 +699,7 @@ class PolyMamba2Decay(FHEPolyModule):
             dt_exact, dA_exact, log_dA_exact = self._compute_exact(u, A_log, time_step_limit)
             if self.collect_aux:
                 self._record_decay_aux(u, dt_exact, dA_exact, A_log, time_step_limit, plain)
-            return dt_exact, dA_exact, (log_dA_exact if need_log_dA else None)
+            return dt_exact, dA_exact, (log_dA_exact if need_log_dA else None), None
 
         dt_poly, dA_poly, log_dA_poly = self._compute_poly(u, dt_bias, A_log, time_step_limit)
 
@@ -705,24 +707,31 @@ class PolyMamba2Decay(FHEPolyModule):
             self._record_decay_aux(u, dt_poly, dA_poly, A_log, time_step_limit, plain)
 
         if self.alpha >= 1.0 and plain is None:
+            negative = None
             if need_log_dA and log_dA_poly is None:
-                log_dA_poly = torch.log(torch.clamp(dA_poly, min=1e-4, max=0.99999))
-            return dt_poly, dA_poly, (log_dA_poly if need_log_dA else None)
+                log_dA_poly, negative = self._scan_log(dA_poly)
+            return dt_poly, dA_poly, (log_dA_poly if need_log_dA else None), negative
 
         dt_exact, dA_exact, log_dA_exact = self._compute_exact(u, A_log, time_step_limit)
         dt_eff = self._mix(dt_exact, dt_poly, plain)
         dA_eff = self._mix(dA_exact, dA_poly, plain)
-        log_dA_eff = None
+        log_dA_eff, negative = None, None
         if need_log_dA and self.alpha >= 1.0 and log_dA_poly is not None:
             log_dA_eff = torch.where(plain, log_dA_exact, log_dA_poly)
         elif need_log_dA:
-            # A blended (homotopy, training only) or poly_selective dA can leave (0, 1), outside the scan's log: clamped
-            # here, so a poly_selective circuit's parallel path is not its CKKS recurrence. Judged static decay
-            # (alpha=1) takes the exact branch above.
-            log_dA_eff = torch.log(torch.clamp(dA_eff, min=1e-4, max=0.99999))
+            log_dA_eff, negative = self._scan_log(dA_eff)
             if plain is not None:
                 log_dA_eff = torch.where(plain, log_dA_exact, log_dA_eff)
-        return dt_eff, dA_eff, log_dA_eff
+        return dt_eff, dA_eff, log_dA_eff, negative
+
+    def _scan_log(self, dA: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
+        """``(log|dA|, dA < 0)`` of a polynomial or blended ``dA`` for the scan. Out of training nothing is clamped, so
+        prefill is the CKKS recurrence decode runs, for ``dA`` anywhere: negative, above 1, or within 1e-5 of 1 (heads
+        of 028bf61e keep ``dA = 1 - 3e-9``). Training keeps the clamp that bounds the log's gradient."""
+        if self.training:
+            return torch.log(torch.clamp(dA, min=1e-4, max=0.99999)), None
+        negative = dA < 0
+        return torch.log(dA.abs()), (negative if bool(negative.any()) else None)
 
     def _record_decay_aux(
         self,
@@ -795,6 +804,13 @@ def _segment_sum(x: torch.Tensor) -> torch.Tensor:
     return segsum.masked_fill(~tril_incl, float("-inf"))
 
 
+def _times_parity(x: torch.Tensor, count: torch.Tensor) -> torch.Tensor:
+    """``x * (-1)^count`` for integer-valued ``count``; in place without autograd (each factor is as large as the
+    scan's ``[B, H, C, L, L]`` decay matrix)."""
+    sign = torch.remainder(count, 2.0).mul_(-2.0).add_(1.0)
+    return x * sign if torch.is_grad_enabled() else x.mul_(sign)
+
+
 def _fhe_grouped_chunk_scan(
     hidden_states: torch.Tensor,
     dt: torch.Tensor,
@@ -804,12 +820,14 @@ def _fhe_grouped_chunk_scan(
     chunk_size: int,
     D: torch.Tensor,
     initial_states: torch.Tensor | None = None,
+    dA_negative: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Grouped chunked SSD scan in fp32 taking pre-computed ``dt`` and ``log_dA``.
+    """Grouped chunked SSD scan in fp32 taking pre-computed ``dt``, ``log_dA = log|dA|`` and the mask of negative
+    ``dA`` (``None``: all positive).
 
-    Because ``exp(sum_{k=s+1}^t log_dA_k) == prod_{k=s+1}^t P_h(u_k)`` whenever
-    ``P_h(u_k) in [1e-4, 0.99999]``, this parallel scan is algebraically identical to the
-    pure-polynomial autoregressive recurrence ``h_t = P_h(u_t) h_{t-1} + Q_h(u_t) B_t x_t``.
+    Because ``(-1)^(#negative) exp(sum_{k=s+1}^t log|dA_k|) == prod_{k=s+1}^t dA_k`` for any nonzero ``dA_k``, this
+    parallel scan is algebraically identical to the pure-polynomial autoregressive recurrence
+    ``h_t = P_h(u_t) h_{t-1} + Q_h(u_t) B_t x_t``.
     """
     batch, length, heads, head_dim = hidden_states.shape
     groups, state_size = B.shape[2], B.shape[3]
@@ -833,15 +851,25 @@ def _fhe_grouped_chunk_scan(
     chunks = x_c.shape[1]
     A_c = A_c.permute(0, 3, 1, 2)  # [B, H, C, L]
     A_cumsum = torch.cumsum(A_c, dim=-1)
+    # Negative dA counted like log|dA|; a product's sign is the parity of its count (exact integers in fp32).
+    neg_cumsum = None
+    if dA_negative is not None:
+        neg_c = _reshape_chunks(dA_negative.to(torch.float32), pad_size, chunk_size).permute(0, 3, 1, 2)
+        neg_cumsum = torch.cumsum(neg_c, dim=-1)
 
     # 1. Intra-chunk diagonal blocks
     L_mat = torch.exp(_segment_sum(A_c))
+    if neg_cumsum is not None:
+        L_mat = _times_parity(L_mat, neg_cumsum[..., :, None] - neg_cumsum[..., None, :])
     G = torch.einsum("bclgn,bcsgn->bclsg", C_c, B_c)
     M = G.repeat_interleave(heads_per_group, dim=-1) * L_mat.permute(0, 2, 3, 4, 1)
     y_diag = torch.einsum("bclsh,bcshp->bclhp", M, x_c)
 
     # 2. End-of-chunk states
-    decay = torch.exp(A_cumsum[:, :, :, -1:] - A_cumsum).permute(0, 2, 3, 1)[..., None]
+    decay = torch.exp(A_cumsum[:, :, :, -1:] - A_cumsum)
+    if neg_cumsum is not None:
+        decay = _times_parity(decay, neg_cumsum[:, :, :, -1:] - neg_cumsum)
+    decay = decay.permute(0, 2, 3, 1)[..., None]
     x_decay = (x_c * decay).reshape(batch, chunks, chunk_size, groups, heads_per_group, head_dim)
     states = torch.einsum("bclgn,bclgqp->bcgqpn", B_c, x_decay).reshape(batch, chunks, heads, head_dim, state_size)
 
@@ -852,15 +880,21 @@ def _fhe_grouped_chunk_scan(
         else initial_states[:, None].to(device=states.device, dtype=states.dtype)
     )
     decay_chunk = torch.exp(_segment_sum(F.pad(A_cumsum[:, :, :, -1], (1, 0))))
+    if neg_cumsum is not None:
+        chunk_neg = torch.cumsum(F.pad(neg_cumsum[:, :, :, -1], (1, 0)), dim=-1)
+        decay_chunk = _times_parity(decay_chunk, chunk_neg[..., :, None] - chunk_neg[..., None, :])
     joined = torch.cat([previous, states], dim=1)
     new_states = torch.einsum("bzch,bzhpn->bchpn", decay_chunk.transpose(1, 3), joined)
     states_in, final_state = new_states[:, :-1], new_states[:, -1]
 
     # 4. State -> output off-diagonal blocks
     grouped_states = states_in.reshape(batch, chunks, groups, heads_per_group, head_dim, state_size)
+    into_chunk = torch.exp(A_cumsum)
+    if neg_cumsum is not None:
+        into_chunk = _times_parity(into_chunk, neg_cumsum)
     y_off = (
         torch.einsum("bclgn,bcgqpn->bclgqp", C_c, grouped_states).reshape(batch, chunks, chunk_size, heads, head_dim)
-        * torch.exp(A_cumsum).permute(0, 2, 3, 1)[..., None]
+        * into_chunk.permute(0, 2, 3, 1)[..., None]
     )
 
     output = (y_diag + y_off).reshape(batch, -1, heads, head_dim) + residual
@@ -913,6 +947,7 @@ def _fhe_document_chunk_scan(
     D: torch.Tensor,
     initial_states: torch.Tensor | None = None,
     seq_idx: torch.Tensor | None = None,
+    dA_negative: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
     """Chunked SSD scan with Halo-compatible multi-document ``seq_idx`` isolation and fp32 guard."""
     device_type = hidden_states.device.type if hidden_states.device.type in ("cuda", "cpu", "xpu", "mps") else "cpu"
@@ -924,7 +959,9 @@ def _fhe_document_chunk_scan(
                     raise ValueError(
                         "Packed multi-document rows (seq_idx) cannot carry an initial_states cache."
                     )
-                tensors = (hidden_states, dt, log_dA, B, C)
+                # As a float, so a short document's padding pads it with zeros like the other tensors.
+                negative = torch.zeros_like(log_dA) if dA_negative is None else dA_negative.to(log_dA.dtype)
+                tensors = (hidden_states, dt, log_dA, B, C, negative)
                 pieces = [
                     [
                         seg
@@ -950,14 +987,15 @@ def _fhe_document_chunk_scan(
                         )
                         batched.append(stacked)
                     scanned, _ = _fhe_grouped_chunk_scan(
-                        batched[0], batched[1], batched[2], batched[3], batched[4], chunk_size, D, initial_states=None
+                        batched[0], batched[1], batched[2], batched[3], batched[4], chunk_size, D, initial_states=None,
+                        dA_negative=batched[5] if dA_negative is not None else None,
                     )
                     for idx_doc, row_out in zip(batch_indices, scanned.unbind(0)):
                         outputs[idx_doc] = row_out[: flat_lengths[idx_doc]]
                 out_cat = torch.cat([o for o in outputs if o is not None], dim=0).reshape(hidden_states.shape)
                 return out_cat, None
         return _fhe_grouped_chunk_scan(
-            hidden_states, dt, log_dA, B, C, chunk_size, D, initial_states=initial_states
+            hidden_states, dt, log_dA, B, C, chunk_size, D, initial_states=initial_states, dA_negative=dA_negative
         )
 
 
@@ -1281,7 +1319,7 @@ class FHEMamba2Mixer(FHEPolyModule):
 
         # 2. Pure polynomial decay & discretization (need_log_dA=False -> ZERO log/exp at alpha=1.0!), on [B, 1, H] so
         # a prefix position takes the exact decay, as in the scan.
-        dt_eff, dA_eff, _ = self.decay(
+        dt_eff, dA_eff, _, _ = self.decay(
             dt_raw,
             self.dt_bias,
             self.A_log,
@@ -1397,9 +1435,9 @@ class FHEMamba2Mixer(FHEPolyModule):
             dim=-1,
         )
 
-        # 3. Polynomial decay & parallel log-poly SSD identity:
-        #    A_tilde_{t,h} = log(clamp(P_h(u_{t,h}), 1e-4, 0.99999))
-        dt_eff, _, log_dA_eff = self.decay(
+        # 3. Polynomial decay & parallel log-poly SSD identity: A_tilde_{t,h} = log|P_h(u_{t,h})| with P_h's sign
+        #    carried separately, unclamped, so the scan is the recurrence the single-step path runs.
+        dt_eff, _, log_dA_eff, dA_negative = self.decay(
             dt_raw,
             self.dt_bias,
             self.A_log,
@@ -1422,6 +1460,7 @@ class FHEMamba2Mixer(FHEPolyModule):
             D=self.D,
             initial_states=initial_states,
             seq_idx=seq_idx,
+            dA_negative=dA_negative,
         )
 
         if resolved_cache is not None and final_state is not None:

@@ -559,7 +559,7 @@ class TestFHEPolyOps(unittest.TestCase):
             num_heads=8,
         ).eval()
         dt_raw = torch.linspace(-2.0, 2.0, 41)[:, None].expand(41, 8)
-        dt_poly, dA_poly, _ = decay(dt_raw, dt_bias, a_log)
+        dt_poly, dA_poly, _, _ = decay(dt_raw, dt_bias, a_log)
         dt_exact = F.softplus(dt_raw + dt_bias)
         self.assertGreater(dt_exact.max().item(), 4.0)
         self.assertLess((dt_poly - dt_exact).abs().max().item(), 1e-3)
@@ -570,7 +570,7 @@ class TestFHEPolyOps(unittest.TestCase):
         self.assertLess(decay.pop_aux_losses()["stab_loss"].item(), 1e-6)
 
         static = PolyMamba2Decay(MambaDecayPolyConfig(mode="static", deg=0), num_heads=8)
-        dt_static, _, _ = static(dt_raw, dt_bias, a_log)
+        dt_static, _, _, _ = static(dt_raw, dt_bias, a_log)
         self.assertTrue(torch.allclose(dt_static[0], F.softplus(dt_bias)))
 
     def test_plaintext_prefix_is_exact_and_the_rest_polynomial(self) -> None:
@@ -747,6 +747,41 @@ class TestFHEPolyOps(unittest.TestCase):
             split_out = torch.cat(dec_steps, dim=1)
             split_diff = (parallel_out - split_out).abs().max().item()
             self.assertLess(split_diff, 1e-4, f"T={seq_len}: prefill+decode max_diff={split_diff} >= 1e-4")
+
+    def test_prefill_is_the_recurrence_when_the_decay_polynomial_leaves_0_1(self) -> None:
+        """A judged poly_selective P_h can be negative, above 1 or within 1e-5 of 1. Prefill (the parallel scan) still
+        equals the single-step recurrence, chunk by chunk and across chunks, with no clamp."""
+        _, student = _make_tiny_pair(seed=203)
+        install_fhe_circuit(student, build_default_fhe_config(student, preset="medium", poly_alpha=1.0))
+        student.eval()
+        mixer = student.backbone.layers[0].mixer
+        decay = mixer.decay
+        # P_h(t) = c0 + c1 t with t = (u - dt_bias) / 3 near 0: head 0 changes sign at t = 0, head 1 sits at 0.999995
+        # (inside 1e-5 of 1), head 2 crosses 1 at t = 0, the rest stay inside (0.2, 1).
+        coeffs = torch.zeros_like(decay.dA_cheb_coeffs)
+        coeffs[:, 0], coeffs[:, 1] = 0.6, 0.39
+        coeffs[0, :2] = torch.tensor([0.0, 0.9])
+        coeffs[1, :2] = torch.tensor([0.999995, 1e-7])
+        coeffs[2, :2] = torch.tensor([1.0, 0.05])
+        decay.dA_cheb_coeffs = coeffs
+
+        torch.manual_seed(77)
+        seq_len = 27  # 3 full chunks of 8 and a padded one
+        hidden = torch.randn(2, seq_len, student.config.hidden_size) * 0.5
+        with torch.no_grad():
+            parallel_out = mixer(hidden)
+            cache = _SimpleHybridCache(student.config, batch_size=2, dtype=torch.float32)
+            steps, dAs = [], []
+            for t in range(seq_len):
+                steps.append(mixer(hidden[:, t : t + 1, :], cache_params=cache, cache_position=torch.tensor([t])))
+                cache.mark_seen(mixer.layer_idx)
+            projected = mixer.in_proj(hidden)[..., -mixer.num_heads :]
+            dA = decay(projected, mixer.dt_bias, mixer.A_log)[1]
+        self.assertTrue((dA[..., 0] < 0).any() and (dA[..., 0] > 0).any())
+        self.assertTrue(((dA[..., 1] > 0.99999) & (dA[..., 1] < 1.0)).all())
+        self.assertTrue((dA[..., 2] > 1.0).any())
+        diff = (parallel_out - torch.cat(steps, dim=1)).abs().max().item()
+        self.assertLess(diff, 1e-4, f"prefill vs recurrence max_diff={diff}")
 
     def test_fhe_aux_loss_grads_nonzero(self) -> None:
         """Mandatory Test 3: L_var, L_range, L_stab require grad and backprop non-zero gradients
