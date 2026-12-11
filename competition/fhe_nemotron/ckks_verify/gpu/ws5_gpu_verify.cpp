@@ -34,6 +34,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -75,6 +76,17 @@ double now_ms()
 {
     using namespace std::chrono;
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+
+// setup_log prints a setup phase to stderr at once, with the seconds since the first call, so a setup that stalls (an
+// 8-GPU batch's attempt 3 stopped in key generation with no timestamps) shows where and when.
+void setup_log(const std::string& what)
+{
+    static const double start = now_ms();
+    static std::mutex m;
+    std::lock_guard<std::mutex> lock(m);
+    std::fprintf(stderr, "[setup] %8.1f s %s\n", (now_ms() - start) / 1000, what.c_str());
+    std::fflush(stderr);
 }
 
 int next_pow2(int n)
@@ -757,8 +769,21 @@ struct Held
     int rank = 0;
 };
 
-// giant_range is rank r's contiguous share [first, end) of n giant steps over `ranks` devices.
-std::pair<int, int> giant_range(int n, int ranks, int r) { return {r * n / ranks, (r + 1) * n / ranks}; }
+// primary_giants: whether GPU 0 takes a share of a split matvec's giant steps (--primary-giants, default 1). With 0 the
+// peers split them all: GPU 0 is the serial critical path, and peers encode their diagonals ahead (ws5_jit.cu), so its
+// share costs more there than a seventh more on each peer.
+bool primary_giants = true;
+
+// giant_range is rank r's contiguous share [first, end) of n giant steps over `ranks` devices (rank 0's share is empty
+// when !primary_giants and there is another rank).
+std::pair<int, int> giant_range(int n, int ranks, int r)
+{
+    if (primary_giants || ranks < 2)
+        return {r * n / ranks, (r + 1) * n / ranks};
+    if (r == 0)
+        return {0, 0};
+    return {(r - 1) * n / (ranks - 1), r * n / (ranks - 1)};
+}
 
 // Ops wraps the session with counters, level tracking, the memory high-water mark and the refresh rule. With a fleet
 // (more GPUs), matvecs and the carried-state refresh spread over its devices; each peer runs its share through its
@@ -1624,7 +1649,8 @@ std::vector<CT> Ops::sharded_giant_steps(const std::vector<Diagonals*>& Ds, cons
     try
     {
         const std::pair<int, int> g = giant_range(giants, ranks, 0);
-        total = giant_steps(Ds, 0, xs, job, g.first, g.second);
+        if (g.first < g.second)
+            total = giant_steps(Ds, 0, xs, job, g.first, g.second);
     }
     catch (...)
     {
@@ -1638,6 +1664,12 @@ std::vector<CT> Ops::sharded_giant_steps(const std::vector<Diagonals*>& Ds, cons
         throw;
     }
     fleet->gather(parts, [&](size_t, const std::vector<CT>& part) {
+        if (total.empty())
+        {
+            for (const CT& c : part)
+                total.push_back(adopt(c));
+            return;
+        }
         for (size_t i = 0; i < total.size(); i++)
             total[i] = total[i] + adopt(part.at(i));
     });
@@ -3887,7 +3919,8 @@ ws5::Timing drain_ranks(Ops& o, const Counts& before, const std::vector<Counts>&
     const ws5::Timing own = o.jit.drain_timing();
     ws5::Timing total = own;
     auto timing = [](const ws5::Timing& t) {
-        return json{{"encode_ms", t.encode_ms}, {"mac_ms", t.mac_ms}, {"batches", t.batches}};
+        return json{{"encode_ms", t.encode_ms}, {"mac_ms", t.mac_ms}, {"batches", t.batches},
+                    {"prefetch_hits", t.prefetch_hits}, {"prefetch_misses", t.prefetch_misses}};
     };
     ranks = json::array();
     Counts peers;
@@ -3898,6 +3931,8 @@ ws5::Timing drain_ranks(Ops& o, const Counts& before, const std::vector<Counts>&
         total.encode_ms += t.encode_ms;
         total.mac_ms += t.mac_ms;
         total.batches += t.batches;
+        total.prefetch_hits += t.prefetch_hits;
+        total.prefetch_misses += t.prefetch_misses;
         const Counts d = p.folded.minus(peers_before.at(r - 1));
         peers = peers.plus(d);
         ranks.push_back({{"rank", r}, {"jit", timing(t)}, {"ops", d.to_json()}});
@@ -3957,13 +3992,15 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
                             {"ops", o.n.minus(c0).to_json()}, {"refreshes", refs},
                             {"min_levels_left", o.min_levels_left},
                             {"output_levels_left", r.outs.back()[0].levels_left()}, {"phases", blocks[i]->phases},
-                            {"jit", {{"encode_ms", jt.encode_ms}, {"mac_ms", jt.mac_ms}, {"batches", jt.batches}}},
+                            {"jit", {{"encode_ms", jt.encode_ms}, {"mac_ms", jt.mac_ms}, {"batches", jt.batches},
+                                     {"prefetch_hits", jt.prefetch_hits}, {"prefetch_misses", jt.prefetch_misses}}},
                             {"pool_peak_gib_so_far", gib(o.pool_peak)}});
         if (o.fleet)
             r.layers.back()["ranks"] = ranks;
         std::cerr << "[gpu] " << fx[i]->name << " " << ms << " ms, bootstraps " << o.n.minus(c0).bootstraps
                   << ", diagonal encodes " << o.n.minus(c0).diagonal_encodes << ", jit encode " << jt.encode_ms
-                  << " ms, mac " << jt.mac_ms << " ms, pool peak " << gib(o.pool_peak) << " GiB" << std::endl;
+                  << " ms, mac " << jt.mac_ms << " ms, prefetched " << jt.prefetch_hits << "/"
+                  << jt.prefetch_hits + jt.prefetch_misses << ", pool peak " << gib(o.pool_peak) << " GiB" << std::endl;
     }
     r.total_ms = now_ms() - start;
     r.pool_peak = o.pool_peak;
@@ -4240,6 +4277,7 @@ int main(int argc, char* argv[])
     std::map<std::string, std::string> args;
     for (int i = 1; i + 1 < argc; i += 2)
         args[argv[i]] = argv[i + 1];
+    setup_log("start");
     const std::string mode = args.count("--mode") ? args["--mode"] : "blocks";
     const int usable = args.count("--usable-levels") ? std::stoi(args["--usable-levels"]) : 14;
     const double reserve_gib = args.count("--reserve-gb") ? std::stod(args["--reserve-gb"]) : 12.0;
@@ -4267,6 +4305,7 @@ int main(int argc, char* argv[])
     const double const_gib = args.count("--const-gb") ? std::stod(args["--const-gb"]) : 1e9;
     // --split-baby 0 keeps every matvec's single-device baby step on several GPUs (choose_baby_split's A/B).
     const bool split_baby = !args.count("--split-baby") || args["--split-baby"] != "0";
+    primary_giants = !args.count("--primary-giants") || args["--primary-giants"] != "0";
     // --fan-out-users 0 runs a batch's per-user circuits one after another on several GPUs, each spread over them,
     // instead of each user's on its own GPU at once (Ops::fan_out).
     const bool fan_out_users = !args.count("--fan-out-users") || args["--fan-out-users"] != "0";
@@ -4294,6 +4333,7 @@ int main(int argc, char* argv[])
         std::vector<Fixture> fixtures;
         for (const auto& p : paths)
             fixtures.push_back(Fixture::load(p));
+        setup_log("fixtures loaded: " + std::to_string(fixtures.size()) + " blocks");
         // A batch: --lanes B users, user 0's fixtures in --fixtures, users 1..B-1's (same blocks, same order) in
         // --lane-fixtures, one ';'-separated list per user.
         const int lanes = args.count("--lanes") ? std::stoi(args["--lanes"]) : 1;
@@ -4327,9 +4367,11 @@ int main(int argc, char* argv[])
                 harmonize_batch(batch);
             batches[i].assign(batch.begin(), batch.end());
         }
+        setup_log("lane fixtures loaded and harmonized (" + std::to_string(lanes) + " lanes)");
         Session session(preset);
         session.synchronize();
         report["keygen_ms"] = now_ms() - t0;
+        setup_log("GPU 0 session ready (keys, bootstrap preparation, checks)");
         ws5::Jit jit(session);
         Ops o{session, jit, session.slot_count(), policies.at(0)};
         o.phys = o.slots;
@@ -4361,6 +4403,7 @@ int main(int argc, char* argv[])
         report["backend"]["details"] = WS5_BACKEND_DETAILS(session, preset);
 #endif
         report["self_check"] = self_check(o);
+        setup_log("GPU 0 self check done");
         report["memory_after_keygen"] = memory_status();
         report["lanes"] = lanes;
         o.set_lanes(lanes);
@@ -4374,8 +4417,10 @@ int main(int argc, char* argv[])
             if (have < gpus)
                 throw std::runtime_error("--gpus " + std::to_string(gpus) + " but " + std::to_string(have) + " devices");
             const double tf = now_ms();
+            setup_log("peer links: enabling");
             const ws5::PeerLinks links = ws5::enable_peer_links(session, gpus);
             const double links_ms = now_ms() - tf;
+            setup_log("peer links: done");
             fleet = std::make_unique<Fleet>();
             for (int r = 1; r < gpus; r++)
                 fleet->peers.push_back(std::make_unique<Peer>(r));
@@ -4386,7 +4431,9 @@ int main(int argc, char* argv[])
                 Peer& p = fleet->peer(r);
                 made.push_back(p.run([&p, &preset, &session, &o, gpus] {
                     const double t = now_ms();
+                    setup_log("rank " + std::to_string(p.device()) + ": session starting");
                     p.session = ws5::peer_session(preset, session, gpus);
+                    setup_log("rank " + std::to_string(p.device()) + ": session ready");
                     p.jit = std::make_unique<ws5::Jit>(*p.session);
                     // A peer runs physical-slot work only (giant steps, the SSM scan and refresh): no lanes.
                     p.ops.reset(new Ops{*p.session, *p.jit, o.phys, o.corrections});
@@ -4406,6 +4453,7 @@ int main(int argc, char* argv[])
             json peers = json::array();
             for (auto& f : made)
                 peers.push_back(f.get());
+            setup_log("all peer sessions ready");
             o.fleet = fleet.get();
             report["multi_gpu"] = {
                 {"gpus", gpus},
@@ -4422,6 +4470,7 @@ int main(int argc, char* argv[])
                                 "there, in place; GPU 0 sends each Mamba scan's inputs (dt x, B, C, z) and adds the "
                                 "ranks' y z sums"},
                 {"peer_check", peer_check(o, *fleet)}};
+            setup_log("peer check done");
         }
 
         const bool stack = mode == "stack";
@@ -4456,6 +4505,8 @@ int main(int argc, char* argv[])
             {
                 fx.push_back(&fixtures[i]);
                 blocks.push_back(make_block(batches[i], jit, o.phys, fleet.get(), split_baby ? gpus : 1));
+                if (blocks.size() == 1 || blocks.size() % 7 == 0 || blocks.size() == run.size())
+                    setup_log("blocks made: " + std::to_string(blocks.size()) + " of " + std::to_string(run.size()));
                 for (Diagonals* d : blocks.back()->matrices())
                 {
                     mats.push_back(d);
@@ -4470,12 +4521,14 @@ int main(int argc, char* argv[])
             {
                 Ops::Physical scope(o);
                 report["jit_check"] = jit_check(o, *mats.at(0));
+                setup_log("jit check done");
             }
             if (fleet && !report["multi_gpu"].contains("shard_check"))
             {
                 Ops::Physical scope(o);
                 report["multi_gpu"]["shard_check"] = shard_check(o, *mats.at(0));
                 report["multi_gpu"]["baby_bench"] = baby_bench(o, *mats.at(0));
+                setup_log("shard check and baby bench done");
             }
             double te = now_ms();
             std::vector<std::vector<CT>> real;
@@ -4484,6 +4537,7 @@ int main(int argc, char* argv[])
                                          : encrypt_all(o, token_inputs(fixtures[i], o.slots)));
             session.synchronize();
             rec["input_encrypt_ms"] = now_ms() - te;
+            setup_log("inputs encrypted; prime pass starting");
 
             // The prime pass runs the real token: another one would leave the refresh ranges calibrated on it a few
             // layers into a stack. It fills the constant caches, within the memory past --reserve-gb now.
@@ -4491,6 +4545,7 @@ int main(int argc, char* argv[])
             size_t r0 = o.refreshes.size();
             double tp = now_ms();
             PassResult prime = run_pass(o, session, blocks, fx, real, stack);
+            setup_log("prime pass done");
             rec["prime"] = {{"ms", now_ms() - tp}, {"total_ms", prime.total_ms},
                             {"note", "the real token, untimed: generates the Galois keys, records matvec depths and "
                                      "state levels"}};

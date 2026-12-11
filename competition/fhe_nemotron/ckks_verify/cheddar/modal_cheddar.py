@@ -208,7 +208,7 @@ def _tail_progress(out_dir: Path, stop: threading.Event) -> None:
         for path in out_dir.glob("verifier_*.log"):
             text = path.read_text(errors="replace")
             for line in text[seen.get(path, 0):].splitlines():
-                if line.startswith("[gpu]") or "ERROR" in line or "error" in line:
+                if line.startswith(("[gpu]", "[setup]")) or "ERROR" in line or "error" in line:
                     print(f"[{path.stem}] {line}", flush=True)
             seen[path] = len(text)
 
@@ -271,13 +271,35 @@ BINARIES = {"current": "/cheddar/build/ws5/cheddar/cheddar_verify", "base": "/ch
 STACK_USERS = [f"/fix/b42-u{k}/fixtures_b42-u{k}" for k in range(8)]
 
 
+def _watch(child: subprocess.Popen, log: Path, t0: float, timeout_s: float | None, first_layer_s: float | None) -> str:
+    """Wait for child; stop its process group (and say why) past timeout_s, or past first_layer_s with no [gpu] line
+    in its verifier log."""
+    while child.poll() is None:
+        elapsed = time.time() - t0
+        why = ""
+        if timeout_s and elapsed > timeout_s:
+            why = "timed out"
+        elif first_layer_s and elapsed > first_layer_s:
+            text = log.read_text(errors="replace") if log.exists() else ""
+            if "[gpu]" not in text:
+                last = [l for l in text.splitlines() if l.startswith("[setup]")][-1:]
+                why = f"setup watchdog: no layer after {first_layer_s:.0f} s (last: {last[0] if last else 'none'})"
+        if why:
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+            return why
+        time.sleep(5)
+    return ""
+
+
 @app.function(gpu="H100", cpu=8, memory=98304, timeout=3600, volumes={"/fix": fixtures})
 def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str, str]:
     """Several runs one after another in this container, so they share its GPUs and host. A step is {"kind": "verify"
     (verify_ckks_blocks.py) or "batched" (batched_verify.py), "args": its arguments (with --tag), "binary": "current"
     or "base", "env": extra environment}; "batched" steps name users by count ("users": B takes STACK_USERS[:B]).
     "timeout_s" stops a step that runs longer, and "skip_after_s" skips a step that would start later than that into
-    the container, so one slow step cannot cost the receipts of the others."""
+    the container, so one slow step cannot cost the receipts of the others. "first_layer_s" is a setup watchdog: the
+    step stops if its verifier log shows no layer ([gpu] line) that many seconds after it started."""
     if expect_gpu and expect_gpu not in _smi():
         raise RuntimeError(f"asked for {expect_gpu} GPUs, got {_smi()}")
     out_dir = Path("/tmp/ckks_out")
@@ -307,12 +329,19 @@ def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str,
         # Its own process group, so a timeout also stops the verifier the wrapper started.
         child = subprocess.Popen(cmd, cwd="/repo", stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
                                  start_new_session=True)
-        try:
-            out, err = child.communicate(timeout=step.get("timeout_s"))
-        except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
-            out, err = child.communicate()
-            err += "\ntimed out"
+        # Drain the pipes on threads so the watchdog loop below never blocks the child.
+        drained: dict[str, str] = {}
+        drains = [threading.Thread(target=lambda k=k, f=f: drained.__setitem__(k, f.read()), daemon=True)
+                  for k, f in (("out", child.stdout), ("err", child.stderr))]
+        for d in drains:
+            d.start()
+        reason = _watch(child, out_dir / f"verifier_{tag}.log", t0, step.get("timeout_s"), step.get("first_layer_s"))
+        child.wait()
+        for d in drains:
+            d.join()
+        out, err = drained.get("out", ""), drained.get("err", "")
+        if reason:
+            err += f"\n{reason}"
         proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
         logs[f"modal_{tag}.log"] = (
             f"$ {shlex.join(cmd)}\nCHEDDAR_PARAMS={params or '(preset default)'} {step.get('env', {})}\n"

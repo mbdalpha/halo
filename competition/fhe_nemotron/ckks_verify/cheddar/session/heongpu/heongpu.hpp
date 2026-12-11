@@ -31,9 +31,11 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -213,9 +215,18 @@ struct Backend
     mutable rmm::mr::cuda_memory_resource exact;
 
     // primary: a backend on another device whose secret this one takes (a peer); null samples a new secret.
+    // phase prints a setup step of this device's backend to stderr with its seconds since construction began.
+    void phase(const char* what, double t0) const
+    {
+        std::fprintf(stderr, "[setup] device %d backend: %s (%.1f s)\n", device,
+                     what, (std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - t0));
+        std::fflush(stderr);
+    }
+
     explicit Backend(const CKKSBootstrappingPreset& preset, const Backend* primary = nullptr)
     {
         cudaGetDevice(&device);
+        const double t0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const nlohmann::json& j = preset.param;
         auto words = [&](const char* key) {
             std::vector<word> out;
@@ -248,16 +259,21 @@ struct Backend
         using Bins = rmm::mr::binning_memory_resource<rmm::mr::cuda_async_memory_resource>;
         if (auto* bins = dynamic_cast<Bins*>(rmm::mr::get_current_device_resource()))
             pool = bins->get_upstream()->pool_handle();
+        phase("context", t0);
         ui = primary ? std::make_unique<cheddar::UserInterface<word>>(ctx, *primary->ui)
                      : std::make_unique<cheddar::UserInterface<word>>(ctx);
+        phase("secret and basic keys", t0);
         slots = param->degree_ / 2;
         in_level = ctx->boot_param_.GetInputLevel();
         out_level = ctx->boot_param_.GetEndLevel();
         ctx->PrepareEvalMod();
         ctx->PrepareEvalSpecialFFT(slots);
+        phase("EvalMod and special FFT prepared", t0);
         cheddar::EvkRequest req;
         ctx->AddRequiredRotations(req, slots);
         ui->PrepareRotationKey(req);
+        cudaDeviceSynchronize();
+        phase("bootstrap rotation keys", t0);
         for (int l = 0; l <= param->max_level_; l++)
             level_primes.push_back(param->GetPrimeVector(param->LevelToNP(l)));
         enc = std::make_unique<GpuEncoder>(param->log_degree_);
@@ -272,6 +288,7 @@ struct Backend
         use_graph = env_or("CHEDDAR_BOOT_GRAPH", "1") != "0";
         if (use_graph)
             check_graph();
+        phase("encoder, rotation, hoist, real-bootstrap and graph checks", t0);
     }
 
     int level(const Ct& c) const { return param->NPToLevel(c.GetNP()); }

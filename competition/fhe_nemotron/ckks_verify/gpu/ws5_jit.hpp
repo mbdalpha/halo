@@ -106,6 +106,8 @@ struct Timing
 {
     double encode_ms = 0, mac_ms = 0;
     long batches = 0;
+    // Giant steps whose diagonals a peer had encoded ahead (ws5_jit.cu's prefetch) and ones it encoded on demand.
+    long prefetch_hits = 0, prefetch_misses = 0;
 };
 
 // CheckResult compares the just-in-time path with HEonGPU's own: diagonal values against the host formula,
