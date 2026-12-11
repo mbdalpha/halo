@@ -263,8 +263,9 @@ void GpuEncoder::coefficients(const double* values, double scale, const std::vec
     scatter<<<(m.slots + threads - 1) / threads, threads, 0, stream>>>(m.values, m.upos, m.uneg, m.slots, m.n, m.buf);
     check(cufftSetStream(m.plan, stream), "set stream");
     check(cufftExecZ2Z(m.plan, m.buf, m.buf, CUFFT_FORWARD), "fft");
-    residues<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(m.buf, m.n, scale / m.n, dp, m.double_residues ? m.device_inverses(primes) : nullptr,
-                                                                    static_cast<int>(primes.size()), dst);
+    residues<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(
+        m.buf, m.n, scale / m.n, dp, m.double_residues ? m.device_inverses(primes) : nullptr,
+        static_cast<int>(primes.size()), dst);
     check(cudaGetLastError(), "kernel");
 }
 
