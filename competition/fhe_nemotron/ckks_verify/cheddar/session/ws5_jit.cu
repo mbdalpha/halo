@@ -118,12 +118,14 @@ struct Jit::Impl
     const bool batched;
 
     // Prefetch (WS5_PREFETCH_GB on peers, WS5_PREFETCH_GB0 on device 0; 0 is off). Every pass asks for the same giant
-    // steps in the same order, so the device records the keys of one pass (from a key equal to the first one it ever
-    // saw to the next) and, in the passes after, encodes the keys that follow the one just asked for into a pool of
-    // buffers on its own stream, while the device would otherwise wait for GPU 0. A request takes its buffer if the
-    // next prefetched key is its own and is encoded on demand (on the same stream) if not; a key out of order
-    // discards the prefetches before it. Buffers return to the pool once the main stream has passed the next request
-    // (the products that read them are queued before it).
+    // steps in the same order, so the device records the keys of a pass (begin_pass marks where one starts) and, in
+    // the next pass, encodes the keys that follow the one just asked for into a pool of buffers on its own stream,
+    // while the device would otherwise wait for GPU 0. A request takes its buffer if the next prefetched key is its own
+    // and is encoded on demand (on the same stream) if not; a key out of order discards the prefetches before it, and a
+    // key not in the replay at all stops prefetching until the next pass (lost). Buffers return to the pool once the
+    // main stream has passed the next request (the products that read them are queued before it). Prefetches are
+    // issued only when the device is idle (idle(), begin_pass): issued during a matvec they ran beside its products
+    // and slowed them 3x on a 2-GPU run.
     std::size_t prefetch_budget = 0;
     cudaStream_t es = nullptr;
     std::vector<word*> bufs;
@@ -144,6 +146,7 @@ struct Jit::Impl
     int handed = kNone;
     cudaEvent_t pbuf_free_after = nullptr;
     long hits = 0, misses = 0;
+    bool lost = false;
 
     explicit Impl(Session& session)
         : s(session), b(session.backend()), slots(session.slot_count()),
@@ -279,7 +282,7 @@ struct Jit::Impl
             return views(pbuf, count, lvl);
         }
         release_handed();
-        note(key);
+        trace.push_back(key);
         while (!ahead.empty() && !(ahead.front().key == key))
         {
             free_bufs.push_back(ahead.front().buf);
@@ -294,7 +297,6 @@ struct Jit::Impl
             cudaEventDestroy(a.ready);
             handed = a.buf;
             hits++;
-            top_up();
             return views(bufs[a.buf], count, lvl);
         }
         misses++;
@@ -309,7 +311,6 @@ struct Jit::Impl
         cudaEventDestroy(ready);
         handed = kPbuf;
         resync(key);
-        top_up();
         return views(pbuf, count, lvl);
     }
 
@@ -327,28 +328,31 @@ struct Jit::Impl
         handed = kNone;
     }
 
-    // note records key in this pass's trace; a key equal to the trace's first starts a new pass, and the finished
-    // trace becomes the replay.
-    void note(const Key& key)
+    // begin_pass makes the last pass's trace the replay. Prefetches already issued (the wrap into this pass) stay if
+    // the replay is unchanged; else they are dropped and the replay starts at its first key.
+    void begin_pass()
     {
-        if (trace.size() > 1 && key == trace.front())
+        if (!prefetch_budget)
+            return;
+        release_handed();
+        lost = false;
+        if (trace.empty())
+            return;
+        const bool same = trace == replay;
+        replay = std::move(trace);
+        trace.clear();
+        if (!same)
         {
-            const bool same = replay.size() == trace.size();
-            replay = std::move(trace);
-            trace.clear();
-            if (!same)
+            for (const Ahead& a : ahead)
             {
-                for (const Ahead& a : ahead)
-                {
-                    free_bufs.push_back(a.buf);
-                    cudaEventDestroy(a.ready);
-                }
-                ahead.clear();
-                next_issue = 1;
+                free_bufs.push_back(a.buf);
+                cudaEventDestroy(a.ready);
             }
-            allocate();
+            ahead.clear();
+            next_issue = 0;
         }
-        trace.push_back(key);
+        allocate();
+        top_up();
     }
 
     // allocate sizes the pool for the replay's largest step, as many buffers as the budget holds (at most one pass).
@@ -384,7 +388,8 @@ struct Jit::Impl
         buf_free_after.resize(bufs.size(), nullptr);
     }
 
-    // resync points the next prefetch after key's place in the replay, searching on from where it was.
+    // resync points the next prefetch after key's place in the replay, searching on from where it was; a key the
+    // replay lacks stops prefetching for this pass.
     void resync(const Key& key)
     {
         const std::size_t R = replay.size();
@@ -394,13 +399,14 @@ struct Jit::Impl
                 next_issue = next_issue + d + 1;
                 return;
             }
+        lost = true;
     }
 
     // top_up encodes the replay's next keys into free buffers on the prefetch stream.
     void top_up()
     {
         const std::size_t R = replay.size();
-        while (R && !free_bufs.empty() && ahead.size() < R)
+        while (R && !lost && !free_bufs.empty() && ahead.size() < R)
         {
             const Key& k = replay[next_issue % R];
             const int bi = free_bufs.back();
@@ -588,6 +594,17 @@ CheckResult Jit::check(const Matrix& m, const void* raw_host, Dtype t, long ld, 
     }
     drain_timing();
     return r;
+}
+
+void Jit::begin_pass() { impl_->begin_pass(); }
+
+void Jit::idle()
+{
+    Impl& I = *impl_;
+    if (!I.prefetch_budget)
+        return;
+    I.release_handed();
+    I.top_up();
 }
 
 Timing Jit::drain_timing()

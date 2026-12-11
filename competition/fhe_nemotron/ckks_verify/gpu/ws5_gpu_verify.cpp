@@ -1530,6 +1530,13 @@ class Peer
             }
             // The task, and whatever it captured, is released here, on this device's thread.
             task();
+            bool idle;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                idle = queue_.empty();
+            }
+            if (idle && jit)
+                jit->idle();
         }
     }
 
@@ -3962,6 +3969,13 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
     PassResult r;
     for (int p = 1; o.fleet && p < o.fleet->size(); p++)
         o.fleet->peer(p).ops->corrections = o.corrections;
+    // Each device's giant-step requests from here to the next pass are this pass's (the prefetch replays them).
+    o.jit.begin_pass();
+    for (int p = 1; o.fleet && p < o.fleet->size(); p++)
+    {
+        Peer& peer = o.fleet->peer(p);
+        peer.run([&peer] { peer.jit->begin_pass(); }).get();
+    }
     const double te = now_ms();
     for (auto& b : blocks)
         b->encrypt_state(o);
