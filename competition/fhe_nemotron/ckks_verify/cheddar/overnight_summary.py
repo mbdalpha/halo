@@ -26,19 +26,27 @@ B1_RUNS = {
                                     "residues), the same container as overnight_1x_h100"),
     "overnight_1x_h100": ("receipt_cheddar_overnight_1xh100.json",
                           "overnight (fhe/ws5-overnight): BootReal, batched encode, 1 H100"),
+    "overnight_2x_h100": ("receipt_cheddar_overnight_2xh100.json",
+                          "overnight: BootReal, batched encode, 2 H100s (no prefetch; the smoke run's tag)"),
     "base_8x_h100_same_container": ("receipt_cheddar_overnight_base_8xh100_42l.json",
                                     "overnight build with Turbo's paths and no prefetch, the same container as "
                                     "overnight_8x_h100"),
-    "overnight_8x_h100": ("receipt_cheddar_overnight_8xh100_42l.json",
+    "overnight_8x_h100_no_prefetch": ("receipt_cheddar_overnight_8xh100_42l.json",
+                                      "overnight: BootReal, batched encode, 8 H100s (GPU 0 takes its share of the "
+                                      "giant steps, no prefetch)"),
+    "overnight_8x_h100": ("receipt_cheddar_overnight_8xh100_42l_pf.json",
                           "overnight: BootReal, batched encode, peers encode ahead, GPU 0 out of the giant steps, "
                           "8 H100s"),
+    "overnight_8x_h100_split_cts": ("receipt_cheddar_overnight_8xh100_42l_split.json",
+                                    "overnight_8x_h100 plus each bootstrap's CoeffToSlot split over the GPUs"),
 }
 BATCH_RUNS = {
     "turbo_8x_h100_b8": ("receipt_cheddar_turbo_8xh100_b8.json", "Turbo, 8 H100s, 8 users (incomplete)"),
     "overnight_8x_h100_b8": ("receipt_cheddar_overnight_8xh100_b8.json", "overnight, 8 H100s, 8 users per ciphertext"),
 }
 SAME_CONTAINER = {"overnight_1x_h100": "base_1x_h100_same_container",
-                  "overnight_8x_h100": "base_8x_h100_same_container"}
+                  "overnight_8x_h100": "base_8x_h100_same_container",
+                  "overnight_8x_h100_no_prefetch": "base_8x_h100_same_container"}
 
 
 def layer_rel(receipt: dict) -> list[float]:

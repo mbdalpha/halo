@@ -1,0 +1,201 @@
+[setup]      0.0 s start
+[setup]     49.5 s fixtures loaded: 42 blocks
+[setup]    171.5 s lane fixtures loaded and harmonized (8 lanes)
+[setup] device 0 backend: context (0.9 s)
+[setup] device 0 backend: secret and basic keys (2.1 s)
+[setup] device 0 backend: EvalMod and special FFT prepared (18.3 s)
+[setup] device 0 backend: bootstrap rotation keys (32.1 s)
+[setup] device 0 backend: encoder, rotation, hoist, real-bootstrap and graph checks (32.7 s)
+[setup]    204.7 s GPU 0 session ready (keys, bootstrap preparation, checks)
+[setup]    205.2 s GPU 0 self check done
+[setup]    205.2 s peer links: enabling
+[setup]    206.7 s peer links: done
+[setup]    206.7 s rank 5: session starting
+[setup]    206.7 s rank 4: session starting
+[setup]    206.7 s rank 2: session starting
+[setup]    206.7 s rank 1: session starting
+[setup]    206.7 s rank 6: session starting
+[setup]    206.7 s rank 3: session starting
+[setup]    206.7 s rank 7: session starting
+[setup] device 6 backend: context (2.2 s)
+[setup] device 7 backend: context (2.2 s)
+[setup] device 1 backend: context (2.2 s)
+[setup] device 5 backend: context (2.3 s)
+[setup] device 3 backend: context (2.3 s)
+[setup] device 4 backend: context (2.3 s)
+[setup] device 2 backend: context (2.3 s)
+[setup] device 6 backend: secret and basic keys (3.3 s)
+[setup] device 7 backend: secret and basic keys (3.4 s)
+[setup] device 1 backend: secret and basic keys (3.4 s)
+[setup] device 5 backend: secret and basic keys (3.5 s)
+[setup] device 3 backend: secret and basic keys (3.5 s)
+[setup] device 4 backend: secret and basic keys (3.5 s)
+[setup] device 2 backend: secret and basic keys (3.5 s)
+[setup] device 7 backend: EvalMod and special FFT prepared (19.8 s)
+[setup] device 6 backend: EvalMod and special FFT prepared (19.8 s)
+[setup] device 3 backend: EvalMod and special FFT prepared (20.0 s)
+[setup] device 4 backend: EvalMod and special FFT prepared (20.1 s)
+[setup] device 2 backend: EvalMod and special FFT prepared (20.1 s)
+[setup] device 5 backend: EvalMod and special FFT prepared (20.2 s)
+[setup] device 1 backend: EvalMod and special FFT prepared (20.4 s)
+[setup] device 7 backend: bootstrap rotation keys (35.6 s)
+[setup] device 6 backend: bootstrap rotation keys (35.8 s)
+[setup] device 3 backend: bootstrap rotation keys (35.9 s)
+[setup] device 2 backend: bootstrap rotation keys (35.9 s)
+[setup] device 4 backend: bootstrap rotation keys (36.0 s)
+[setup] device 5 backend: bootstrap rotation keys (36.0 s)
+[setup] device 7 backend: encoder, rotation, hoist, real-bootstrap and graph checks (36.2 s)
+[setup]    243.1 s rank 7: session ready
+[setup] device 1 backend: bootstrap rotation keys (36.3 s)
+[setup] device 6 backend: encoder, rotation, hoist, real-bootstrap and graph checks (36.4 s)
+[setup]    243.3 s rank 6: session ready
+[setup] device 3 backend: encoder, rotation, hoist, real-bootstrap and graph checks (36.8 s)
+[setup]    243.7 s rank 3: session ready
+[setup] device 2 backend: encoder, rotation, hoist, real-bootstrap and graph checks (36.9 s)
+[setup] device 4 backend: encoder, rotation, hoist, real-bootstrap and graph checks (36.9 s)
+[setup] device 5 backend: encoder, rotation, hoist, real-bootstrap and graph checks (36.9 s)
+[setup]    243.8 s rank 2: session ready
+[setup]    244.0 s rank 4: session ready
+[setup]    244.0 s rank 5: session ready
+[setup] device 1 backend: encoder, rotation, hoist, real-bootstrap and graph checks (37.6 s)
+[setup]    244.4 s rank 1: session ready
+[setup]    244.4 s all peer sessions ready
+[setup]    244.5 s peer check done
+[setup]    244.8 s blocks made: 1 of 42
+[setup]    246.5 s blocks made: 7 of 42
+[setup]    248.4 s blocks made: 14 of 42
+[setup]    250.4 s blocks made: 21 of 42
+[setup]    252.5 s blocks made: 28 of 42
+[setup]    254.4 s blocks made: 35 of 42
+[setup]    256.4 s blocks made: 42 of 42
+[setup]    260.6 s jit check done
+[setup]    270.0 s shard check and baby bench done
+[setup]    271.3 s inputs encrypted; prime pass starting
+[gpu] stack_layer00_mamba 7238.15 ms, bootstraps 32, diagonal encodes 5120, jit encode 1117.72 ms, mac 362.636 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer01_mlp 204.501 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.345 ms, mac 134.17 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer02_mamba 3474.51 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.9155 ms, mac 189.09 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer03_mlp 179.876 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.912 ms, mac 134.517 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer04_mamba 3314.17 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8779 ms, mac 189.609 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer05_mlp 179.971 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.448 ms, mac 134.206 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer06_mamba 3449.55 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.9293 ms, mac 189.377 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer07_mamba 3310.79 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8457 ms, mac 188.974 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer08_mlp 179.186 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.293 ms, mac 134.093 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer09_mamba 3482.66 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.878 ms, mac 189.118 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer10_mlp 179.377 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.253 ms, mac 134.045 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer11_mamba 3423.76 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.9941 ms, mac 188.914 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer12_attention 3275.88 ms, bootstraps 57, diagonal encodes 5120, jit encode 62.7013 ms, mac 184.742 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer13_mlp 222.782 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.35 ms, mac 120.243 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer14_mamba 2080.7 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.7204 ms, mac 161.275 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer15_mlp 189.227 ms, bootstraps 5, diagonal encodes 32768, jit encode 353.614 ms, mac 119.977 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer16_mamba 456.092 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.59 ms, mac 160.959 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer17_attention 402.188 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3876 ms, mac 156.455 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer18_mlp 173.242 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.531 ms, mac 120.329 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer19_mamba 452.863 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6244 ms, mac 161.189 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer20_mlp 172.871 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.189 ms, mac 120.216 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer21_mamba 444.148 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.624 ms, mac 161.136 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer22_mlp 171.047 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.237 ms, mac 120.198 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer23_mamba 444.074 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6288 ms, mac 161.152 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer24_attention 405.474 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3737 ms, mac 156.611 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer25_mlp 172.426 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.351 ms, mac 120.356 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer26_mamba 468.872 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.575 ms, mac 161.406 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer27_mlp 171.106 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.337 ms, mac 120.281 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer28_mamba 444.172 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6297 ms, mac 161.014 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer29_mlp 171.891 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.255 ms, mac 120.408 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer30_mamba 444.966 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.661 ms, mac 161.207 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer31_mamba 444.196 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6995 ms, mac 161.564 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer32_attention 418.35 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3587 ms, mac 156.32 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer33_mlp 172.42 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.411 ms, mac 120.339 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer34_mamba 446.775 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6535 ms, mac 161.276 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer35_mamba 444.84 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5723 ms, mac 160.97 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer36_mamba 445.78 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5993 ms, mac 161.032 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer37_mlp 172.116 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.169 ms, mac 120.093 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer38_mamba 445.298 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5716 ms, mac 160.875 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer39_mlp 171.499 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.407 ms, mac 120.318 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer40_mamba 443.979 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5358 ms, mac 160.947 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer41_mlp 172.473 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.32 ms, mac 120.303 ms, prefetched 0/0, pool peak 0 GiB
+[setup]    338.9 s prime pass done
+[gpu] stack_layer00_mamba 3590.44 ms, bootstraps 32, diagonal encodes 5120, jit encode 63.8941 ms, mac 189.061 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer01_mlp 179.297 ms, bootstraps 5, diagonal encodes 32768, jit encode 378.763 ms, mac 133.817 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer02_mamba 3403.15 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8882 ms, mac 189.23 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer03_mlp 180.091 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.365 ms, mac 134.158 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer04_mamba 3397.15 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.7855 ms, mac 188.943 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer05_mlp 179.922 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.412 ms, mac 134.273 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer06_mamba 3468.3 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.7999 ms, mac 189.222 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer07_mamba 3258.61 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8761 ms, mac 188.868 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer08_mlp 179.709 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.684 ms, mac 134.487 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer09_mamba 3540.02 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8279 ms, mac 189.001 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer10_mlp 179.877 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.434 ms, mac 134.268 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer11_mamba 3429.01 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8703 ms, mac 189.335 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer12_attention 2678.08 ms, bootstraps 57, diagonal encodes 5120, jit encode 62.5989 ms, mac 184.141 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer13_mlp 171.49 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.253 ms, mac 120.334 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer14_mamba 2564.24 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5916 ms, mac 160.813 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer15_mlp 172.92 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.239 ms, mac 120.305 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer16_mamba 436.756 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6334 ms, mac 161.441 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer17_attention 398.697 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3194 ms, mac 156.285 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer18_mlp 171.708 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.063 ms, mac 120.229 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer19_mamba 436.114 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6167 ms, mac 161.075 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer20_mlp 172.516 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.464 ms, mac 120.457 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer21_mamba 436.349 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6243 ms, mac 161.1 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer22_mlp 172.462 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.231 ms, mac 120.277 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer23_mamba 435.688 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.733 ms, mac 161.323 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer24_attention 395.472 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3241 ms, mac 156.112 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer25_mlp 172.484 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.451 ms, mac 120.254 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer26_mamba 436.128 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5989 ms, mac 161.079 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer27_mlp 171.52 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.342 ms, mac 120.238 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer28_mamba 435.219 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.7028 ms, mac 161.231 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer29_mlp 171.347 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.043 ms, mac 120.162 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer30_mamba 437.205 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6267 ms, mac 161.389 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer31_mamba 435.782 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.571 ms, mac 161.208 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer32_attention 397.756 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3054 ms, mac 156.218 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer33_mlp 171.899 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.064 ms, mac 120.195 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer34_mamba 436.92 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5716 ms, mac 160.848 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer35_mamba 435.528 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6079 ms, mac 161.471 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer36_mamba 436.335 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.586 ms, mac 160.976 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer37_mlp 171.213 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.418 ms, mac 120.622 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer38_mamba 457.537 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5409 ms, mac 160.991 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer39_mlp 171.981 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.114 ms, mac 120.359 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer40_mamba 436.062 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6585 ms, mac 161.343 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer41_mlp 172.36 ms, bootstraps 5, diagonal encodes 32768, jit encode 353.99 ms, mac 120.127 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer00_mamba 414.328 ms, bootstraps 32, diagonal encodes 5120, jit encode 63.8604 ms, mac 189.049 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer01_mlp 179.386 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.659 ms, mac 134.317 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer02_mamba 430.246 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.9282 ms, mac 189.194 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer03_mlp 179.567 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.212 ms, mac 134.114 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer04_mamba 429.233 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8837 ms, mac 189.159 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer05_mlp 179.19 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.467 ms, mac 134.035 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer06_mamba 431.361 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.874 ms, mac 188.942 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer07_mamba 429.549 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8547 ms, mac 189.17 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer08_mlp 179.62 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.244 ms, mac 133.997 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer09_mamba 430.484 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.9184 ms, mac 189.332 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer10_mlp 178.71 ms, bootstraps 5, diagonal encodes 32768, jit encode 379.399 ms, mac 134.106 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer11_mamba 429.333 ms, bootstraps 33, diagonal encodes 5120, jit encode 63.8537 ms, mac 188.793 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer12_attention 446.308 ms, bootstraps 57, diagonal encodes 5120, jit encode 62.5629 ms, mac 184.524 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer13_mlp 171.62 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.547 ms, mac 120.449 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer14_mamba 423.759 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5984 ms, mac 161.163 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer15_mlp 172.076 ms, bootstraps 5, diagonal encodes 32768, jit encode 353.929 ms, mac 120.133 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer16_mamba 435.369 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5828 ms, mac 161.068 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer17_attention 396.566 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3627 ms, mac 156.465 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer18_mlp 172.945 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.305 ms, mac 120.399 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer19_mamba 435.492 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6396 ms, mac 161.278 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer20_mlp 172.435 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.031 ms, mac 120.271 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer21_mamba 435.563 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.618 ms, mac 161.232 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer22_mlp 171.846 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.131 ms, mac 120.285 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer23_mamba 436.071 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5402 ms, mac 160.967 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer24_attention 397.912 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3048 ms, mac 156.636 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer25_mlp 171.738 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.332 ms, mac 120.313 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer26_mamba 436.312 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6897 ms, mac 161.517 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer27_mlp 172.884 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.088 ms, mac 120.228 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer28_mamba 436.174 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6424 ms, mac 161.088 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer29_mlp 172.052 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.378 ms, mac 120.47 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer30_mamba 435.847 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5922 ms, mac 161.002 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer31_mamba 436.149 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6491 ms, mac 161.206 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer32_attention 422.104 ms, bootstraps 57, diagonal encodes 5120, jit encode 56.3286 ms, mac 156.299 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer33_mlp 172.596 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.373 ms, mac 120.381 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer34_mamba 434.793 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5794 ms, mac 161.149 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer35_mamba 435.147 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6754 ms, mac 160.773 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer36_mamba 436.203 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.693 ms, mac 161.246 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer37_mlp 171.572 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.105 ms, mac 120.143 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer38_mamba 436.575 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.6125 ms, mac 161.276 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer39_mlp 172.175 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.296 ms, mac 120.495 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer40_mamba 435.741 ms, bootstraps 33, diagonal encodes 5120, jit encode 57.5495 ms, mac 160.956 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] stack_layer41_mlp 172.928 ms, bootstraps 5, diagonal encodes 32768, jit encode 354.317 ms, mac 120.274 ms, prefetched 0/0, pool peak 0 GiB
+[gpu] run stack_layer00_mamba...: online 14206.7 ms, pool peak 0 GiB
