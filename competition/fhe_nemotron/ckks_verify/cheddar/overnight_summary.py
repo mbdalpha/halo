@@ -37,14 +37,24 @@ B1_RUNS = {
     "overnight_8x_h100": ("receipt_cheddar_overnight_8xh100_42l_pf.json",
                           "overnight: BootReal, batched encode, peers encode ahead, GPU 0 out of the giant steps, "
                           "8 H100s"),
+    "overnight_1x_h100_d6_rerun": ("receipt_cheddar_overnight_1xh100_d6_r2.json",
+                                   "overnight, 1 H100, the inherited chain (dnum 6, log PQ 1742.3, 125.5 bits), the same "
+                                   "container as overnight_1x_h100_d8"),
+    "overnight_1x_h100_d8": ("receipt_cheddar_overnight_1xh100_d8.json",
+                             "overnight, 1 H100, dnum 8 chain (log PQ 1680.4, 129.7 bits)"),
+    "overnight_8x_h100_d8": ("receipt_cheddar_overnight_8xh100_42l_d8.json",
+                             "overnight, 8 H100s, peers encode ahead, dnum 8 chain (129.7 bits)"),
 }
 BATCH_RUNS = {
     "turbo_8x_h100_b8": ("receipt_cheddar_turbo_8xh100_b8.json", "Turbo, 8 H100s, 8 users (incomplete)"),
     "overnight_8x_h100_b8": ("receipt_cheddar_overnight_8xh100_b8.json", "overnight, 8 H100s, 8 users per ciphertext"),
+    "overnight_8x_h100_b8_d8": ("receipt_cheddar_overnight_8xh100_b8_d8.json",
+                                "overnight, 8 H100s, 8 users per ciphertext, dnum 8 chain (129.7 bits)"),
 }
 SAME_CONTAINER = {"overnight_1x_h100": "base_1x_h100_same_container",
                   "overnight_8x_h100": "base_8x_h100_same_container",
-                  "overnight_8x_h100_no_prefetch": "base_8x_h100_same_container"}
+                  "overnight_8x_h100_no_prefetch": "base_8x_h100_same_container",
+                  "overnight_1x_h100_d8": "overnight_1x_h100_d6_rerun"}
 
 
 def layer_rel(receipt: dict) -> list[float]:

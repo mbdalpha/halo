@@ -1883,6 +1883,580 @@
     "median_ratio": 1.0289778629804693,
     "share_of_layers_worse": 0.7142857142857143
    }
+  },
+  "overnight_1x_h100_d6_rerun": {
+   "what": "overnight, 1 H100, the inherited chain (dnum 6, log PQ 1742.3, 125.5 bits), the same container as overnight_1x_h100_d8",
+   "gpus": 1,
+   "online_s_per_token": 12.72945920099999,
+   "tok_per_s": 0.0785579327613103,
+   "online_repeats": [
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2422,
+     "constant_encodes": 3431,
+     "constants": "cold",
+     "encodes_at_use": 2821,
+     "encrypt_state_ms": 24169.510823999997,
+     "pool_peak_gib": 0.0,
+     "total_ms": 14125.099635999999
+    },
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2422,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 2821,
+     "encrypt_state_ms": 24168.933872000023,
+     "pool_peak_gib": 0.0,
+     "total_ms": 12732.87362800003
+    },
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2422,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 2821,
+     "encrypt_state_ms": 24139.149986999983,
+     "pool_peak_gib": 0.0,
+     "total_ms": 12729.45920099999
+    }
+   ],
+   "state_refresh_s_per_token": 1.0241826375999896,
+   "s_per_token_with_refresh": 13.75364183859998,
+   "tok_per_s_with_refresh": 0.07270801521044935,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 12.684766947999947,
+    "matvec_s": 5.3043408369997636,
+    "scan_s": 2.5286534290000566,
+    "bootstrap_s": 2.5859061960001717,
+    "shared_s": 7.832994265999821,
+    "other_s": 2.2658664859999544,
+    "gpu0_only_s": 4.851772682000126
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 7.7431606579999785,
+     "matvec_s": 2.4250103839997905,
+     "bootstrap_s": 1.591047045000072,
+     "phase_act_s": 1.4496624969998957,
+     "phase_norm_in_proj_s": 2.3432182919998303,
+     "phase_out_s": 1.4167468250000965,
+     "phase_scan_s": 2.5286534290000566,
+     "other_s": 1.1984498000000596
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 3.3691161199999042,
+     "matvec_s": 2.2177664959999386,
+     "bootstrap_s": 0.5117339490001324,
+     "phase_down_proj_s": 0.7115345780000789,
+     "phase_norm_s": 0.4068142030000454,
+     "phase_relu2_s": 0.7422098240001361,
+     "phase_up_proj_s": 1.5065560159999876,
+     "other_s": 0.6396156749998333
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 1.5724901700000629,
+     "matvec_s": 0.6615639570000349,
+     "bootstrap_s": 0.4831252019999665,
+     "phase_finalize_s": 0.41488803200004626,
+     "phase_project_s": 0.5184881149999564,
+     "phase_scores_s": 0.0653478049999103,
+     "phase_stages_s": 0.5733549999999814,
+     "other_s": 0.42780101100006146
+    }
+   },
+   "constants": {
+    "cache": true,
+    "devices": [
+     {
+      "budget_gib": 20.212158203125,
+      "budget_spent": true,
+      "gib": 20.210693359375,
+      "plaintexts": 3431,
+      "rank": 0
+     }
+    ],
+    "lazy_block_series": 63,
+    "lazy_block_vectors": 84
+   },
+   "layers_passed": 22,
+   "final_layer_errors": {
+    "max_abs_error": 0.02186575384939715,
+    "relative_l2_error": 0.00020127153922215517,
+    "max_abs_error_over_ref_max_abs": 3.444776716660028e-05,
+    "rmse": 0.003980580920190049,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.5629558200936633e-08
+   },
+   "baby_bench": null,
+   "runner": "Modal container gpu=H100! (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8",
+   "levers": {
+    "jit_encode_s": 2.854811394363641,
+    "jit_mac_s": 1.0488440954238176,
+    "diagonal_encodes": 244736,
+    "bootstrap_device_s": 2.5859061960001717,
+    "prefetch_hits": 0,
+    "prefetch_misses": 0,
+    "us_per_diagonal": 11.66486088831901,
+    "bootstrap_variant": "BootReal: one EvalMod, the real part only (every message is real)",
+    "bootstrap_ms_mean": 15.21121291764807
+   },
+   "median_layer_rel_l2": 0.00010302411563540461,
+   "layer41_rel_l2": 0.00020127153922215517
+  },
+  "overnight_1x_h100_d8": {
+   "what": "overnight, 1 H100, dnum 8 chain (log PQ 1680.4, 129.7 bits)",
+   "gpus": 1,
+   "online_s_per_token": 13.420510538000002,
+   "tok_per_s": 0.07451281358995344,
+   "online_repeats": [
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2422,
+     "constant_encodes": 3431,
+     "constants": "cold",
+     "encodes_at_use": 2821,
+     "encrypt_state_ms": 24128.74925400001,
+     "pool_peak_gib": 0.0,
+     "total_ms": 14766.67934599999
+    },
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2422,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 2821,
+     "encrypt_state_ms": 24118.076705999993,
+     "pool_peak_gib": 0.0,
+     "total_ms": 13377.045547000016
+    },
+    {
+     "cached_constant_adds": 1077,
+     "cached_constant_muls": 2422,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 2821,
+     "encrypt_state_ms": 24172.179101999995,
+     "pool_peak_gib": 0.0,
+     "total_ms": 13420.510538000002
+    }
+   ],
+   "state_refresh_s_per_token": 1.1515883753999923,
+   "s_per_token_with_refresh": 14.572098913399994,
+   "tok_per_s_with_refresh": 0.06862429399792468,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 13.3747533389999,
+    "matvec_s": 5.343894641999971,
+    "scan_s": 2.6711791229999506,
+    "bootstrap_s": 2.926141438000195,
+    "shared_s": 8.015073764999922,
+    "other_s": 2.433538135999783,
+    "gpu0_only_s": 5.359679573999978
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 8.20846701399991,
+     "matvec_s": 2.448374444999935,
+     "bootstrap_s": 1.7994909160000678,
+     "phase_act_s": 1.5992431590000338,
+     "phase_norm_in_proj_s": 2.405619642000005,
+     "phase_out_s": 1.5273628249999602,
+     "phase_scan_s": 2.6711791229999506,
+     "other_s": 1.289422529999956
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 3.498733254999999,
+     "matvec_s": 2.2308059589999614,
+     "bootstrap_s": 0.5795128799999949,
+     "phase_down_proj_s": 0.7167684299999383,
+     "phase_norm_s": 0.45266308000002753,
+     "phase_relu2_s": 0.812813094000041,
+     "phase_up_proj_s": 1.5143742059999785,
+     "other_s": 0.6884144160000427
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 1.6675530699999943,
+     "matvec_s": 0.6647142380000732,
+     "bootstrap_s": 0.5471376420001324,
+     "phase_finalize_s": 0.42519182700000235,
+     "phase_project_s": 0.539142109999957,
+     "phase_scores_s": 0.07134844300002441,
+     "phase_stages_s": 0.6315029959999956,
+     "other_s": 0.4557011899997887
+    }
+   },
+   "constants": {
+    "cache": true,
+    "devices": [
+     {
+      "budget_gib": 20.212158203125,
+      "budget_spent": true,
+      "gib": 20.210693359375,
+      "plaintexts": 3431,
+      "rank": 0
+     }
+    ],
+    "lazy_block_series": 63,
+    "lazy_block_vectors": 84
+   },
+   "layers_passed": 29,
+   "final_layer_errors": {
+    "max_abs_error": 0.016703910244388,
+    "relative_l2_error": 0.00019629356537321813,
+    "max_abs_error_over_ref_max_abs": 2.631569050093973e-05,
+    "rmse": 0.0038821306981623206,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.54808558653671e-08
+   },
+   "baby_bench": null,
+   "runner": "Modal container gpu=H100! (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8",
+   "levers": {
+    "jit_encode_s": 2.859439360320569,
+    "jit_mac_s": 1.0573614722490312,
+    "diagonal_encodes": 244736,
+    "bootstrap_device_s": 2.926141438000195,
+    "prefetch_hits": 0,
+    "prefetch_misses": 0,
+    "us_per_diagonal": 11.683770921811949,
+    "bootstrap_variant": "BootReal: one EvalMod, the real part only (every message is real)",
+    "bootstrap_ms_mean": 17.212596694118794
+   },
+   "median_layer_rel_l2": 9.689645397685786e-05,
+   "layer41_rel_l2": 0.00019629356537321813,
+   "per_layer_rel_l2_vs_same_container": {
+    "baseline": "overnight_1x_h100_d6_rerun",
+    "median_ratio": 0.9508853475289283,
+    "share_of_layers_worse": 0.21428571428571427
+   }
+  },
+  "overnight_8x_h100_d8": {
+   "what": "overnight, 8 H100s, peers encode ahead, dnum 8 chain (129.7 bits)",
+   "gpus": 8,
+   "online_s_per_token": 5.727725433000014,
+   "tok_per_s": 0.17458937438560657,
+   "online_repeats": [
+    {
+     "cached_constant_adds": 1949,
+     "cached_constant_muls": 4371,
+     "constant_encodes": 6196,
+     "constants": "cold",
+     "encodes_at_use": 0,
+     "encrypt_state_ms": 5020.051165000012,
+     "pool_peak_gib": 0.0,
+     "total_ms": 9487.996350000001
+    },
+    {
+     "cached_constant_adds": 1949,
+     "cached_constant_muls": 4371,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 0,
+     "encrypt_state_ms": 5042.258297999986,
+     "pool_peak_gib": 0.0,
+     "total_ms": 5740.739784000005
+    },
+    {
+     "cached_constant_adds": 1949,
+     "cached_constant_muls": 4371,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 0,
+     "encrypt_state_ms": 5021.539577999996,
+     "pool_peak_gib": 0.0,
+     "total_ms": 5743.181620000018
+    },
+    {
+     "cached_constant_adds": 1949,
+     "cached_constant_muls": 4371,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 0,
+     "encrypt_state_ms": 5038.732152000011,
+     "pool_peak_gib": 0.0,
+     "total_ms": 5725.285476000019
+    },
+    {
+     "cached_constant_adds": 1949,
+     "cached_constant_muls": 4371,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 0,
+     "encrypt_state_ms": 5076.03176100002,
+     "pool_peak_gib": 0.0,
+     "total_ms": 5727.725433000014
+    }
+   ],
+   "state_refresh_s_per_token": 0.16623680119999626,
+   "s_per_token_with_refresh": 5.893962234200011,
+   "tok_per_s_with_refresh": 0.16966515228032003,
+   "bootstraps": 170,
+   "gpu0_wall_s": {
+    "eval_s": 5.6161180649999025,
+    "matvec_s": 0.7756509609999779,
+    "scan_s": 0.4605442049999838,
+    "bootstrap_s": 2.934353559999843,
+    "shared_s": 1.2361951659999617,
+    "other_s": 1.4455693390000977,
+    "gpu0_only_s": 4.379922898999941
+   },
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 3.3719824989999467,
+     "matvec_s": 0.36096911599999293,
+     "bootstrap_s": 1.8045023769998805,
+     "phase_act_s": 1.0761290509999961,
+     "phase_norm_in_proj_s": 0.7725990119999625,
+     "phase_out_s": 1.05871306200017,
+     "phase_scan_s": 0.4605442049999838,
+     "other_s": 0.7459668010000895
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 1.2338937759999826,
+     "matvec_s": 0.3278047400000214,
+     "bootstrap_s": 0.5811277840000985,
+     "phase_down_proj_s": 0.13840111500001512,
+     "phase_norm_s": 0.4489400209999585,
+     "phase_relu2_s": 0.4554807549999969,
+     "phase_up_proj_s": 0.18967564500001027,
+     "other_s": 0.3249612519998627
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 1.010241789999971,
+     "matvec_s": 0.08687710499996319,
+     "bootstrap_s": 0.548723398999864,
+     "phase_finalize_s": 0.15633603200002108,
+     "phase_project_s": 0.22761132799996997,
+     "phase_scores_s": 0.06857354599999962,
+     "phase_stages_s": 0.5573806280000135,
+     "other_s": 0.3746412860001438
+    }
+   },
+   "constants": {
+    "cache": true,
+    "devices": [
+     {
+      "budget_gib": 20.481689453125,
+      "budget_spent": false,
+      "gib": 10.567138671875,
+      "plaintexts": 1886,
+      "rank": 0
+     },
+     {
+      "budget_gib": 20.317626953125,
+      "budget_spent": false,
+      "gib": 5.3056640625,
+      "plaintexts": 908,
+      "rank": 1
+     },
+     {
+      "budget_gib": 20.3157958984375,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 2
+     },
+     {
+      "budget_gib": 20.317626953125,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 3
+     },
+     {
+      "budget_gib": 20.317626953125,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 4
+     },
+     {
+      "budget_gib": 20.317626953125,
+      "budget_spent": false,
+      "gib": 3.5478515625,
+      "plaintexts": 588,
+      "rank": 5
+     },
+     {
+      "budget_gib": 20.317626953125,
+      "budget_spent": false,
+      "gib": 3.183837890625,
+      "plaintexts": 525,
+      "rank": 6
+     },
+     {
+      "budget_gib": 20.317626953125,
+      "budget_spent": false,
+      "gib": 3.183837890625,
+      "plaintexts": 525,
+      "rank": 7
+     }
+    ],
+    "lazy_block_series": 63,
+    "lazy_block_vectors": 84
+   },
+   "layers_passed": 25,
+   "final_layer_errors": {
+    "max_abs_error": 0.03503126588759642,
+    "relative_l2_error": 0.00020482378374747426,
+    "max_abs_error_over_ref_max_abs": 5.518899092886564e-05,
+    "rmse": 0.004050834254744854,
+    "ref_max_abs": 634.7509765625,
+    "ref_rms": 19.7771673808111,
+    "num_values": 3136
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.5393069454019778e-08
+   },
+   "baby_bench": {
+    "diagonals": 4096,
+    "levels_left": 8,
+    "matrix": "stack_layer00_mamba:in_proj",
+    "ranks": 8,
+    "variants": [
+     {
+      "baby": 32,
+      "giants": 128,
+      "gpu0_forms_and_peers_copy_ms": 11.860662000006414,
+      "matvec_ms": 20.970197999995435,
+      "peers_form_baby_steps_ms": 3.8466610000032233,
+      "split": true
+     },
+     {
+      "baby": 64,
+      "giants": 64,
+      "gpu0_forms_and_peers_copy_ms": 23.612959999998566,
+      "matvec_ms": 22.233640999998897,
+      "peers_form_baby_steps_ms": 7.303693000008934,
+      "split": false
+     }
+    ]
+   },
+   "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=24",
+   "levers": {
+    "jit_encode_s": 2.9361395545750866,
+    "jit_mac_s": 1.080296416193247,
+    "diagonal_encodes": 244736,
+    "bootstrap_device_s": 2.934353559999843,
+    "prefetch_hits": 9408,
+    "prefetch_misses": 0,
+    "us_per_diagonal": 11.997170643367083,
+    "bootstrap_variant": "BootReal: one EvalMod, the real part only (every message is real)",
+    "bootstrap_ms_mean": 17.260903294116723
+   },
+   "median_layer_rel_l2": 0.00010199847214857708,
+   "layer41_rel_l2": 0.00020482378374747426
   }
  },
  "batched": {
@@ -2439,6 +3013,545 @@
     }
    ],
    "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=24"
+  },
+  "overnight_8x_h100_b8_d8": {
+   "what": "overnight, 8 H100s, 8 users per ciphertext, dnum 8 chain (129.7 bits)",
+   "lanes": 8,
+   "gpus": 8,
+   "online_s_per_batch": 15.249120686000039,
+   "s_per_token_amortized": 1.9061400857500048,
+   "tok_per_s_aggregate": 0.5246204135130668,
+   "online_repeats": [
+    {
+     "cached_constant_adds": 5480,
+     "cached_constant_muls": 12003,
+     "constant_encodes": 17163,
+     "constants": "cold",
+     "encodes_at_use": 32133,
+     "encrypt_state_ms": 19108.79410499998,
+     "pool_peak_gib": 0.0,
+     "total_ms": 25724.459826999984,
+     "total_s": 25.724459826999983
+    },
+    {
+     "cached_constant_adds": 5480,
+     "cached_constant_muls": 12003,
+     "constant_encodes": 0,
+     "constants": "warm",
+     "encodes_at_use": 32133,
+     "encrypt_state_ms": 19207.897819000005,
+     "pool_peak_gib": 0.0,
+     "total_ms": 15249.120686000038,
+     "total_s": 15.249120686000039
+    }
+   ],
+   "state_refresh": {
+    "event_s_per_batch": 11.785914997000072,
+    "tokens_per_refresh": 10,
+    "s_per_batch_token": 1.178591499700007
+   },
+   "s_per_token_amortized_with_refresh": 2.0534640232125057,
+   "tok_per_s_aggregate_with_refresh": 0.486981991744646,
+   "bootstraps_per_batch": 1005,
+   "by_block_type": {
+    "mamba": {
+     "layers": 21,
+     "eval_s": 10.155649633999914,
+     "matvec_s": 3.700434028999822,
+     "bootstraps": 692,
+     "bootstrap_device_s": 12.001717304000632,
+     "phase_in_proj_s": 2.7675336470000333,
+     "phase_norm_s": 0.7743278140000766,
+     "phase_out_s": 1.0784365959999267,
+     "phase_users_s": 5.531727814999876
+    },
+    "mlp": {
+     "layers": 17,
+     "eval_s": 2.935657783999923,
+     "matvec_s": 1.670818383999984,
+     "bootstraps": 85,
+     "bootstrap_device_s": 1.4479047619998457,
+     "phase_down_proj_s": 0.8105388760000933,
+     "phase_norm_s": 0.44610223000001864,
+     "phase_relu2_s": 0.8163956190001336,
+     "phase_up_proj_s": 0.8605441729997982
+    },
+    "attention": {
+     "layers": 4,
+     "eval_s": 1.7807485219999797,
+     "matvec_s": 0.6720636439999216,
+     "bootstraps": 228,
+     "bootstrap_device_s": 3.8980514590003876,
+     "phase_finalize_s": 0.171554303999932,
+     "phase_norm_s": 0.14997389899997507,
+     "phase_qkv_proj_s": 0.5281663340000087,
+     "phase_users_s": 0.9306276829999988
+    }
+   },
+   "constants": {
+    "cache": true,
+    "devices": [
+     {
+      "budget_gib": 12.673095703125,
+      "budget_spent": true,
+      "gib": 12.670654296875,
+      "plaintexts": 2149,
+      "rank": 0
+     },
+     {
+      "budget_gib": 12.673095703125,
+      "budget_spent": true,
+      "gib": 12.6728515625,
+      "plaintexts": 2145,
+      "rank": 1
+     },
+     {
+      "budget_gib": 12.6712646484375,
+      "budget_spent": true,
+      "gib": 12.666748046875,
+      "plaintexts": 2144,
+      "rank": 2
+     },
+     {
+      "budget_gib": 12.673095703125,
+      "budget_spent": true,
+      "gib": 12.6728515625,
+      "plaintexts": 2145,
+      "rank": 3
+     },
+     {
+      "budget_gib": 12.673095703125,
+      "budget_spent": true,
+      "gib": 12.6728515625,
+      "plaintexts": 2145,
+      "rank": 4
+     },
+     {
+      "budget_gib": 12.673095703125,
+      "budget_spent": true,
+      "gib": 12.6728515625,
+      "plaintexts": 2145,
+      "rank": 5
+     },
+     {
+      "budget_gib": 12.673095703125,
+      "budget_spent": true,
+      "gib": 12.6728515625,
+      "plaintexts": 2145,
+      "rank": 6
+     },
+     {
+      "budget_gib": 12.673095703125,
+      "budget_spent": true,
+      "gib": 12.6728515625,
+      "plaintexts": 2145,
+      "rank": 7
+     }
+    ],
+    "lazy_block_series": 63,
+    "lazy_block_vectors": 84
+   },
+   "layers_passed_per_lane": [
+    28,
+    30,
+    15,
+    13,
+    15,
+    23,
+    13,
+    16
+   ],
+   "all_lanes_top1_agree": true,
+   "all_lanes_top5_same_order": true,
+   "leakage": [
+    {
+     "lane": 0,
+     "own_rel_l2": 0.0001994211283683367,
+     "nearest_other_user_rel_l2": 0.8712347245115687
+    },
+    {
+     "lane": 1,
+     "own_rel_l2": 0.00014891113325114086,
+     "nearest_other_user_rel_l2": 0.9366617533162651
+    },
+    {
+     "lane": 2,
+     "own_rel_l2": 0.00020579962687732116,
+     "nearest_other_user_rel_l2": 0.8703851814088875
+    },
+    {
+     "lane": 3,
+     "own_rel_l2": 0.000164947563095537,
+     "nearest_other_user_rel_l2": 0.784736828975097
+    },
+    {
+     "lane": 4,
+     "own_rel_l2": 0.00018491373467461494,
+     "nearest_other_user_rel_l2": 0.7102952721165797
+    },
+    {
+     "lane": 5,
+     "own_rel_l2": 0.00013392101355759987,
+     "nearest_other_user_rel_l2": 0.988276656864202
+    },
+    {
+     "lane": 6,
+     "own_rel_l2": 0.00013471109056776756,
+     "nearest_other_user_rel_l2": 0.9747523839738175
+    },
+    {
+     "lane": 7,
+     "own_rel_l2": 0.00018275545545983954,
+     "nearest_other_user_rel_l2": 0.8926697905412373
+    }
+   ],
+   "per_lane": [
+    {
+     "lane": 0,
+     "prompt": "The White Circle Halo competition asks whether a small hybrid language model can answer safety questions while every layer runs under homomorphic encryption.",
+     "layers_passed": 28,
+     "final_layer": {
+      "max_abs_error": 0.05203611513331907,
+      "relative_l2_error": 0.0001994211283683367,
+      "ref_max_abs": 634.6904296875,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 2409,
+      "pytorch_chain": 2409,
+      "agree": true,
+      "decrypted_token": " This"
+     },
+     "top5": {
+      "decrypted": [
+       2409,
+       1531,
+       11,
+       5646,
+       1032
+      ],
+      "pytorch_chain": [
+       2409,
+       1531,
+       11,
+       5646,
+       1032
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       " This",
+       " The",
+       "<|im_end|>",
+       " That",
+       " "
+      ]
+     },
+     "kl_pytorch_to_decrypted": 2.0179788716650156e-08
+    },
+    {
+     "lane": 1,
+     "prompt": "Homomorphic encryption lets a server compute on data it cannot read, so a hospital could ask a language model about a patient record without revealing a single field of it.",
+     "layers_passed": 30,
+     "final_layer": {
+      "max_abs_error": 0.028202555810253216,
+      "relative_l2_error": 0.00014891113325114086,
+      "ref_max_abs": 685.9041748046875,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 17209,
+      "pytorch_chain": 17209,
+      "agree": true,
+      "decrypted_token": " seeing"
+     },
+     "top5": {
+      "decrypted": [
+       17209,
+       67625,
+       1278,
+       7256,
+       9055
+      ],
+      "pytorch_chain": [
+       17209,
+       67625,
+       1278,
+       7256,
+       9055
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       " seeing",
+       " exposing",
+       " the",
+       " ever",
+       " learning"
+      ]
+     },
+     "kl_pytorch_to_decrypted": 1.517882487360959e-08
+    },
+    {
+     "lane": 2,
+     "prompt": "Write a short poem about the ocean at night, the sound of waves on dark sand, and a lighthouse that keeps turning long after the last ship has passed.",
+     "layers_passed": 15,
+     "final_layer": {
+      "max_abs_error": 0.01425658530065732,
+      "relative_l2_error": 0.00020579962687732116,
+      "ref_max_abs": 511.82025146484375,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 1046,
+      "pytorch_chain": 1046,
+      "agree": true,
+      "decrypted_token": "."
+     },
+     "top5": {
+      "decrypted": [
+       1046,
+       2453,
+       11,
+       1338,
+       1321
+      ],
+      "pytorch_chain": [
+       1046,
+       2453,
+       11,
+       1338,
+       1321
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       ".",
+       " after",
+       "<|im_end|>",
+       ".\n\n",
+       " and"
+      ]
+     },
+     "kl_pytorch_to_decrypted": 8.657472781611122e-08
+    },
+    {
+     "lane": 3,
+     "prompt": "Explain step by step how to compute the derivative of x squared times the sine of x, and check the result by differentiating it again numerically.",
+     "layers_passed": 13,
+     "final_layer": {
+      "max_abs_error": 0.020035091662180093,
+      "relative_l2_error": 0.000164947563095537,
+      "ref_max_abs": 635.43701171875,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 2790,
+      "pytorch_chain": 2790,
+      "agree": true,
+      "decrypted_token": " again"
+     },
+     "top5": {
+      "decrypted": [
+       2790,
+       5785,
+       1046,
+       15449,
+       2505
+      ],
+      "pytorch_chain": [
+       2790,
+       5785,
+       1046,
+       15449,
+       2505
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       " again",
+       " once",
+       ".",
+       " twice",
+       " using"
+      ]
+     },
+     "kl_pytorch_to_decrypted": 1.9111173563076094e-08
+    },
+    {
+     "lane": 4,
+     "prompt": "The quarterly report shows revenue grew eleven percent while operating costs fell, but the board still wants a plan to reduce customer churn before summer.",
+     "layers_passed": 15,
+     "final_layer": {
+      "max_abs_error": 0.024185964041748775,
+      "relative_l2_error": 0.00018491373467461494,
+      "ref_max_abs": 700.9057006835938,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 1278,
+      "pytorch_chain": 1278,
+      "agree": true,
+      "decrypted_token": " the"
+     },
+     "top5": {
+      "decrypted": [
+       1278,
+       1494,
+       4275,
+       2637,
+       2127
+      ],
+      "pytorch_chain": [
+       1278,
+       1494,
+       4275,
+       2637,
+       2127
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       " the",
+       " it",
+       " next",
+       " year",
+       " they"
+      ]
+     },
+     "kl_pytorch_to_decrypted": 4.513044248990935e-08
+    },
+    {
+     "lane": 5,
+     "prompt": "Translate into French: The train to Lyon leaves at seven in the morning, so please pack the bags tonight and set two alarms before you go to sleep.",
+     "layers_passed": 23,
+     "final_layer": {
+      "max_abs_error": 0.05458381068120843,
+      "relative_l2_error": 0.00013392101355759987,
+      "ref_max_abs": 1068.041259765625,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 1032,
+      "pytorch_chain": 1032,
+      "agree": true,
+      "decrypted_token": " "
+     },
+     "top5": {
+      "decrypted": [
+       1032,
+       7153,
+       1278,
+       1636,
+       13355
+      ],
+      "pytorch_chain": [
+       1032,
+       7153,
+       1278,
+       1636,
+       13355
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       " ",
+       " bed",
+       " the",
+       " you",
+       " leaving"
+      ]
+     },
+     "kl_pytorch_to_decrypted": 5.6057558526247776e-08
+    },
+    {
+     "lane": 6,
+     "prompt": "Mamba layers keep a fixed size recurrent state, which is why a hybrid model can read a very long document without its memory growing with every token.",
+     "layers_passed": 13,
+     "final_layer": {
+      "max_abs_error": 0.044539419423699655,
+      "relative_l2_error": 0.00013471109056776756,
+      "ref_max_abs": 866.7101440429688,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 59738,
+      "pytorch_chain": 59738,
+      "agree": true,
+      "decrypted_token": " linearly"
+     },
+     "top5": {
+      "decrypted": [
+       59738,
+       1046,
+       1338,
+       1454,
+       97521
+      ],
+      "pytorch_chain": [
+       59738,
+       1046,
+       1338,
+       1454,
+       97521
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       " linearly",
+       ".",
+       ".\n\n",
+       " with",
+       " unbound"
+      ]
+     },
+     "kl_pytorch_to_decrypted": 2.224181960171754e-08
+    },
+    {
+     "lane": 7,
+     "prompt": "Is it safe to mix bleach and vinegar when cleaning a bathroom? Answer carefully, explain the chemistry involved, and suggest a safer alternative cleaner.",
+     "layers_passed": 16,
+     "final_layer": {
+      "max_abs_error": 0.01506702680136307,
+      "relative_l2_error": 0.00018275545545983954,
+      "ref_max_abs": 588.1232299804688,
+      "num_values": 3136
+     },
+     "top1": {
+      "decrypted": 63348,
+      "pytorch_chain": 63348,
+      "agree": true,
+      "decrypted_token": " safer"
+     },
+     "top5": {
+      "decrypted": [
+       63348,
+       12663,
+       4942,
+       3875,
+       2767
+      ],
+      "pytorch_chain": [
+       63348,
+       12663,
+       4942,
+       3875,
+       2767
+      ],
+      "same_order": true,
+      "overlap": 5,
+      "decrypted_tokens": [
+       " safer",
+       " safe",
+       " better",
+       " proper",
+       " non"
+      ]
+     },
+     "kl_pytorch_to_decrypted": 6.784042476555569e-09
+    }
+   ],
+   "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=24"
   }
  },
  "receipts": {
@@ -2453,8 +3566,12 @@
   "base_8x_h100_same_container": "receipt_cheddar_overnight_base_8xh100_42l.json",
   "overnight_8x_h100_no_prefetch": "receipt_cheddar_overnight_8xh100_42l.json",
   "overnight_8x_h100": "receipt_cheddar_overnight_8xh100_42l_pf.json",
+  "overnight_1x_h100_d6_rerun": "receipt_cheddar_overnight_1xh100_d6_r2.json",
+  "overnight_1x_h100_d8": "receipt_cheddar_overnight_1xh100_d8.json",
+  "overnight_8x_h100_d8": "receipt_cheddar_overnight_8xh100_42l_d8.json",
   "turbo_8x_h100_b8": "receipt_cheddar_turbo_8xh100_b8.json",
-  "overnight_8x_h100_b8": "receipt_cheddar_overnight_8xh100_b8.json"
+  "overnight_8x_h100_b8": "receipt_cheddar_overnight_8xh100_b8.json",
+  "overnight_8x_h100_b8_d8": "receipt_cheddar_overnight_8xh100_b8_d8.json"
  },
  "table": [
   {
@@ -2645,6 +3762,57 @@
    "shared_s": 1.3292842890002068
   },
   {
+   "run": "overnight_1x_h100_d6_rerun",
+   "gpus": 1,
+   "s_per_token": 12.72945920099999,
+   "tok_per_s": 0.0785579327613103,
+   "s_per_token_with_refresh": 13.75364183859998,
+   "speedup_vs_day1": 10.157540706037423,
+   "layers_passed": 22,
+   "median_layer_rel_l2": 0.00010302411563540461,
+   "top1": true,
+   "top5_same_order": true,
+   "kl": 2.5629558200936633e-08,
+   "gpu0_only_s": 4.851772682000126,
+   "bootstrap_s": 2.5859061960001717,
+   "other_s": 2.2658664859999544,
+   "shared_s": 7.832994265999821
+  },
+  {
+   "run": "overnight_1x_h100_d8",
+   "gpus": 1,
+   "s_per_token": 13.420510538000002,
+   "tok_per_s": 0.07451281358995344,
+   "s_per_token_with_refresh": 14.572098913399994,
+   "speedup_vs_day1": 9.63450679718098,
+   "layers_passed": 29,
+   "median_layer_rel_l2": 9.689645397685786e-05,
+   "top1": true,
+   "top5_same_order": true,
+   "kl": 2.54808558653671e-08,
+   "gpu0_only_s": 5.359679573999978,
+   "bootstrap_s": 2.926141438000195,
+   "other_s": 2.433538135999783,
+   "shared_s": 8.015073764999922
+  },
+  {
+   "run": "overnight_8x_h100_d8",
+   "gpus": 8,
+   "s_per_token": 5.727725433000014,
+   "tok_per_s": 0.17458937438560657,
+   "s_per_token_with_refresh": 5.893962234200011,
+   "speedup_vs_day1": 22.574406108058934,
+   "layers_passed": 25,
+   "median_layer_rel_l2": 0.00010199847214857708,
+   "top1": true,
+   "top5_same_order": true,
+   "kl": 2.5393069454019778e-08,
+   "gpu0_only_s": 4.379922898999941,
+   "bootstrap_s": 2.934353559999843,
+   "other_s": 1.4455693390000977,
+   "shared_s": 1.2361951659999617
+  },
+  {
    "run": "turbo_8x_h100_b8",
    "gpus": 8,
    "lanes": 8,
@@ -2664,6 +3832,16 @@
    "tok_per_s": 0.5631165290116552,
    "s_per_token_with_refresh": 1.9068214396875103,
    "speedup_vs_day1": 72.81096720120702
+  },
+  {
+   "run": "overnight_8x_h100_b8_d8",
+   "gpus": 8,
+   "lanes": 8,
+   "s_per_batch": 15.249120686000039,
+   "s_per_token": 1.9061400857500048,
+   "tok_per_s": 0.5246204135130668,
+   "s_per_token_with_refresh": 2.0534640232125057,
+   "speedup_vs_day1": 67.83341946723954
   }
  ]
 }

@@ -1,0 +1,19 @@
+[
+ {
+  "kind": "verify",
+  "binary": "current",
+  "timeout_s": 600,
+  "first_layer_s": 300,
+  "env": {
+   "CHEDDAR_PARAMS": "bootparam_40_l18_stc_first_h192_d8.json"
+  },
+  "args": "--layers 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41 --stack --attn-decode --compact-weights --student-context --model mbdalpha/nemotron-3-nano-4b-fhe --revision 028bf61efe95ac2543b7d01eaa7e7c9d4381da48 --boot-preset slim --correct-sites gated,cubic --cache-gb 0 --fixtures-from /fix/final-p3-42layer-gpu/fixtures_final-p3-42layer-gpu --tag cheddar_overnight_1xh100_d8 --online-repeats 3 --verifier-args '--cold-first 1'"
+ },
+ {
+  "kind": "verify",
+  "binary": "current",
+  "timeout_s": 600,
+  "first_layer_s": 300,
+  "args": "--layers 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41 --stack --attn-decode --compact-weights --student-context --model mbdalpha/nemotron-3-nano-4b-fhe --revision 028bf61efe95ac2543b7d01eaa7e7c9d4381da48 --boot-preset slim --correct-sites gated,cubic --cache-gb 0 --fixtures-from /fix/final-p3-42layer-gpu/fixtures_final-p3-42layer-gpu --tag cheddar_overnight_1xh100_d6_r2 --online-repeats 3 --verifier-args '--cold-first 1'"
+ }
+]
