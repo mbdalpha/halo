@@ -37,20 +37,27 @@ def _work_ms(phases: dict, phase: str) -> float:
     return max(0.0, phases[f"{phase}_ms"] - ops["bootstrap_ms"] - ops["matvec_ms"] - ops["transfer_ms"])
 
 
+SCENARIOS = {  # name -> (families made static, layers that keep their norms soft)
+    "attention": (("attention",), ()), "mlp": (("mlp",), ()), "mamba": (("mamba",), ()),
+    "pre_norms": (("attention", "mlp", "mamba"), ()), "group": (("group",), ()),
+    "group_keep_soft_0": (("group",), (0,)),
+    "pre_norms+group": (("attention", "mlp", "mamba", "group"), ()),
+}
+
+
 def model(receipt: dict) -> dict:
     stack = receipt["stack"]
     layers = stack["layers"]
     online_s = stack["online_total_s"]
     refresh = stack["state_refresh"]
     tokens_per_refresh = None
-    removed: dict[str, dict] = {}
+    sites = []  # one per refresh a static norm removes
     for idx, layer in enumerate(layers):
         online = layer["gpu"]["online"]
         block = layer.get("block_type") or layer.get("kind")
         phases = online["phases"]
         for r in online["refreshes"]:
             site = _site(r)
-            bootstraps = 2 if r.get("corrected") else 1
             if site == PRE_NORM_SITES.get(block):
                 family, work = block, _work_ms(phases, NORM_PHASE[block])
             elif site == GROUP_SITE:
@@ -58,37 +65,39 @@ def model(receipt: dict) -> dict:
                 tokens_per_refresh = r["levels_left_before"] + 1
             else:
                 continue
-            rec = removed.setdefault(family, {"layers": [], "bootstraps": 0, "refresh_ms": 0.0, "norm_work_ms": 0.0})
-            rec["layers"].append(idx)
-            rec["bootstraps"] += bootstraps
-            rec["refresh_ms"] += r["ms"]
-            rec["norm_work_ms"] += work
+            sites.append({"family": family, "layer": idx, "bootstraps": 2 if r.get("corrected") else 1,
+                          "refresh_ms": r["ms"], "norm_work_ms": work})
+    removed: dict[str, dict] = {}
+    for site in sites:
+        rec = removed.setdefault(site["family"], {"layers": [], "bootstraps": 0, "refresh_ms": 0.0, "norm_work_ms": 0.0})
+        rec["layers"].append(site["layer"])
+        for key in ("bootstraps", "refresh_ms", "norm_work_ms"):
+            rec[key] += site[key]
     for rec in removed.values():
         rec["saved_s"] = round((rec["refresh_ms"] + rec["norm_work_ms"]) / 1000, 4)
         rec["refresh_ms"] = round(rec["refresh_ms"], 1)
         rec["norm_work_ms"] = round(rec["norm_work_ms"], 1)
     all_boot = stack["bootstraps"]
-    refresh_per_token = refresh["total_s"] / tokens_per_refresh
+    # each Mamba layer's state refresh costs an equal share and serves its own number of tokens
+    share = refresh["total_s"] / refresh["layers"]
+    mamba_layers = removed["group"]["layers"]
     scenarios = {}
-    for name, families in {
-        "attention": ("attention",), "mlp": ("mlp",), "mamba": ("mamba",),
-        "pre_norms": ("attention", "mlp", "mamba"), "group": ("group",),
-        "pre_norms+group": ("attention", "mlp", "mamba", "group"),
-    }.items():
-        boots = sum(removed[f]["bootstraps"] for f in families)
-        saved = sum(removed[f]["saved_s"] for f in families)
-        state_tokens = GATED_TOKENS_PER_STATE_REFRESH if "group" in families else tokens_per_refresh
+    for name, (families, keep) in SCENARIOS.items():
+        hit = [s for s in sites if s["family"] in families and s["layer"] not in keep]
+        saved = sum(s["refresh_ms"] + s["norm_work_ms"] for s in hit) / 1000
+        static_group = {s["layer"] for s in hit if s["family"] == "group"}
+        refresh_s = sum(share / (GATED_TOKENS_PER_STATE_REFRESH if layer in static_group else tokens_per_refresh)
+                        for layer in mamba_layers)
         scenarios[name] = {
-            "bootstraps_removed": boots,
-            "bootstraps": all_boot - boots,
+            "bootstraps_removed": sum(s["bootstraps"] for s in hit),
+            "bootstraps": all_boot - sum(s["bootstraps"] for s in hit),
             "online_s_per_token": round(online_s - saved, 3),
-            "state_refresh_tokens": state_tokens,
-            "with_refresh_s_per_token": round(online_s - saved + refresh["total_s"] / state_tokens, 3),
+            "with_refresh_s_per_token": round(online_s - saved + refresh_s, 3),
         }
     bootstrap_ms = [r["ms"] for layer in layers for r in layer["gpu"]["online"]["refreshes"] if not r.get("corrected")]
     return {
         "receipt": {"bootstraps": all_boot, "online_s_per_token": round(online_s, 3),
-                    "with_refresh_s_per_token": round(online_s + refresh_per_token, 3),
+                    "with_refresh_s_per_token": round(online_s + refresh["total_s"] / tokens_per_refresh, 3),
                     "state_refresh_s": round(refresh["total_s"], 3), "state_refresh_tokens": tokens_per_refresh,
                     "median_refresh_ms": round(statistics.median(bootstrap_ms), 2)},
         "removed_by_family": removed,
