@@ -24,7 +24,9 @@ error), or ``cheb``, the uniform Chebyshev fit; both on ``[-B, B]``, ``B = max|x
 (``(1 + (s - m)/n)^n``), ``bounded_poly_exp`` or ``sq_poly`` (``g(u)^(2^attn_sq)``, never negative: see
 ``Calibration._attn_sq``), divided by a ``static_count`` plaintext ``1/(a + b n_keys)``, a Chebyshev ``1/Z``
 (``soft_inv``: least squares on ``Z p(Z) ~ 1``), ``count_inv`` (``soft_inv`` of ``Z / (a + b n_keys)``) or ``staged``
-(a ``relative_inverse`` after every squaring), with ``attn_newton`` Newton steps (``attn_norm:``). Mamba decay is static.
+(a ``relative_inverse`` after every squaring), with ``attn_newton`` Newton steps (``attn_norm:``). Mamba decay
+(``decay:``) is ``static`` (one plaintext step per head) or ``poly_selective``: per head, ``dt`` and ``dA`` as degree
+``decay_deg`` Chebyshev interpolants in ``u = dt_raw + dt_bias`` on its observed range widened by ``decay_margin``.
 
 ``diag`` loads the base model once, then per variant installs a fresh circuit, calibrates it on train-split rows and
 scores it at alpha=1 with no clamp: WikiText-103 test perplexity, KL to the stock model on held-out chat rows, and
@@ -61,20 +63,24 @@ from competition.fhe_nemotron.poly_ops import (
     FHEMamba2Mixer,
     FHEMLP,
     FHEPolyModule,
+    PolyMamba2Decay,
     PolyReLU2,
     PolyRMSNorm,
     PolySiLU,
     _PolyElementwiseAct,
     _repeat_kv,
+    _torch_dt,
 )
 from competition.fhe_nemotron.schema import (
     DEFAULT_BASE_MODEL,
     DEFAULT_BASE_REVISION,
     OP_FAMILIES,
+    VALID_MAMBA_DECAY_MODES,
     ActPolyConfig,
     AttentionPolyConfig,
     FHECircuitConfig,
     GroupNormPolyConfig,
+    MambaDecayPolyConfig,
     NormPolyConfig,
     _np_inv,
     _np_relu2,
@@ -84,6 +90,7 @@ from competition.fhe_nemotron.schema import (
     eval_chebyshev_torch,
     fit_attention_exp_chebyshev,
     fit_chebyshev_1d,
+    fit_mamba_decay_chebyshev,
 )
 
 # Values drawn per site for a least-squares fit; min and max always cover every value.
@@ -129,6 +136,13 @@ class CalibrationSpec:
     attn_newton: int = 0
     # staged: each stage's 1/z domain is its observed sums' range widened by this factor at each end
     attn_inv_margin: float = 2.0
+    decay: str = "static"
+    decay_deg: int = 7
+    # poly_selective: each head's u domain is its observed range widened by this share of its width at each end
+    decay_margin: float = 0.25
+    # poly_selective: 1 divides each head's dA polynomial by its largest |value| on the domain when that exceeds 1, so
+    # the recurrence cannot amplify its state inside the domain
+    decay_stable: int = 0
     exact: tuple[str, ...] = ()
     prefix: int = 5
 
@@ -149,6 +163,8 @@ class CalibrationSpec:
         unknown = set(spec.exact) - set(OP_FAMILIES)
         if unknown:
             raise ValueError(f"exact {sorted(unknown)} not in {OP_FAMILIES}")
+        if spec.decay not in VALID_MAMBA_DECAY_MODES:
+            raise ValueError(f"decay {spec.decay!r} not in {VALID_MAMBA_DECAY_MODES}")
         return spec
 
 
@@ -329,9 +345,10 @@ class Calibration:
     def run(self, input_ids: torch.Tensor, attention_mask: torch.Tensor) -> dict[str, dict]:
         model = self.ctrl.model
         self.generator = torch.Generator(device=input_ids.device).manual_seed(self.seed)
-        hooks = {PolyRMSNorm: self._norm, _PolyElementwiseAct: self._act, FHEAttention: self._attn}
+        hooks = {PolyRMSNorm: self._norm, _PolyElementwiseAct: self._act, FHEAttention: self._attn,
+                 PolyMamba2Decay: self._decay}
         for mod in self.ctrl.poly_modules:
-            if op_family(mod) in self.spec.exact:
+            if op_family(mod) in self.spec.exact or (isinstance(mod, PolyMamba2Decay) and mod.mode == "static"):
                 continue
             for cls, hook in hooks.items():
                 if isinstance(mod, cls):
@@ -339,7 +356,11 @@ class Calibration:
         self.valid = attention_mask.bool()
         with torch.no_grad():
             # The backbone alone: every op sits in it, and the LM head over a large calibration batch costs tens of GiB.
-            model.base_model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
+            try:
+                model.base_model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
+            except Exception as exc:
+                exc.calibration_sites = self.sites  # the sites fitted before the failure, for diag's report
+                raise
         missed = [self.names[i] for i in self.handles]
         for handle in self.handles.values():
             handle.remove()
@@ -416,6 +437,64 @@ class Calibration:
             "rms_x": float(sample.float().square().mean().sqrt()), "rms_err": float(err.square().mean().sqrt()),
             "rms_y": float(exact.float().square().mean().sqrt()),
             "abs_q999_q9999": [float(abs_s.quantile(q)) for q in (0.999, 0.9999)],
+        })
+
+    def _decay(self, mod: PolyMamba2Decay, args: tuple, kwargs: dict) -> None:
+        """``poly_selective`` per head: ``Q_h ~ dt(u)`` and ``P_h ~ exp(A_h dt(u))``, Chebyshev interpolants of degree
+        ``decay_deg`` on the observed range of ``u = dt_raw + dt_bias`` widened by ``decay_margin`` of its width at each
+        end. Records the fit errors on the observed ``u`` and where ``P_h`` leaves (0, 1)."""
+        dt_raw, dt_bias, A_log = args[:3]
+        limit = tuple(args[3] if len(args) > 3 else kwargs.get("time_step_limit", (0.0, math.inf)))
+        seen = (dt_raw.float() + dt_bias.float())[self.encrypted(mod)]  # [N, H]
+        self._check(mod, "u", seen)
+        lo_o, hi_o = seen.amin(0), seen.amax(0)
+        width = (hi_o - lo_o).clamp_min(1e-3)
+        lo = (lo_o - self.spec.decay_margin * width).tolist()
+        hi = (hi_o + self.spec.decay_margin * width).tolist()
+        dt_c, dA_c = fit_mamba_decay_chebyshev(A_log, lo, hi, self.spec.decay_deg, dt_limit=limit)
+        mod.deg = self.spec.decay_deg
+        _set(mod, "u_min", lo)
+        _set(mod, "u_max", hi)
+        _set(mod, "dt_cheb_coeffs", dt_c)
+        _set(mod, "dA_cheb_coeffs", dA_c)
+        span = mod.u_min + (mod.u_max - mod.u_min) * torch.linspace(0.0, 1.0, 4097, device=seen.device)[:, None]
+        scale = torch.ones_like(mod.u_min)
+        if self.spec.decay_stable:
+            peak = eval_chebyshev_torch(span, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False).abs().amax(0)
+            scale = peak.clamp_min(1.0)
+            _set(mod, "dA_cheb_coeffs", (mod.dA_cheb_coeffs / scale[:, None]).tolist())
+        rows = torch.randperm(seen.shape[0], device=seen.device, generator=self.generator)[: LSQ_SAMPLES // seen.shape[1]]
+        u = seen[rows]
+        a = -torch.exp(A_log.float())
+        dt, dA = _torch_dt(u, limit), torch.exp(a * _torch_dt(u, limit))
+        dt_p = eval_chebyshev_torch(u, mod.u_min, mod.u_max, mod.dt_cheb_coeffs, cast_back=False)
+        dA_p = eval_chebyshev_torch(u, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False)
+        dA_span = eval_chebyshev_torch(span, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False)
+        # The recurrence's largest amplification over any run of encrypted positions in a row: max over t of
+        # sum_{s<k<=t} log|P_h(u_k)|, from the full [B, T, H] u (other positions contribute log 1; a zero, which resets
+        # the state, counts as log 1e-30 so no run spans it).
+        u_all = dt_raw.float() + dt_bias.float()
+        p_all = eval_chebyshev_torch(u_all, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False).abs()
+        log_p = torch.where(p_all == 0, torch.full_like(p_all, -69.0), p_all.log())
+        log_p = torch.where(self.encrypted(mod)[..., None], log_p, torch.zeros_like(log_p))
+        csum = log_p.cumsum(1)
+        csum = torch.cat([torch.zeros_like(csum[:, :1]), csum], 1)
+        growth = (csum - csum.cummin(1).values).amax((0, 1))  # [H]
+        self._done(mod, {
+            "family": op_family(mod), "deg": mod.deg, "u_lo_hi": torch.stack([lo_o, hi_o], -1).tolist(),
+            "dA_max_abs_err": float((dA_p - dA).abs().max()),
+            "dt_max_rel_err": float(((dt_p - dt).abs().amax(0) / dt.abs().amax(0).clamp_min(1e-30)).max()),
+            "dA_seen_frac_negative": float((dA_p < 0).float().mean()),
+            "dA_seen_frac_zero": float((dA_p == 0).float().mean()),
+            "dA_seen_frac_above_1": float((dA_p > 1).float().mean()),
+            # where the scan's former clamp to [1e-4, 0.99999] would have changed P_h
+            "dA_seen_frac_outside_old_clamp": float(((dA_p < 1e-4) | (dA_p > 0.99999)).float().mean()),
+            "dA_domain_min_max": [float(dA_span.min()), float(dA_span.max())],
+            "dA_seen_max": float(dA_p.max()),
+            "stable_scale_max": float(scale.max()),
+            "dA_domain_max_by_head": dA_span.amax(0).tolist(),
+            "log_growth_max": float(growth.max()),
+            "log_growth_by_head": growth.tolist(),
         })
 
     def _attn(self, mod: FHEAttention, args: tuple, kwargs: dict) -> None:
@@ -688,6 +767,11 @@ def _act_cfg(mod: _PolyElementwiseAct) -> ActPolyConfig:
     return ActPolyConfig(deg=mod.deg, bound=mod.bound, cheb_coeffs=_floats(mod.cheb_coeffs))
 
 
+def _decay_cfg(mod: PolyMamba2Decay) -> MambaDecayPolyConfig:
+    return MambaDecayPolyConfig(mode=mod.mode, deg=mod.deg, u_min=_floats(mod.u_min), u_max=_floats(mod.u_max),
+                                dt_cheb_coeffs=_floats(mod.dt_cheb_coeffs), dA_cheb_coeffs=_floats(mod.dA_cheb_coeffs))
+
+
 def _attn_cfg(mod: FHEAttention) -> AttentionPolyConfig:
     return AttentionPolyConfig(
         mode=mod.mode, shift_m=_floats(mod.shift_m), logit_range_B=mod.logit_range_B, exp_deg=mod.exp_deg,
@@ -714,6 +798,8 @@ def write_back(ctrl: FHECircuitController) -> FHECircuitConfig:
             lcfg.conv_silu = _act_cfg(mixer.conv_silu)
             lcfg.gate_silu = _act_cfg(mixer.gate_silu)
             lcfg.group_norm = _norm_cfg(mixer.norm)
+            if mixer.decay.mode == "poly_selective":
+                lcfg.mamba_decay = _decay_cfg(mixer.decay)
         elif isinstance(mixer, FHEAttention):
             lcfg.attn = _attn_cfg(mixer)
     attn = [lc.attn for lc in cfg.layers.values() if lc.attn is not None]
@@ -728,9 +814,9 @@ def write_back(ctrl: FHECircuitController) -> FHECircuitConfig:
 def calibrate_circuit(
     model: nn.Module, spec: CalibrationSpec, input_ids: torch.Tensor, attention_mask: torch.Tensor
 ) -> tuple[FHECircuitController, dict]:
-    """Install a static-decay circuit on ``model`` (alpha=1, ``spec.exact`` held exact), calibrate it on the rows,
-    and return its controller and the per-site calibration record. The config is ``ctrl.config``."""
-    cfg = build_default_fhe_config(model, preset="medium", mamba_decay_mode="static")
+    """Install a circuit with ``spec.decay`` Mamba decay on ``model`` (alpha=1, ``spec.exact`` held exact), calibrate
+    it on the rows, and return its controller and the per-site calibration record. The config is ``ctrl.config``."""
+    cfg = build_default_fhe_config(model, preset="medium", mamba_decay_mode=spec.decay)
     cfg.plaintext_prefix_tokens = spec.prefix
     cfg.exact_ops = sorted(spec.exact)
     ctrl = install_fhe_circuit(model, cfg, train_safety_clamp=False)
@@ -896,7 +982,8 @@ def diag(args: argparse.Namespace) -> None:
         try:
             ctrl, sites = calibrate_circuit(model, spec, calib_ids, calib_mask)
         except Exception as exc:  # a design that cannot be fitted is a result, not a crash
-            report["variants"][name] = {"spec": dataclasses.asdict(spec), "error": repr(exc)}
+            report["variants"][name] = {"spec": dataclasses.asdict(spec), "error": repr(exc),
+                                        "sites": _site_summary(getattr(exc, "calibration_sites", {}))}
             print(json.dumps({name: repr(exc)}), flush=True)
             save()
             unwrap_fhe_circuit(model)
@@ -926,6 +1013,13 @@ def _site_summary(sites: dict[str, dict]) -> dict:
             fam["max_bound"] = max(fam.get("max_bound", 0.0), rec["bound"])
             fam.setdefault("by_layer", {})[f"{name.split('.')[2]}.{name.rsplit('.', 1)[-1]}"] = {
                 k: rec[k] for k in ("abs_max", "bound", "deg", "rms_x", "rms_y", "rms_err", "abs_q999_q9999")}
+        if "dA_max_abs_err" in rec:
+            for key in ("dA_max_abs_err", "dt_max_rel_err", "dA_seen_frac_negative", "dA_seen_frac_above_1",
+                        "dA_seen_frac_outside_old_clamp", "dA_seen_max", "log_growth_max"):
+                fam[f"max_{key}"] = max(fam.get(f"max_{key}", 0.0), rec[key])
+            fam["dA_domain_min"] = min(fam.get("dA_domain_min", math.inf), rec["dA_domain_min_max"][0])
+            fam["dA_domain_max"] = max(fam.get("dA_domain_max", -math.inf), rec["dA_domain_min_max"][1])
+            fam.setdefault("by_layer", {})[name.split(".")[2]] = rec
         if "min_s_minus_m" in rec:
             fam["min_s_minus_m"] = min(fam.get("min_s_minus_m", 0.0), min(rec["min_s_minus_m"]))
             if rec["zeta_q001_q50_q999"]:

@@ -68,6 +68,61 @@ class TestSequentialCalibration(unittest.TestCase):
                 self.assertEqual(budget["final_norm_levels"], norm_levels)
                 self.assertEqual({layer["norm"] for layer in budget["per_layer"].values()}, {norm_levels})
 
+    def test_selective_decay_fits_the_observed_u_and_its_json_reproduces_it(self) -> None:
+        """decay:poly_selective refits each Mamba layer's dt and dA on the u it sees (domain = observed range widened by
+        decay_margin), stays finite at alpha=1 with no clamp, round-trips through JSON and costs its levels."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        fresh = copy.deepcopy(model)
+        ids, mask = _rows()
+        spec = CalibrationSpec.parse("norm:soft,norm_deg:7,norm_newton:1,act:lsq,decay:poly_selective,decay_deg:7,"
+                                     "decay_margin:0.5,prefix:2,exact:attn")
+        ctrl, sites = calibrate_circuit(model, spec, ids, mask)
+        decay_sites = {n: r for n, r in sites.items() if r["family"] == "mamba_decay"}
+        self.assertEqual(len(decay_sites), 2)
+        for name, rec in decay_sites.items():
+            decay = model.get_submodule(name)
+            lo_hi = torch.tensor(rec["u_lo_hi"])
+            width = lo_hi[:, 1] - lo_hi[:, 0]
+            self.assertTrue(torch.allclose(decay.u_min, lo_hi[:, 0] - 0.5 * width, atol=1e-5))
+            self.assertTrue(torch.allclose(decay.u_max, lo_hi[:, 1] + 0.5 * width, atol=1e-5))
+            self.assertLess(rec["dA_max_abs_err"], 1e-2)
+        with torch.no_grad():
+            logits = model(ids).logits
+        self.assertTrue(torch.isfinite(logits).all())
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = FHECircuitConfig.load(ctrl.config.save(Path(tmp) / "c.json"))
+        self.assertEqual(cfg.mamba_decay_mode, "poly_selective")
+        install_fhe_circuit(fresh, cfg).set_alpha(1.0)
+        fresh.eval()
+        with torch.no_grad():
+            self.assertLess((fresh(ids).logits - logits).abs().max().item(), 1e-5)
+        mamba = [layer for layer in compute_ckks_budget(cfg)["per_layer"].values() if layer["block_type"] == "mamba"]
+        self.assertEqual({(layer["mamba_decay"], layer["ssm_recurrence"]) for layer in mamba}, {(3, 3)})
+
+    def test_stable_selective_decay_never_amplifies_inside_its_domain(self) -> None:
+        """decay_stable:1 keeps |P_h| <= 1 over each head's whole domain, where a plain degree-3 fit overshoots (u spans
+        the sharp step from dA ~ 1 to dA ~ 0)."""
+        for stable in (0, 1):
+            model = _stock_nemotron_h(torch.linspace(-4.0, 4.0, 8))
+            with torch.no_grad():
+                for layer in model.model.layers:
+                    if layer.block_type == "linear_attention":
+                        layer.mixer.in_proj.weight[-layer.mixer.num_heads :] *= 50.0
+            ids, mask = _rows()
+            calibrate_circuit(model, CalibrationSpec.parse(
+                f"decay:poly_selective,decay_deg:3,decay_margin:2,decay_stable:{stable},prefix:2,exact:attn+mlp+norm"), ids, mask)
+            peaks = []
+            for mod in model.modules():
+                if isinstance(mod, poly_ops.PolyMamba2Decay):
+                    span = mod.u_min + (mod.u_max - mod.u_min) * torch.linspace(0.0, 1.0, 2049)[:, None]
+                    peaks.append(eval_chebyshev_torch(span, mod.u_min, mod.u_max, mod.dA_cheb_coeffs,
+                                                      cast_back=False).abs().max().item())
+            with self.subTest(stable=stable):
+                if stable:
+                    self.assertLessEqual(max(peaks), 1.0 + 1e-6)
+                else:
+                    self.assertGreater(max(peaks), 1.0)
+
     def test_exact_families_are_left_uncalibrated_and_exact(self) -> None:
         model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
         stock = copy.deepcopy(model)
@@ -127,7 +182,8 @@ class TestSequentialCalibration(unittest.TestCase):
         """eval_fhe.py decodes with the cache; perplexity and the gate decode without it. Each decoded token's logits
         must match the parallel forward over the same tokens, under the circuit as with stock ops."""
         ids, mask = _rows()
-        for spec in (None, "norm:soft,norm_newton:1,exact:attn+mlp+mamba_silu", "norm:soft,norm_newton:1,act:lsq,exact:attn"):
+        for spec in (None, "norm:soft,norm_newton:1,exact:attn+mlp+mamba_silu", "norm:soft,norm_newton:1,act:lsq,exact:attn",
+                     "norm:soft,norm_newton:1,act:lsq,decay:poly_selective,exact:attn"):
             with self.subTest(spec=spec):
                 model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
                 if spec is not None:
