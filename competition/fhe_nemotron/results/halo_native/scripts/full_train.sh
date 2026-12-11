@@ -16,7 +16,7 @@ exec > >(tee -a "$OUT/job.log") 2>&1
 sync_out() {
   cp -f "$OUT"/job.log "$OUT"/fhe_steps.jsonl "$OUT"/*.json "$ART"/ 2>/dev/null || true
   local last
-  last=$(ls -d "$OUT"/checkpoint-* 2>/dev/null | sort -t- -k2 -n | tail -1)
+  last=$(ls -d "$OUT"/checkpoint-* 2>/dev/null | sort -t- -k2 -n | tail -1) || true
   [ -n "$last" ] && [ -f "$last/trainer_state.json" ] && cp -f "$last/trainer_state.json" "$ART/trainer_state.json"
   true
 }
