@@ -49,6 +49,7 @@ from competition.fhe_nemotron.patch_student import FHECircuitController, install
 from competition.fhe_nemotron.schema import (  # noqa: E402
     DEFAULT_BASE_MODEL,
     DEFAULT_BASE_REVISION,
+    OP_FAMILIES,
     PRESETS,
     FHECircuitConfig,
     compute_ckks_budget,
@@ -974,14 +975,17 @@ def score_under_circuit(
     tasks: list[Task],
     settings: ScoreSettings,
     circuit_path: Path,
+    exact_ops: list[str] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
-    """Install the circuit at alpha 1 in eval mode (no training clamp), score, and restore the stock modules."""
+    """Install the circuit at alpha 1 in eval mode (no training clamp), score, and restore the stock modules.
+    ``exact_ops`` overrides the op families the circuit file holds exact."""
     cfg = FHECircuitConfig.load(circuit_path)
-    circuit = describe_circuit(circuit_path, cfg)
+    exact_ops = cfg.exact_ops if exact_ops is None else exact_ops
+    circuit = {**describe_circuit(circuit_path, cfg), "exact_ops": sorted(exact_ops)}
     device = _device(model)
     controller = install_fhe_circuit(model, cfg)
     try:
-        controller.set_alpha(1.0)
+        controller.set_alpha(1.0, exact_ops=exact_ops)
         model.to(device).eval()
         body, records = score_suite(model, tokenizer, tasks, settings, controller)
     finally:
@@ -1080,6 +1084,7 @@ def run_eval(
     revision: str | None = None,
     limit: int | None = None,
     settings: ScoreSettings | None = None,
+    exact_ops: list[str] | None = None,
 ) -> dict[str, Any]:
     """Score ``model_id`` in ``mode`` and write ``out`` plus ``<out stem>.responses.jsonl``; returns the report."""
     if mode not in MODES:
@@ -1101,7 +1106,7 @@ def run_eval(
         timing["plaintext_s"] = round(time.perf_counter() - t0, 1)
     if circuit_path is not None:
         t0 = time.perf_counter()
-        fhe, fhe_records, circuit = score_under_circuit(model, tokenizer, tasks, settings, circuit_path)
+        fhe, fhe_records, circuit = score_under_circuit(model, tokenizer, tasks, settings, circuit_path, exact_ops)
         records += [{"mode": "fhe", **r} for r in fhe_records]
         timing["fhe_s"] = round(time.perf_counter() - t0, 1)
     timing["wall_s"] = round(time.perf_counter() - start, 1)
@@ -1145,6 +1150,13 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="circuit JSON; default: the checkpoint's own, or the repository's base calibration",
     )
+    parser.add_argument(
+        "--exact-ops",
+        type=lambda v: [op for op in v.split(",") if op],
+        default=None,
+        help=f"comma-separated op families the circuit holds exact, of {','.join(OP_FAMILIES)}; '' holds none; "
+        "default: the circuit file's own exact_ops",
+    )
     parser.add_argument("--eval-file", type=Path, default=None, help="extra JSONL items (formats below)")
     parser.add_argument(
         "--out",
@@ -1173,6 +1185,7 @@ def main(argv: list[str] | None = None) -> int:
         revision=args.revision,
         limit=args.limit,
         settings=ScoreSettings(batch_size=args.batch_size),
+        exact_ops=args.exact_ops,
     )
     logger.info("fhe metrics: %s", json.dumps(report["metrics"]))
     logger.info("plaintext metrics: %s", json.dumps(report["plaintext_check"]))

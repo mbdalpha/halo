@@ -26,7 +26,14 @@ IMAGES = {
     "blackwell": "public.ecr.aws/whitecircle/halo:blackwell-1.3.1",
 }
 # Modal list prices (`modal billing rates`, 2026-12-09), USD per hour; CPU jobs bill 8 cores and 64 GiB.
-GPU_RATE_USD_H = {"cpu": 8 * 0.0473 + 64 * 0.008, "H100": 4.29, "H200": 4.99, "H200-long": 4.99, "B200": 7.49}
+GPU_RATE_USD_H = {
+    "cpu": 8 * 0.0473 + 64 * 0.008,
+    "H100": 4.29,
+    "H100!": 4.29,
+    "H200": 4.99,
+    "H200-long": 4.99,
+    "B200": 7.49,
+}
 GPU_TIMEOUT_S = 3 * 3600
 # The full training run only; its own --minutes budget stops it well before this.
 LONG_TIMEOUT_S = 5 * 3600
@@ -113,6 +120,12 @@ def job_h100(cmd: list[str], name: str) -> dict:
     return _run(cmd, name)
 
 
+# "H100!" stops Modal from upgrading the request to an H200, so a timing compares with earlier H100 runs.
+@app.function(image=_image("hopper"), gpu="H100!", **_COMMON)
+def job_h100_pinned(cmd: list[str], name: str) -> dict:
+    return _run(cmd, name)
+
+
 @app.function(image=_image("hopper"), gpu="H200", **_COMMON)
 def job_h200(cmd: list[str], name: str) -> dict:
     return _run(cmd, name)
@@ -128,7 +141,14 @@ def job_b200(cmd: list[str], name: str) -> dict:
     return _run(cmd, name)
 
 
-JOBS = {"cpu": job_cpu, "H100": job_h100, "H200": job_h200, "H200-long": job_h200_long, "B200": job_b200}
+JOBS = {
+    "cpu": job_cpu,
+    "H100": job_h100,
+    "H100!": job_h100_pinned,
+    "H200": job_h200,
+    "H200-long": job_h200_long,
+    "B200": job_b200,
+}
 
 
 @app.local_entrypoint()
