@@ -1,0 +1,29 @@
+{
+  "arm": "stock",
+  "exact_ops": null,
+  "wall_s": 124.0,
+  "tasks": {
+    "gsm8k": {
+      "n": 200,
+      "acc": 91.5,
+      "nonfinite_items": 0,
+      "wall_time_s": 115.9
+    },
+    "arc_challenge": {
+      "n": 250,
+      "acc": 86.0,
+      "nonfinite_items": 0,
+      "wall_time_s": 3.3
+    },
+    "wikitext103": {
+      "n": 0,
+      "acc": null,
+      "nonfinite_items": 0,
+      "ppl": 13.68396855906373,
+      "ppl_tokens": 65472,
+      "ppl_nonfinite_windows": 0,
+      "wall_time_s": 4.9
+    }
+  },
+  "ckks_telemetry": null
+}

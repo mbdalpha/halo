@@ -1,0 +1,36 @@
+{
+  "arm": "exact_attn",
+  "exact_ops": [
+    "attn"
+  ],
+  "wall_s": 180.4,
+  "tasks": {
+    "gsm8k": {
+      "n": 200,
+      "acc": 87.0,
+      "nonfinite_items": 0,
+      "wall_time_s": 158.8
+    },
+    "arc_challenge": {
+      "n": 250,
+      "acc": 82.4,
+      "nonfinite_items": 0,
+      "wall_time_s": 3.9
+    },
+    "wikitext103": {
+      "n": 0,
+      "acc": null,
+      "nonfinite_items": 0,
+      "ppl": 14.119217042002465,
+      "ppl_tokens": 65472,
+      "ppl_nonfinite_windows": 0,
+      "wall_time_s": 17.7
+    }
+  },
+  "ckks_telemetry": {
+    "out_of_range_norm_frac": 0.0,
+    "out_of_range_act_frac": 0.0,
+    "median_var_ratio": 3.200365936412259,
+    "p99_var_ratio": 39.9787083063214
+  }
+}
