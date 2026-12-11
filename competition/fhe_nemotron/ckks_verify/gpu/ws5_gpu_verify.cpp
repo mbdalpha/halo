@@ -78,8 +78,8 @@ double now_ms()
     return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
 }
 
-// setup_log prints a setup phase to stderr at once, with the seconds since the first call, so a setup that stalls (an
-// 8-GPU batch's attempt 3 stopped in key generation with no timestamps) shows where and when.
+// setup_log prints a setup phase to stderr at once, with the seconds since the first call, so a setup that stalls
+// shows where and when.
 void setup_log(const std::string& what)
 {
     static const double start = now_ms();
@@ -4476,10 +4476,18 @@ int main(int argc, char* argv[])
                 {"peer_links", {{"can_access", links.can_access}, {"probe_bytes", links.probe_bytes},
                                 {"gbps_from_0", links.gbps_from_0}, {"gbps_to_0", links.gbps_to_0},
                                 {"ms", links_ms}}},
-                {"matvec_split", "each matvec's giant steps in contiguous ranges, one per device (rank r: giant steps "
-                                 "[r n / G, (r + 1) n / G)); every device copies x from GPU 0, forms its own hoisted "
-                                 "baby steps and its range's fused giant steps (its own just-in-time or pre-encoded "
-                                 "diagonals), rotates its sum into place; GPU 0 copies the G - 1 sums back and adds"},
+                {"matvec_split", primary_giants
+                                     ? "each matvec's giant steps in contiguous ranges, one per device (rank r: giant "
+                                       "steps [r n / G, (r + 1) n / G)); every device copies x from GPU 0, forms its "
+                                       "own hoisted baby steps and its range's fused giant steps (its own just-in-time "
+                                       "or pre-encoded diagonals), rotates its sum into place; GPU 0 copies the G - 1 "
+                                       "sums back and adds"
+                                     : "each matvec's giant steps in contiguous ranges over the G - 1 peers only (rank "
+                                       "r >= 1: giant steps [(r - 1) n / (G - 1), r n / (G - 1))); every peer copies x "
+                                       "from GPU 0, forms its own hoisted baby steps and its range's fused giant steps "
+                                       "(diagonals it encoded ahead while idle, or now), rotates its sum into place; "
+                                       "GPU 0 copies the sums back and adds"},
+                {"primary_giants", primary_giants},
                 {"state_split", "SSM state ciphertext k lives on rank k mod G: its scan update and its refresh run "
                                 "there, in place; GPU 0 sends each Mamba scan's inputs (dt x, B, C, z) and adds the "
                                 "ranks' y z sums"},
