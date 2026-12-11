@@ -3,7 +3,7 @@
     python summarize.py
 
 Reads results/final/normfree/: compute_probe.json, sweep/ and isolate/report.json (seq_calibrate diag), train/<run>/train_log.jsonl
-(+ calibration_sites_*.json), eval/<run>/<arm dir>/<arm>.json and .responses.jsonl.gz (p3_exact_ops.py), and the
+(+ calibration_sites_*.json and calib/report.json), eval/<run>/<arm dir>/<arm>.json and calib_*/report.json and .responses.jsonl.gz (p3_exact_ops.py), and the
 locked checkpoint's P3 and stock arms from ablation_p3_exact_ops_raw/ (same items), and models bootstraps from the
 8x H100 receipt.
 """
@@ -109,12 +109,31 @@ def main() -> None:
     # sweep: P3 with one static family; isolate: the same families with every other op exact, and in P1
     result["zero_shot"] = {name: _sweep(json.loads((NORMFREE / name / "report.json").read_text()))
                            for name in ("sweep", "isolate") if (NORMFREE / name / "report.json").exists()}
+    # each trained candidate (and 028bf61e) calibrated under P3 with its static sites, scored on the diag windows
+    result["candidate_calibrations"] = {
+        str(path.parent.relative_to(NORMFREE)): _sweep(json.loads(path.read_text()))
+        for path in sorted([*NORMFREE.glob("train/*/calib/report.json"), *NORMFREE.glob("eval/*/calib_*/report.json")])}
     train = NORMFREE / "train"
     if train.exists():
         result["training"] = {run.name: _curve(run) for run in sorted(train.iterdir()) if run.is_dir()}
     evals = NORMFREE / "eval"
     if evals.exists():
         result["judged"] = {run.name: _judged(run) for run in sorted(evals.iterdir()) if run.is_dir()}
+    ledger = [json.loads(line) for line in (FINAL.parent / "gate" / "modal_ledger.jsonl").read_text().splitlines()
+              if "ws2-normfree/" in line]
+    result["modal_spend"] = {"usd": round(sum(r["est_cost_usd"] for r in ledger), 2), "jobs": len(ledger),
+                             "by_job": {r["name"]: r["est_cost_usd"] for r in ledger}}
+    # The judgment NORMFREE_CODESIGN.md argues from the numbers above.
+    result["verdict"] = {
+        "static_pre_norms": "NO-GO: zero-shot every family breaks 028bf61e, and 300 TaperNorm steps on the MLP "
+                            "pre-norms leave 30% of circuit rows non-finite",
+        "static_group_norms": "candidate: run A (/mnt/fhe/runs/ws2-normfree/train-group/checkpoint) under "
+                              "normfree/eval/group_ks0/calib_candidate/fhe_circuit_config_static.json "
+                              "(static:group,keep_soft:0), 0/64 non-finite, -3.0 GSM8K / -3.6 ARC-C vs 028bf61e P3",
+        "bootstraps": {"receipt": 170, "candidate_modeled": 130, "eliminated": 40},
+        "cheddar": "GO for a one-layer check of the level schedule and state-refresh cadence; NO-GO for an 8x receipt "
+                   "or for replacing 028bf61e",
+    }
     out = FINAL / "normfree_results.json"
     out.write_text(json.dumps(result, indent=1, allow_nan=False) + "\n")
     print(out)
