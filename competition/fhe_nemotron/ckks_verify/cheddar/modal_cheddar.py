@@ -433,3 +433,117 @@ def batched(lanes: str = "1,2,4,8", modes: str = "pre,jit", params: str = "bootp
             (Path(logs) / name).write_text(text)
         if name.startswith("modal_"):
             print(f"--- {name}\n{text[-2500:]}")
+
+
+# Multi-token generation (ckks_verify/multitoken.py): the prompt probe and the export on CPU containers with the HF
+# cache, the plaintext stand-in's decode on a CPU container, then one decode on 8 H100s.
+P3_CONFIG = "/cfg/final-p3-fhe-circuit-config.json"
+D8_PARAMS = "bootparam_40_l18_stc_first_h192_d8.json"  # the 129.7-bit chain
+MT_SCRIPT = f"{_REMOTE_PKG}/ckks_verify/multitoken.py"
+mt_image = image.add_local_file(str(_PKG / "results/final/p3/p3-fhe-circuit-config.json"), P3_CONFIG)
+hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache")
+fixtures_rw = modal.Volume.from_name("ws5-ckks-fixtures")
+
+
+def _mt_run(cmd: list[str], env: dict[str, str], out_dir: Path | None = None) -> dict[str, str]:
+    t0 = time.time()
+    proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env={**os.environ, **env})
+    files = {p.name: p.read_text() for p in out_dir.glob("*") if p.is_file()} if out_dir and out_dir.exists() else {}
+    files["modal_multitoken.log"] = (f"$ {shlex.join(cmd)}\nexit={proc.returncode} ({time.time() - t0:.0f} s)\n"
+                                     f"--- stdout ---\n{proc.stdout[-30000:]}\n--- stderr ---\n{proc.stderr[-12000:]}")
+    return files
+
+
+@app.function(image=mt_image, cpu=16, memory=98304, timeout=5400, volumes={"/hf": hf_cache, "/fix": fixtures_rw})
+def run_mt_cpu(stage: str, args: str) -> dict[str, str]:
+    """multitoken.py probe or export (the checkpoint from the HF cache volume, fixtures to the fixtures volume)."""
+    files = _mt_run(["python", MT_SCRIPT, stage, *shlex.split(args)],
+                    {**ENV, "HF_HOME": "/hf", "PYTHONPATH": "/repo", "OMP_NUM_THREADS": "16"})
+    fixtures_rw.commit()
+    return files
+
+
+@app.function(image=mt_image, cpu=16, memory=65536, timeout=7200, volumes={"/fix": fixtures})
+def run_mt_plaintext(fixtures_dir: str, steps: int, noise: str = "") -> dict[str, str]:
+    """The decode through ws5_gpu_verify built against the plaintext stand-in (exact arithmetic, or the CKKS noise model
+    with noise), then step 0 against the stand-in's single-token stack run on the same fixtures (the path every earlier
+    receipt took): the decode mode must not change a single-token pass."""
+    src = f"{_REMOTE_PKG}/ckks_verify/gpu"
+    build = subprocess.run(["g++", "-O2", "-fopenmp", "-std=c++17", "-I", f"{src}/plaintext", "-I", "/ws5json",
+                            f"{src}/ws5_gpu_verify.cpp", f"{src}/plaintext/ws5_jit.cpp", "-o", "/tmp/ws5_plaintext"],
+                           capture_output=True, text=True)
+    if build.returncode != 0:
+        return {"modal_multitoken.log": f"build failed\n{build.stderr[-6000:]}"}
+    out = Path("/tmp/mt_out")
+    env = {"PYTHONPATH": "/repo", "OMP_NUM_THREADS": "16", **({"WS5_PLAINTEXT_NOISE": noise} if noise else {})}
+    tag = "plaintext_multitoken" + ("_noise" if noise else "")
+    files = _mt_run(["python", MT_SCRIPT, "drive", "--binary", "/tmp/ws5_plaintext", "--fixtures-dir", fixtures_dir,
+                     "--out-dir", str(out), "--tag", tag, "--steps", str(steps)], env, out)
+    if noise:
+        return files
+    traj = json.loads((Path(fixtures_dir) / "trajectory.json").read_text())
+    single = Path("/tmp/mt_single")
+    cmd = ["/tmp/ws5_plaintext", "--mode", "stack", "--fixtures", ",".join(traj["fixtures"]), "--out",
+           str(single / "report.json"), "--decrypted-dir", str(single), "--preset", "slim", "--correct-sites",
+           "gated,cubic", "--cache-gb", "0"]
+    single.mkdir(parents=True, exist_ok=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, **env})
+    import numpy as np  # noqa: PLC0415
+
+    last = Path(traj["fixtures"][-1]).stem
+    a = np.fromfile(single / f"stack_{last}.output.f64", dtype="<f8") if proc.returncode == 0 else None
+    b = np.fromfile(out / f"decode_{tag}" / "step00.output.f64", dtype="<f8")
+    files["single_token_check.json"] = json.dumps({
+        "single_token_command": cmd, "exit": proc.returncode,
+        "decode_step0_vs_single_token_max_abs": None if a is None else float(np.max(np.abs(a - b))),
+        "decode_step0_vs_single_token_rel_l2": None if a is None else float(np.linalg.norm(a - b) / np.linalg.norm(a)),
+        "stderr_tail": proc.stderr[-3000:]}, indent=1)
+    return files
+
+
+@app.function(image=mt_image, gpu="H100!:8", cpu=24, memory=98304, timeout=540, volumes={"/fix": fixtures})
+def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str) -> dict[str, str]:
+    """The decode on 8 H100s on the 129.7-bit chain; stops before any work unless the node has 8 H100s."""
+    smi = _smi()
+    if not smi.startswith("8x ") or "H100" not in smi:
+        raise RuntimeError(f"asked for 8 H100s, got {smi}")
+    out = Path("/tmp/mt_out")
+    out.mkdir(parents=True, exist_ok=True)
+    stop = threading.Event()
+    threading.Thread(target=_tail_progress, args=(out, stop), daemon=True).start()
+    files = _mt_run(["python", MT_SCRIPT, "drive", "--binary", BINARIES["current"], "--fixtures-dir", fixtures_dir,
+                     "--out-dir", str(out), "--tag", tag, "--steps", str(steps), "--gpus", "8",
+                     "--verifier-args", verifier_args],
+                    {**ENV, "PYTHONPATH": "/repo", "CHEDDAR_PARAMS": D8_PARAMS}, out)
+    stop.set()
+    files["nvidia_smi"] = smi
+    return files
+
+
+@app.local_entrypoint()
+def multitoken(stage: str, args: str = "", fixtures_dir: str = "", steps: int = 24, noise: str = "",
+               tag: str = "cheddar_multitoken_8xh100_d8", verifier_args: str = "--primary-giants 0",
+               dest: str = str(_PKG / "results" / "ckks"), logs: str = "/tmp/ws5mt/logs") -> None:
+    """stage: probe or export (``args`` for multitoken.py), plaintext (the stand-in's decode on ``fixtures_dir``), or
+    gpu (the decode on 8 H100s). Receipts of the gpu stage go to ``dest``, everything else to ``logs``."""
+    t0 = time.time()
+    if stage in ("probe", "export"):
+        files = run_mt_cpu.remote(stage, args)
+    elif stage == "plaintext":
+        files = run_mt_plaintext.remote(fixtures_dir, steps, noise)
+    elif stage == "gpu":
+        files = run_mt_gpu.remote(fixtures_dir, steps, tag, verifier_args)
+    else:
+        raise SystemExit("stage is probe, export, plaintext or gpu")
+    print(f"[ledger] multitoken {stage}: {'8x H100' if stage == 'gpu' else 'cpu'} container {time.time() - t0:.0f} s")
+    smi = files.pop("nvidia_smi", "no GPU")
+    Path(logs).mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        if name.startswith("receipt_") and stage == "gpu":
+            receipt = json.loads(text)
+            receipt["host"]["runner"] = f"Modal container gpu=H100!:8 ({smi}), cpu=24"
+            (Path(dest) / name).write_text(json.dumps(receipt, indent=2) + "\n")
+            print(f"wrote {Path(dest) / name}")
+        else:
+            (Path(logs) / name).write_text(text)
+    print(files["modal_multitoken.log"][-8000:])

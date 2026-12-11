@@ -930,6 +930,29 @@ struct Ops
         constants_full = false;
     }
 
+    // forget drops the encoded plaintexts of the constants in ids and of the constants derived from them (a decode
+    // step's attention constants, which depend on the context length, are rebuilt every step).
+    void forget(std::set<std::uint64_t> ids)
+    {
+        for (auto it = derived.begin(); it != derived.end();)
+            if (ids.count(it->first.first))
+            {
+                ids.insert(it->second.id);
+                it = derived.erase(it);
+            }
+            else
+                ++it;
+        for (auto it = plains.begin(); it != plains.end();)
+            if (ids.count(std::get<0>(it->first)))
+            {
+                constant_bytes -= static_cast<double>(it->second.size()) * sizeof(std::uint64_t);
+                it = plains.erase(it);
+            }
+            else
+                ++it;
+        constants_full = false;
+    }
+
     // plain is k encoded at x's depth on this device, encoded on first use; null once the budget is spent and k is
     // not cached (the caller encodes it at use).
     const Plain* plain(const Const& k, const CT& x)
@@ -2081,6 +2104,12 @@ struct Block
     // block consumes it at (recorded by the first eval: mod_drop is exact, and the consuming operation drops to it
     // anyway).
     virtual void encrypt_state(Ops&) {}
+    // advance, in place of encrypt_state, makes the state the last eval (and refresh) left the state the next token
+    // starts from: a decode step carries the previous step's encrypted state.
+    virtual void advance(Ops&) {}
+    // state_levels_left is the fewest levels the last eval left the carried state's last consumer (-1: no state); at 0
+    // the next step needs refresh_state first, since a carried state loses a level per step.
+    virtual int state_levels_left() const { return -1; }
     virtual std::vector<CT> eval(Ops&, const std::vector<CT>&, bool refresh_input) = 0;
     // refresh_state refreshes the state the last eval left for the next token and reports it (null: no state).
     virtual json refresh_state(Ops&) { return nullptr; }
@@ -2357,6 +2386,8 @@ struct Mamba : Block
     struct State
     {
         std::vector<Held> conv_prev, ssm_prev, ssm_new, ssm_refreshed;
+        // This step's conv input (in_proj's output), the newest of the next step's conv_prev.
+        Held conv_next;
     };
 
     const Fixture& f;
@@ -2367,6 +2398,9 @@ struct Mamba : Block
     int out_m = 0, out_span = 0;
     // The levels the conv state and the SSM state are consumed at (-1 until the first eval).
     int conv_level = -1, ssm_level = -1;
+    // The levels the gated product, the last op the carried SSM state feeds, had left at its refresh (-1 until the
+    // first eval); it loses one per step on a carried state.
+    int gated_levels_left = -1;
     std::vector<int> kg, cslot;
     bool static_decay = false;
     Vec gated_in_scale;
@@ -2764,6 +2798,28 @@ struct Mamba : Block
                 {"levels_left_after", st[0].ssm_refreshed[0].ct->levels_left()}, {"ops", o.n.minus(c0).to_json()}};
     }
 
+    // advance: the next step's SSM state is the new one (refreshed, if refresh_state ran), on the devices that hold
+    // it; its conv inputs drop the oldest and take this step's in_proj output, at the level the conv consumes them.
+    void advance(Ops&) override
+    {
+        for (State& s : st)
+        {
+            s.ssm_prev = s.ssm_refreshed.empty() ? std::move(s.ssm_new) : std::move(s.ssm_refreshed);
+            s.ssm_new.clear();
+            s.ssm_refreshed.clear();
+            if (s.ssm_prev.empty() || !s.conv_next.ct)
+                throw std::runtime_error(f.name + ": advance before an eval");
+            if (!s.conv_prev.empty())
+            {
+                s.conv_prev.erase(s.conv_prev.begin());
+                s.conv_prev.push_back(std::move(s.conv_next));
+            }
+            s.conv_next = Held{};
+        }
+    }
+
+    int state_levels_left() const override { return gated_levels_left; }
+
     // blocks_of spreads block k of a channel-layout ciphertext (sel[k] masks it) to every block: ciphertext k's slice.
     CT blocks_of(Ops& o, const CT& c, int k) { return o.spread(o.mulk(c, sel[k]), blk, chan_period); }
 
@@ -2863,6 +2919,7 @@ struct Mamba : Block
         const std::string pfx = f.name + ":";
         if (record)
             conv_level = proj.levels_left();
+        s.conv_next = o.hold(proj);
         CT acc = o.mulk(proj, conv_last);
         for (int k = 0; k < ck - 1; k++)
             acc = acc + o.mulk(*s.conv_prev[k].ct, conv_w[k]);
@@ -2956,6 +3013,8 @@ struct Mamba : Block
 
         // Refresh site: y z. The refresh gives the group norm and out_proj fresh levels, so the block's output keeps two
         // for the next layer's precise refresh and the new SSM state only feeds this token's y.
+        if (record)
+            gated_levels_left = gated.levels_left();
         Ops::Refreshed rg = o.boot(gated, pfx + "gated", kg);
         CT normed_g = group_norm(o, consts, o.scale(rg, 1.0), gated_in_scale, ng, gsize, ngp, out_span,
                                  out_span / chan_period, f.meta.at("group_norm"), f.name);
@@ -3002,7 +3061,7 @@ struct Attention : Block
 
     const Fixture& f;
     std::vector<const Fixture*> users;
-    int lanes, dm, nh, nkv, hd, seq, dpad, ph, pa, k_q, k_k, k_v;
+    int lanes, slot_count, dm, nh, nkv, hd, seq, dpad, ph, pa, k_q, k_k, k_v;
     // The levels the key and value cache are consumed at (-1 until the first eval).
     int k_level = -1, v_level = -1;
     bool decode, staged = false;
@@ -3018,7 +3077,7 @@ struct Attention : Block
     json staged_info;
 
     Attention(const Fixture& fx, int slots, std::vector<const Fixture*> batch)
-        : f(fx), users(std::move(batch)), lanes(static_cast<int>(users.size()))
+        : f(fx), users(std::move(batch)), lanes(static_cast<int>(users.size())), slot_count(slots)
     {
         const json& m = f.meta;
         dm = m.at("hidden_size");
@@ -3117,6 +3176,11 @@ struct Attention : Block
         kw = next_pow2(groups);
         if (2 * kw > dpad)
             throw std::runtime_error(f.name + ": " + std::to_string(n_keys) + " keys need more than half a head block");
+        score_scale.clear();
+        z_scale.clear();
+        z_off.clear();
+        zh_off.clear();
+        y_series.clear();
         stages = a.at("squarings");
         newton = a.at("inv_newton");
         inv_deg = static_cast<int>(a.at("stage_coeffs")[0][0].size()) - 1;
@@ -3273,6 +3337,44 @@ struct Attention : Block
 
     // fans_out: this batch's users run their rows on several GPUs at once (Ops::fan_out), each with its cache there.
     bool fans_out(const Ops& o) const { return lanes > 1 && o.fan_out_users && o.fleet_size() > 1; }
+
+    // advance: the last eval appended its token's key and value to the encrypted cache, so the next row has one more
+    // key. The staged constants depend on the key count (the valid key slots, kappa through 1 / (a + b n)): they are
+    // rebuilt for it, and every device drops the old ones' plaintexts.
+    void advance(Ops& o) override
+    {
+        if (!staged || !decode)
+            throw std::runtime_error(f.name + ": decode steps run staged decode attention");
+        std::set<std::uint64_t> old;
+        auto add = [&](const Const& c) {
+            if (!c.is_uniform())
+                old.insert(c.id);
+        };
+        std::function<void(const ChebNode*)> walk = [&](const ChebNode* n) {
+            if (!n)
+                return;
+            for (const Const* c : {&n->c0, &n->c1, &n->top})
+                add(*c);
+            walk(n->q.get());
+            walk(n->r.get());
+        };
+        for (const auto* v : {&score_scale, &z_scale, &z_off, &zh_off})
+            for (const Const& c : *v)
+                add(c);
+        for (const Const* c : {&score_off, &half_valid, &head_two, &ext_q, &base_k, &base_v})
+            add(*c);
+        walk(g_series.root.get());
+        for (const ChebSeries& s : y_series)
+            walk(s.root.get());
+        seq++;
+        staged_constants(slot_count);
+        o.forget(old);
+        for (int r = 1; o.fleet && r < o.fleet_size(); r++)
+        {
+            Peer& p = o.fleet->peer(r);
+            p.run([&p, &old] { p.ops->forget(old); }).get();
+        }
+    }
 
     // project normalizes one token and refreshes its q | k | v tiles in one bootstrap.
     Ops::Refreshed project(Ops& o, const CT& x, bool refresh_input, const std::string& t)
@@ -3958,13 +4060,15 @@ struct PassResult
     size_t pool_peak = 0;
 };
 
-// run_pass encrypts every block's carried state, then evaluates the blocks back to back: total_ms is that one
-// wall-clock interval, and each layer's eval_ms its share of it. A stack layer refreshes its input for its norm, which
-// needs most of a refresh's levels, but adds the residual from the unrefreshed input: the residual stream never passes
-// through a bootstrap, so a refresh's error reaches the output only through the normalized branch, and the stream
-// keeps the levels its last branch left (two or more).
+// run_pass encrypts every block's carried state (or, with carry, takes the state the previous pass left: a decode
+// step), then evaluates the blocks back to back: total_ms is that one wall-clock interval, and each layer's eval_ms its
+// share of it. A stack layer refreshes its input for its norm, which needs most of a refresh's levels, but adds the
+// residual from the unrefreshed input: the residual stream never passes through a bootstrap, so a refresh's error
+// reaches the output only through the normalized branch, and the stream keeps the levels its last branch left (two or
+// more).
 PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>>& blocks,
-                    const std::vector<const Fixture*>& fx, const std::vector<std::vector<CT>>& inputs, bool stack)
+                    const std::vector<const Fixture*>& fx, const std::vector<std::vector<CT>>& inputs, bool stack,
+                    bool carry = false)
 {
     PassResult r;
     for (int p = 1; o.fleet && p < o.fleet->size(); p++)
@@ -3978,7 +4082,7 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
     }
     const double te = now_ms();
     for (auto& b : blocks)
-        b->encrypt_state(o);
+        carry ? b->advance(o) : b->encrypt_state(o);
     session.synchronize();
     r.encrypt_state_ms = now_ms() - te;
     o.jit.drain_timing();
@@ -4038,6 +4142,89 @@ void refresh_states(Ops& o, std::vector<std::unique_ptr<Block>>& blocks, PassRes
             pass.layers[i]["state_refresh"] = st;
         }
     }
+}
+
+Vec read_f64(const std::string& path)
+{
+    std::ifstream is(path, std::ios::binary | std::ios::ate);
+    if (!is)
+        throw std::runtime_error("cannot read " + path);
+    Vec v(static_cast<size_t>(is.tellg()) / 8);
+    is.seekg(0);
+    is.read(reinterpret_cast<char*>(v.data()), static_cast<std::streamsize>(v.size() * 8));
+    return v;
+}
+
+// decode runs up to `steps` autoregressive steps of a stack with its client, the process at the other end of stdin
+// and stdout. Step 0 starts from the fixtures' state and token (first); every later step from the state the step before
+// left (Block::advance) and the token the client picked. After a step only the last layer's output is decrypted, to
+// <dir>/stepNN.output.f64, and announced as "[decode] step N <path>"; the client answers "next <path>" (the next
+// token's layer-0 input: hidden_size float64, encrypted here as the client would) or "stop". A step that leaves a
+// Mamba state no level for the next one refreshes every state before it ends, inside its own time.
+json decode(Ops& o, Session& session, std::vector<std::unique_ptr<Block>>& blocks, const std::vector<const Fixture*>& fx,
+            const std::vector<CT>& first, const std::string& dir, int steps)
+{
+    std::filesystem::create_directories(dir);
+    const int d = fx.back()->meta.at("hidden_size");
+    std::vector<std::vector<CT>> input{first};
+    json out = json::array();
+    for (int t = 0; t < steps; t++)
+    {
+        const double t0 = now_ms();
+        PassResult pass = run_pass(o, session, blocks, fx, input, true, t > 0);
+        int levels = 1 << 30;
+        for (const auto& b : blocks)
+            if (b->state_levels_left() >= 0)
+                levels = std::min(levels, b->state_levels_left());
+        const bool refresh = levels <= 0;
+        const double tr = now_ms();
+        if (refresh)
+            refresh_states(o, blocks, pass);
+        const double refresh_ms = now_ms() - tr;
+        char name[32];
+        std::snprintf(name, sizeof name, "step%02d.output.f64", t);
+        const std::string path = dir + "/" + name;
+        const double td = now_ms();
+        write_f64(path, decrypt_tokens(o, pass.outs.back(), d));
+        const double decrypt_ms = now_ms() - td;
+        json layers = json::array();
+        double boots = 0, refresh_boots = 0;
+        for (const json& l : pass.layers)
+        {
+            const double b = l["ops"]["bootstraps"].get<double>();
+            boots += b;
+            json row = {{"block_name", l["block_name"]}, {"eval_ms", l["eval_ms"]}, {"bootstraps", b}};
+            if (l.contains("state_refresh"))
+            {
+                row["state_refresh_ms"] = l["state_refresh"]["ms"];
+                refresh_boots += l["state_refresh"]["ops"]["bootstraps"].get<double>();
+            }
+            layers.push_back(row);
+        }
+        out.push_back({{"step", t}, {"state_from", t == 0 ? "the fixtures' prefill state, encrypted now" : "the previous step"},
+                       {"state_ms", pass.encrypt_state_ms}, {"eval_ms", pass.total_ms},
+                       {"state_levels_left", levels}, {"state_refreshed", refresh}, {"state_refresh_ms", refresh_ms},
+                       {"decrypt_ms", decrypt_ms}, {"server_ms", now_ms() - t0}, {"bootstraps", boots},
+                       {"state_refresh_bootstraps", refresh_boots}, {"pool_peak_gib", gib(pass.pool_peak)},
+                       {"layers", layers}});
+        std::cerr << "[gpu] decode step " << t << ": eval " << pass.total_ms << " ms, state levels left " << levels
+                  << (refresh ? ", states refreshed in " + std::to_string(refresh_ms) + " ms" : "") << std::endl;
+        std::cout << "[decode] step " << t << " " << path << std::endl;
+        std::string line;
+        if (!std::getline(std::cin, line) || line == "stop" || t + 1 == steps)
+            break;
+        if (line.rfind("next ", 0) != 0)
+            throw std::runtime_error("decode: the client answered '" + line + "'");
+        const double te = now_ms();
+        const Vec x = read_f64(line.substr(5));
+        if (static_cast<int>(x.size()) != d)
+            throw std::runtime_error("decode: the next input has " + std::to_string(x.size()) + " values, not " +
+                                     std::to_string(d));
+        input = {encrypt_all(o, {tile(x, next_pow2(d), o.slots)})};
+        session.synchronize();
+        out.back()["next_input_encrypt_ms"] = now_ms() - te;
+    }
+    return out;
 }
 
 // jit_check compares the just-in-time diagonals of D's first giant step with HEonGPU's own encoder and products, at a
@@ -4327,6 +4514,10 @@ int main(int argc, char* argv[])
     const char* gpus_env = std::getenv("WS5_GPUS");
     const int gpus = std::max(1, args.count("--gpus") ? std::stoi(args["--gpus"]) : gpus_env && *gpus_env ? std::atoi(gpus_env) : 1);
     const std::string ddir = args.count("--decrypted-dir") ? args["--decrypted-dir"] : ".";
+    // --decode-steps N: a stack generates up to N tokens with the client on stdin/stdout (see decode) in place of the
+    // online repeats; --decode-dir holds the decrypted last-layer outputs (default <decrypted-dir>/decode).
+    const int decode_steps = args.count("--decode-steps") ? std::stoi(args["--decode-steps"]) : 0;
+    const std::string decode_dir = args.count("--decode-dir") ? args["--decode-dir"] : ddir + "/decode";
     std::vector<std::string> paths;
     {
         std::stringstream ss(args.at("--fixtures"));
@@ -4498,6 +4689,8 @@ int main(int argc, char* argv[])
         const bool stack = mode == "stack";
         if (!stack && mode != "blocks")
             throw std::runtime_error("--mode is blocks or stack");
+        if (decode_steps > 0 && (!stack || lanes > 1))
+            throw std::runtime_error("--decode-steps runs one user's stack (--mode stack, no --lanes)");
         // A stack is one run over all fixtures; blocks are one run per fixture, each with its own setup and budget.
         std::vector<std::vector<size_t>> runs;
         if (stack)
@@ -4601,6 +4794,18 @@ int main(int argc, char* argv[])
                 }
             }
             rec["diagonal_footprint"] = footprint(o, mats);
+            if (decode_steps > 0)
+            {
+                setup_log("decode starting");
+                rec["decode"] = decode(o, session, blocks, fx, real.at(0), decode_dir, decode_steps);
+                rec["constants"] = constants_status(o, blocks);
+                rec["memory_after_decode"] = memory_status();
+                rec["blocks"] = json::array();
+                for (const Fixture* f : fx)
+                    rec["blocks"].push_back(f->name);
+                report["runs"].push_back(rec);
+                continue;
+            }
 
             // The last online pass is the one recorded and decrypted; every pass's times are kept for their spread.
             PassResult online;
