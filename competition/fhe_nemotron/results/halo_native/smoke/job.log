@@ -1,0 +1,3094 @@
+NVIDIA H200, 143771 MiB
+version = "1.3.1"
+{"halo_path": "/workspace/halo/__init__.py", "torch": "2.11.0+cu130", "transformers": "5.26.0"}
+Running 14 items in this shard
+..............                                                           [100%]
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1: DeprecationWarning: Importing from torchao.dtypes.uintx.dyn_int8_act_int4_wei_cpu_layout is deprecated. Please use 'from torchao.prototype.dtypes import Int8DynamicActInt4WeightCPULayout' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .dyn_int8_act_int4_wei_cpu_layout import (
+
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22: DeprecationWarning: Importing from torchao.dtypes.uintx.uintx_layout is deprecated. Please use 'from torchao.prototype.dtypes import UintxLayout, UintxTensor' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .uintx_layout import (
+
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23: DeprecationWarning: Importing BlockSparseLayout from torchao.dtypes is deprecated. Please use 'from torchao.prototype.dtypes import BlockSparseLayout' instead. This import path will be removed in a future torchao release. Please check issue: https://github.com/pytorch/ao/issues/2752 for more details. 
+    from .uintx.block_sparse_layout import BlockSparseLayout
+
+../usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: 14 warnings
+  /usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+14 passed, 17 warnings in 103.09s (0:01:43)
+[INFO|training_args.py:1845] 2026-12-11 20:34:44,221 >> PyTorch: setting up devices
+12/11/2026 20:34:44 - INFO - halo.distributed.parallelism_config - ============================================================
+PARALLELISM: DATA PARALLEL
+  World: 1 (1 nodes × 1 GPUs)
+  Data parallel: 1 distinct batches
+  Gradient sync: 1 ranks
+============================================================
+12/11/2026 20:34:44 - INFO - halo.runtime.filesystem - Shared-filesystem scope: {'DIST_SHARED_FILESYSTEM': 'shared', 'DIST_INPUT_SHARED_FILESYSTEM': 'shared', 'DIST_OUTPUT_SHARED_FILESYSTEM': 'shared'} (set DIST_SHARED_FILESYSTEM=0 for per-node local storage).
+
+config.json:   0%|          | 0.00/1.43k [00:00<?, ?B/s]config.json: 100%|██████████| 1.43k/1.43k [00:00<00:00, 8.59MB/s]
+[INFO|configuration_utils.py:1043] 2026-12-11 20:34:45,050 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:34:45,051 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+
+tokenizer_config.json:   0%|          | 0.00/188k [00:00<?, ?B/s]tokenizer_config.json: 100%|██████████| 188k/188k [00:00<00:00, 1.56MB/s]
+
+tokenizer.json: reconstructing file:   0%|          |  0.00B / 17.1MB            tokenizer.json: downloading bytes:           |  0.00B            tokenizer.json: downloading bytes:           |  167kB, 6.08kB/s  
+tokenizer.json: reconstructing file: 100%|██████████| 17.1MB / 17.1MB            tokenizer.json: downloading bytes: ██████████| 4.48MB,  429kB/s  tokenizer.json: downloading bytes: ██████████| 4.48MB,  429kB/s  
+tokenizer.json: reconstructing file: 100%|██████████| 17.1MB / 17.1MB, 1.64MB/s  
+
+special_tokens_map.json:   0%|          | 0.00/420 [00:00<?, ?B/s]special_tokens_map.json: 100%|██████████| 420/420 [00:00<00:00, 2.98MB/s]
+
+chat_template.jinja:   0%|          | 0.00/10.5k [00:00<?, ?B/s]chat_template.jinja: 100%|██████████| 10.5k/10.5k [00:00<00:00, 51.2MB/s]
+[INFO|configuration_utils.py:1043] 2026-12-11 20:34:48,532 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:34:48,534 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|configuration_utils.py:1043] 2026-12-11 20:34:48,534 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:34:48,535 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Download complete: ██████████| 6.86GB, 1.03GB/s  
+Reconstruction complete: 100%|██████████| 7.95GB / 7.95GB, 1.07GB/s               [INFO|configuration_utils.py:1043] 2026-12-11 20:34:58,021 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:34:58,022 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+12/11/2026 20:34:58 - WARNING - halo.models.attention.backend_setup - cuDNN SDPA is off on this SM 9.0 GPU: cuDNN 9.19.0 returns NaN in the query gradient of a masked call at a key length 64 mod 128 (pytorch/pytorch#196678), which a padded batch hits as a skipped optimizer step. Masked SDPA calls run the mem-efficient kernel instead. cuDNN 9.26.0 lifts this.
+12/11/2026 20:34:58 - INFO - halo.models.families.nemotron_h - Patched Nemotron-H's Mamba scan per group and document, Radio's lambda1, and PEFT's Mamba target check to admit out_proj
+[INFO|configuration_utils.py:1043] 2026-12-11 20:34:58,026 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:34:58,027 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+Download complete: ██████████| 6.86GB, 1.03GB/s  
+Reconstruction complete: 100%|██████████| 7.95GB / 7.95GB, 1.07GB/s  
+12/11/2026 20:34:58 - WARNING - halo.distributed.expert_parallel.config - Distributed not initialized - using single process mode
+12/11/2026 20:34:58 - INFO - halo.distributed.expert_parallel.config - EP Config (node-local): ep_size=1, ep_group_size=1, world_size=1
+12/11/2026 20:34:58 - INFO - halo.distributed.expert_parallel.config -   NVLink domains=1, GPUs/domain=1
+12/11/2026 20:34:58 - INFO - halo.distributed.expert_parallel.config -   Gradient sync: 1 ranks
+12/11/2026 20:34:58 - INFO - halo.distributed.expert_parallel.config - EP and DP work orthogonally - experts can receive tokens from any batch
+[INFO|modeling_utils.py:765] 2026-12-11 20:34:58,906 >> loading weights file model.safetensors from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/model.safetensors
+[INFO|configuration_utils.py:1159] 2026-12-11 20:34:58,908 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 0,
+  "use_cache": true
+}
+
+
+[INFO|configuration_utils.py:1115] 2026-12-11 20:35:00,229 >> loading configuration file generation_config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/generation_config.json
+[WARNING|logging.py:340] 2026-12-11 20:35:00,229 >> The following generation flags are not valid and may be ignored: ['top_p'].
+[INFO|logging.py:355] 2026-12-11 20:35:00,229 >> - `top_p`: `do_sample` is not set to `True`. However, `top_p` is set to `0.95` -- this flag is only used in sample-based generation modes. You should set `do_sample=True` or unset `top_p`.
+If you're using a pretrained model, note that some of these attributes may be set through the model's `generation_config.json` file.
+[INFO|configuration_utils.py:1159] 2026-12-11 20:35:00,229 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "pad_token_id": 0,
+  "temperature": 1.0,
+  "top_p": 0.95
+}
+
+12/11/2026 20:35:00 - INFO - halo.distributed.expert_parallel.parallelize - Patching model for EP with DeepEP (ep_size=1)
+12/11/2026 20:35:00 - WARNING - halo.distributed.expert_parallel.parallelize - No MoE layers found. Supported: ['BailingMoeV2SparseMoeBlock', 'BailingMoeV3SparseMoeBlock', 'Cohere2MoeSparseMoeBlock', 'DeepseekV4SparseMoeBlock', 'Gemma4TextExperts', 'Glm4MoeLiteMoE', 'Glm5NextTextMoE', 'GptOssMLP', 'Inkling2LoopSparseMoeBlock', 'Inkling2SparseMoeBlock', 'InklingMoE', 'LagunaSparseMoeBlock', 'Lfm2MoeSparseMoeBlock', 'Mistral4MoE', 'MuseSparkMoE', 'NemotronHMoE', 'Qwen3MoeSparseMoeBlock', 'Qwen3NextSparseMoeBlock', 'Qwen3_5MoeSparseMoeBlock', 'Qwen4ExpTextSparseMoeBlock', 'Qwen4MoeTextSparseMoeBlock', 'Step3p7SparseMoeBlock', 'ZayaSparseMoeBlock']
+12/11/2026 20:35:00 - INFO - halo.model_loading.parallel.loader - Model loaded with Grouped GEMM EP layers (no EP distribution)
+12/11/2026 20:35:00 - INFO - halo.model_loading.model_preparation - Sanitized generation_config: set do_sample=True (model ships sampling params without do_sample)
+12/11/2026 20:35:00 - INFO - halo.model_loading.tokenizer_setup - Tokenizer pad token IS eos (id 11), so the recorded pad id binds nn.Embedding(padding_idx=11) on the next load and that row's input-embedding gradient is masked from then on (the output side still trains, and under tied embeddings so does the row). Give the tokenizer a pad token distinct from eos — --pad_token for one already in the vocabulary, --added_special_tokens to add one — to avoid it.
+
+
+Download complete:           |  0.00B            
+Reconstruction complete: |          |  0.00B /  0.00B                         [INFO|configuration_utils.py:1043] 2026-12-11 20:35:00,245 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:35:00,247 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|modeling_utils.py:765] 2026-12-11 20:35:00,250 >> loading weights file model.safetensors from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/model.safetensors
+[INFO|configuration_utils.py:1159] 2026-12-11 20:35:00,251 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 0,
+  "use_cache": true
+}
+
+Download complete:           |  0.00B            
+Reconstruction complete: |          |  0.00B /  0.00B            
+
+[INFO|configuration_utils.py:1115] 2026-12-11 20:35:00,314 >> loading configuration file generation_config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/generation_config.json
+[INFO|configuration_utils.py:1159] 2026-12-11 20:35:00,315 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "pad_token_id": 0,
+  "temperature": 1.0,
+  "top_p": 0.95
+}
+
+12/11/2026 20:35:00 - INFO - halo.model_loading.model_preparation - Sanitized generation_config: set do_sample=True (model ships sampling params without do_sample)
+
+data/train.jsonl: reconstructing file:   0%|          |  0.00B /  256MB            data/train.jsonl: downloading bytes:           |  0.00B            data/train.jsonl: downloading bytes:           |  154kB            data/train.jsonl: downloading bytes: █████▎    |  137MB, 10.9MB/s  
+data/train.jsonl: reconstructing file:  52%|█████▏    |  134MB /  256MB            data/train.jsonl: downloading bytes: ██████████|  147MB, 13.5MB/s  data/train.jsonl: downloading bytes: ██████████|  147MB, 13.5MB/s  
+data/train.jsonl: reconstructing file: 100%|██████████|  256MB /  256MB, 24.0MB/s  
+[WARNING|tokenization_utils_base.py:3017] 2026-12-11 20:35:04,702 >> Token indices sequence length is longer than the specified maximum sequence length for this model (1030 > 1024). Running this sequence through the model will result in indexing errors
+12/11/2026 20:35:05 - WARNING - halo.models.moe.balancing - moe_balancing=auto resolves to none on NemotronHForCausalLM: its forward does not take output_router_logits, so the aux-loss term never reaches the loss, and nothing on this tree carries a routing bias (no EP layer, no native balancing_biases router) — THIS RUN TRAINS UNBALANCED, a real cost at this expert count. Launch under torchrun with use_grouped_gemm: true or expert parallelism, where auto resolves to the bias update for families whose bias exports, or load the text-only sibling class whose forward honours the flag.
+12/11/2026 20:35:05 - INFO - halo.data.collators.factory - ℹ️ Using None (default TRL behavior)
+12/11/2026 20:35:05 - INFO - halo.trainers.construction.accelerator - Created Accelerator with distributed_type: DistributedType.NO
+12/11/2026 20:35:05 - INFO - halo.trainers.construction.accelerator - Disabled native_amp to prevent fp32 output conversion (avoids OOM for long sequences)
+[INFO|trainer.py:727] 2026-12-11 20:35:05,228 >> max_steps is given, it will override any value given in num_train_epochs
+12/11/2026 20:35:05 - INFO - halo.trainers.distributed_trainer -   Optimizer: AdamWBF16 (stochastic rounding, 6B/param)
+[INFO|configuration_utils.py:1159] 2026-12-11 20:35:05,255 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 11,
+  "use_cache": false
+}
+
+12/11/2026 20:35:07 - INFO - halo.trainers.distillation.teacher_distillation - Teacher model moved to cuda:0 and set to eval mode
+
+calib.jsonl:   0%|          | 0.00/6.03M [00:00<?, ?B/s]calib.jsonl: 100%|██████████| 6.03M/6.03M [00:00<00:00, 13.6MB/s]
+{"calibrated": "init", "total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 999999.9957461793, "p99_norm_var_ratio": 1000000.0522569147}
+12/11/2026 20:35:13 - INFO - halo.entrypoints.script - Starting FHE circuit distillation training (mode: gmm)...
+12/11/2026 20:35:13 - INFO - halo.entrypoints.script -   DP size: 1
+12/11/2026 20:35:13 - INFO - halo.entrypoints.script -   Attention: sdpa
+[WARNING|trainer_utils.py:1246] 2026-12-11 20:35:13,096 >> The tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'eos_token_id': 11}.
+12/11/2026 20:35:13 - INFO - halo.optimizers.adamw_bf16 - ✓ AdamWBF16 optimizer: 3973.6M bf16 params (SR, fused Triton step, up to 1 per launch), 0.0M fp32 params (standard)
+[INFO|trainer.py:1633] 2026-12-11 20:35:13,752 >> ***** Running training *****
+[INFO|trainer.py:1634] 2026-12-11 20:35:13,752 >>   Num examples = 160
+[INFO|trainer.py:1635] 2026-12-11 20:35:13,752 >>   Num Epochs = 1
+[INFO|trainer.py:1636] 2026-12-11 20:35:13,752 >>   Num update steps per epoch = 10
+[INFO|trainer.py:1637] 2026-12-11 20:35:13,752 >>   Instantaneous batch size per device = 1
+[INFO|trainer.py:1640] 2026-12-11 20:35:13,752 >>   Total train batch size (w. parallel, distributed & accumulation) = 16
+[INFO|trainer.py:1641] 2026-12-11 20:35:13,752 >>   Gradient Accumulation steps = 16
+[INFO|trainer.py:1642] 2026-12-11 20:35:13,752 >>   Total optimization steps = 10
+[INFO|trainer.py:1643] 2026-12-11 20:35:13,753 >>   Number of trainable parameters = 3,973,556,832
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - 
+===== Model view inside Trainer =====
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - NemotronHForCausalLM(
+  (model): NemotronHModel(
+    (embeddings): Embedding(131072, 3136)
+    (layers): ModuleList(
+      (0): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (1): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (2): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (3): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (4): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (5): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (6-7): 2 x NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (8): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (9): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (10): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (11): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (12): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (13): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (14): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (15): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (16): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (17): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (18): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (19): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (20): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (21): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (22): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (23): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (24): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (25): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (26): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (27): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (28): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (29): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (30-31): 2 x NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (32): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (33): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (34-36): 3 x NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (37): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (38): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (39): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (40): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (41): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+    )
+    (norm_f): PolyRMSNorm()
+  )
+  (lm_head): Linear(in_features=3136, out_features=131072, bias=False)
+)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - Total number of parameters (this rank): 3,973,556,832
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - Number of trainable parameters (this rank): 3,973,556,832
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - Percentage of trainable parameters: 100.00%
+
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - 
+===== Model parameter statistics (per rank) =====
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - List of module groups with normalized names:
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.embeddings.weight        - trainable: 411,041,792 / 411,041,792 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.norm.weight     - trainable: 131,712 / 131,712 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.A_log     - trainable: 2,016 / 2,016 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.dt_bias   - trainable: 2,016 / 2,016 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.D         - trainable: 2,016 / 2,016 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.in_proj.weight - trainable: 1,152,743,424 / 1,152,743,424 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.conv1d.weight - trainable: 817,152 / 817,152 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.conv1d.bias - trainable: 204,288 / 204,288 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.out_proj.weight - trainable: 505,774,080 / 505,774,080 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.norm.weight - trainable: 161,280 / 161,280 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.up_proj.weight - trainable: 668,745,728 / 668,745,728 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.down_proj.weight - trainable: 668,745,728 / 668,745,728 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.q_proj.weight - trainable: 64,225,280 / 64,225,280 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.k_proj.weight - trainable: 12,845,056 / 12,845,056 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.v_proj.weight - trainable: 12,845,056 / 12,845,056 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.o_proj.weight - trainable: 64,225,280 / 64,225,280 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   model.norm_f.weight            - trainable: 3,136 / 3,136 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   lm_head.weight                 - trainable: 411,041,792 / 411,041,792 (100.00%)
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - 
+===== Model parameter dtypes =====
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - Parameter dtypes breakdown:
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats -   torch.bfloat16  - total: 3,973,556,832 params, trainable: 3,973,556,832 (100.00%), memory: 7.40 GB
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - Total parameter memory: 7.40 GB
+12/11/2026 20:35:13 - INFO - halo.callbacks.parameter_stats - ========================================
+
+12/11/2026 20:35:13 - INFO - halo.callbacks.moe_metrics - MoEMetricsCallback: output_router_logits is off and no balancing mode requires it, so no moe/* metrics are emitted (collecting them would add a [B*S, num_experts] tensor per MoE layer per forward and feed the router aux loss into the total loss). Set output_router_logits=true in model_init_kwargs to opt in, or moe_balancing=aux_loss/bias_update for balancing plus metrics.
+
+ 10%|█         | 1/10 [00:06<01:02,  6.93s/it]
+                                              {'loss': '0.2347', 'grad_norm': '3.578', 'learning_rate': '0', 'alpha': '1', 'distillation_loss': '0.2334', 'kl': '0.4661', 'kl_plain': '0.000555', 'median_var_ratio': '3.748', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '6.058e-07', 'p99_var_ratio': '102.3', 'range_loss': '0', 'sft_loss': '1.986', 'stab_loss': '0', 'var_loss': '0.01316', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 11597, 'epoch': '0.1'}
+
+ 10%|█         | 1/10 [00:06<01:02,  6.93s/it]
+ 20%|██        | 2/10 [00:12<00:48,  6.11s/it]
+                                              {'loss': '0.2232', 'grad_norm': '5.406', 'learning_rate': '1.5e-05', 'alpha': '1', 'distillation_loss': '0.2218', 'kl': '0.4431', 'kl_plain': '0.0005556', 'median_var_ratio': '3.869', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '3.223e-06', 'p99_var_ratio': '104.5', 'range_loss': '0', 'sft_loss': '1.876', 'stab_loss': '0', 'var_loss': '0.01325', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 22781, 'epoch': '0.2'}
+
+ 20%|██        | 2/10 [00:12<00:48,  6.11s/it]{"calibrated": "step2", "total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 1000000.0016722493, "p99_norm_var_ratio": 1000000.0449150443}
+
+ 30%|███       | 3/10 [00:22<00:53,  7.70s/it]
+                                              {'loss': '0.1684', 'grad_norm': '3.312', 'learning_rate': '1.455e-05', 'alpha': '1', 'distillation_loss': '0.167', 'kl': '0.2922', 'kl_plain': '0.04183', 'median_var_ratio': '3.802', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '0', 'p99_var_ratio': '106.1', 'range_loss': '0', 'sft_loss': '2.031', 'stab_loss': '0', 'var_loss': '0.01403', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 31248, 'epoch': '0.3'}
+
+ 30%|███       | 3/10 [00:22<00:53,  7.70s/it]
+ 40%|████      | 4/10 [00:27<00:40,  6.79s/it]
+                                              {'loss': '0.2051', 'grad_norm': '5.469', 'learning_rate': '1.325e-05', 'alpha': '1', 'distillation_loss': '0.2038', 'kl': '0.3414', 'kl_plain': '0.06628', 'median_var_ratio': '3.68', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '0', 'p99_var_ratio': '86.12', 'range_loss': '0', 'sft_loss': '2.321', 'stab_loss': '0', 'var_loss': '0.01293', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 42439, 'epoch': '0.4'}
+
+ 40%|████      | 4/10 [00:27<00:40,  6.79s/it]
+ 50%|█████     | 5/10 [00:32<00:30,  6.19s/it]
+                                              {'loss': '0.2982', 'grad_norm': '5.531', 'learning_rate': '1.125e-05', 'alpha': '1', 'distillation_loss': '0.2969', 'kl': '0.529', 'kl_plain': '0.06472', 'median_var_ratio': '3.816', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '1.222e-06', 'p99_var_ratio': '120.5', 'range_loss': '0', 'sft_loss': '2.166', 'stab_loss': '0', 'var_loss': '0.01338', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 51724, 'epoch': '0.5'}
+
+ 50%|█████     | 5/10 [00:32<00:30,  6.19s/it]{"calibrated": "step5", "total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 999999.9940835284, "p99_norm_var_ratio": 1000000.0447378854}
+
+ 60%|██████    | 6/10 [00:42<00:29,  7.32s/it]
+                                              {'loss': '0.1428', 'grad_norm': '2.312', 'learning_rate': '8.802e-06', 'alpha': '1', 'distillation_loss': '0.1415', 'kl': '0.2416', 'kl_plain': '0.04149', 'median_var_ratio': '3.8', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '0', 'p99_var_ratio': '152.6', 'range_loss': '0', 'sft_loss': '1.932', 'stab_loss': '0', 'var_loss': '0.0132', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 59370, 'epoch': '0.6'}
+
+ 60%|██████    | 6/10 [00:42<00:29,  7.32s/it]
+ 70%|███████   | 7/10 [00:47<00:19,  6.60s/it]
+                                              {'loss': '0.1836', 'grad_norm': '2.906', 'learning_rate': '6.198e-06', 'alpha': '1', 'distillation_loss': '0.1822', 'kl': '0.3284', 'kl_plain': '0.03608', 'median_var_ratio': '3.632', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '6.652e-07', 'p99_var_ratio': '96.9', 'range_loss': '0', 'sft_loss': '2.271', 'stab_loss': '0', 'var_loss': '0.01308', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 68057, 'epoch': '0.7'}
+
+ 70%|███████   | 7/10 [00:47<00:19,  6.60s/it]
+ 80%|████████  | 8/10 [00:52<00:12,  6.11s/it]
+                                              {'loss': '0.175', 'grad_norm': '2.406', 'learning_rate': '3.75e-06', 'alpha': '1', 'distillation_loss': '0.1737', 'kl': '0.2919', 'kl_plain': '0.05545', 'median_var_ratio': '3.705', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '0', 'p99_var_ratio': '93.52', 'range_loss': '0', 'sft_loss': '2.053', 'stab_loss': '0', 'var_loss': '0.01295', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 77408, 'epoch': '0.8'}
+
+ 80%|████████  | 8/10 [00:52<00:12,  6.11s/it]{"calibrated": "step8", "total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 1000000.000598582, "p99_norm_var_ratio": 1000000.0477568198}
+
+ 90%|█████████ | 9/10 [01:01<00:07,  7.12s/it]
+                                              {'loss': '0.1306', 'grad_norm': '2.281', 'learning_rate': '1.755e-06', 'alpha': '1', 'distillation_loss': '0.1293', 'kl': '0.2148', 'kl_plain': '0.04391', 'median_var_ratio': '3.719', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '6.459e-07', 'p99_var_ratio': '104.4', 'range_loss': '0', 'sft_loss': '2.359', 'stab_loss': '0', 'var_loss': '0.01309', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 84103, 'epoch': '0.9'}
+
+ 90%|█████████ | 9/10 [01:01<00:07,  7.12s/it]
+100%|██████████| 10/10 [01:06<00:00,  6.52s/it]
+                                               {'loss': '0.1319', 'grad_norm': '1.539', 'learning_rate': '4.523e-07', 'alpha': '1', 'distillation_loss': '0.1305', 'kl': '0.2215', 'kl_plain': '0.03959', 'median_var_ratio': '3.892', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '2.333e-06', 'p99_var_ratio': '86.99', 'range_loss': '0', 'sft_loss': '1.929', 'stab_loss': '0', 'var_loss': '0.01325', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 93824, 'epoch': '1'}
+
+100%|██████████| 10/10 [01:06<00:00,  6.52s/it][INFO|trainer.py:4193] 2026-12-11 20:36:20,597 >> Saving model checkpoint to /tmp/halo-fhe-smoke/recipe/checkpoint-10
+[INFO|configuration_utils.py:792] 2026-12-11 20:36:20,599 >> Configuration saved in /tmp/halo-fhe-smoke/recipe/checkpoint-10/config.json
+[INFO|configuration_utils.py:946] 2026-12-11 20:36:20,600 >> Configuration saved in /tmp/halo-fhe-smoke/recipe/checkpoint-10/generation_config.json
+
+Writing model shards: 100%|██████████| 1/1 [00:06<00:00,  6.29s/it]Writing model shards: 100%|██████████| 1/1 [00:06<00:00,  6.29s/it]
+[INFO|modeling_utils.py:3641] 2026-12-11 20:36:26,916 >> Model weights saved in /tmp/halo-fhe-smoke/recipe/checkpoint-10/model.safetensors
+[INFO|tokenization_utils_base.py:3426] 2026-12-11 20:36:26,931 >> chat template saved in /tmp/halo-fhe-smoke/recipe/checkpoint-10/chat_template.jinja
+[INFO|tokenization_utils_base.py:2158] 2026-12-11 20:36:26,934 >> tokenizer config file saved in /tmp/halo-fhe-smoke/recipe/checkpoint-10/tokenizer_config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:36:27,250 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|configuration_utils.py:792] 2026-12-11 20:36:27,251 >> Configuration saved in /tmp/tmp1jk91e1w/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:36:27,252 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 11,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": false,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|configuration_utils.py:792] 2026-12-11 20:36:27,253 >> Configuration saved in /tmp/tmp1jk91e1w/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:36:27,254 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 11,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": false,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|configuration_utils.py:792] 2026-12-11 20:36:27,255 >> Configuration saved in /tmp/tmp1jk91e1w/config.json
+12/11/2026 20:36:27 - INFO - halo.checkpoint.parallel.sidecars - ✓ Persisted LR scheduler to /tmp/halo-fhe-smoke/recipe/checkpoint-10
+[INFO|trainer.py:2040] 2026-12-11 20:36:27,296 >> 
+
+Training completed. Do not forget to share your model on huggingface.co/models =)
+
+
+
+                                               {'train_runtime': '73.54', 'train_samples_per_second': '2.176', 'train_steps_per_second': '0.136', 'train_loss': '0.1893', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 93824, 'epoch': '1'}
+
+100%|██████████| 10/10 [01:13<00:00,  6.52s/it]100%|██████████| 10/10 [01:13<00:00,  7.35s/it]
+12/11/2026 20:36:27 - INFO - halo.entrypoints.script - FHE circuit distillation training completed successfully!
+== fhe_steps.jsonl (recipe)
+{"step": 1, "alpha": 1.0, "step_s": 6.919, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 51.41}
+{"step": 2, "alpha": 1.0, "step_s": 5.509, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 59.68}
+{"step": 3, "alpha": 1.0, "step_s": 5.122, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": "step2", "peak_mem_gib": 66.24}
+{"step": 4, "alpha": 1.0, "step_s": 5.389, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 66.24}
+{"step": 5, "alpha": 1.0, "step_s": 5.12, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 66.24}
+{"step": 6, "alpha": 1.0, "step_s": 5.042, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": "step5", "peak_mem_gib": 66.24}
+{"step": 7, "alpha": 1.0, "step_s": 5.098, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 66.24}
+{"step": 8, "alpha": 1.0, "step_s": 5.048, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 66.24}
+{"step": 9, "alpha": 1.0, "step_s": 4.891, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": "step8", "peak_mem_gib": 66.24}
+{"step": 10, "alpha": 1.0, "step_s": 5.147, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 66.24}
+== log_history (recipe)
+{"alpha": 1.0, "distillation_loss": 0.2333523799879913, "epoch": 0.1, "grad_norm": 3.578125, "kl": 0.46614980325102806, "kl_plain": 0.0005549567249545362, "learning_rate": 0.0, "loss": 0.2346685230731964, "median_var_ratio": 3.7482390543961692, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 11597, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 6.058079975446162e-07, "p99_var_ratio": 102.25306766317712, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 1.9864668026566505, "stab_loss": 0.0, "step": 1, "var_loss": 0.013161270995624363}
+{"alpha": 1.0, "distillation_loss": 0.22182942953077145, "epoch": 0.2, "grad_norm": 5.40625, "kl": 0.44310322776436806, "kl_plain": 0.0005556312971748412, "learning_rate": 1.5e-05, "loss": 0.22315430641174316, "median_var_ratio": 3.8694283718389917, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 22781, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 3.2227718520516646e-06, "p99_var_ratio": 104.54627995648535, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 1.8759634271264076, "stab_loss": 0.0, "step": 2, "var_loss": 0.013248709612526}
+{"alpha": 1.0, "distillation_loss": 0.16699696780415252, "epoch": 0.3, "grad_norm": 3.3125, "kl": 0.29216508381068707, "kl_plain": 0.04182885179761797, "learning_rate": 1.4547694655894313e-05, "loss": 0.1684001088142395, "median_var_ratio": 3.802481387035202, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 31248, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 0.0, "p99_var_ratio": 106.13897888087871, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 2.0311907939612865, "stab_loss": 0.0, "step": 3, "var_loss": 0.014031607657670975}
+{"alpha": 1.0, "distillation_loss": 0.20384477521292865, "epoch": 0.4, "grad_norm": 5.46875, "kl": 0.34141211211681366, "kl_plain": 0.06627743830904365, "learning_rate": 1.3245333323392335e-05, "loss": 0.20513775944709778, "median_var_ratio": 3.6802737717703464, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 42439, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 0.0, "p99_var_ratio": 86.12060153922745, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 2.3207531832158566, "stab_loss": 0.0, "step": 4, "var_loss": 0.012929744203574955}
+{"alpha": 1.0, "distillation_loss": 0.2968588095391169, "epoch": 0.5, "grad_norm": 5.53125, "kl": 0.5290023777633905, "kl_plain": 0.0647152413148433, "learning_rate": 1.125e-05, "loss": 0.2981964349746704, "median_var_ratio": 3.8159634260206157, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 51724, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 1.2222309351272997e-06, "p99_var_ratio": 120.52877019299463, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 2.165777388960123, "stab_loss": 0.0, "step": 5, "var_loss": 0.0133766079088673}
+{"alpha": 1.0, "distillation_loss": 0.14152506506070495, "epoch": 0.6, "grad_norm": 2.3125, "kl": 0.24155998788774014, "kl_plain": 0.04149014223366976, "learning_rate": 8.80236133250198e-06, "loss": 0.1428455114364624, "median_var_ratio": 3.8000965922217986, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 59370, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 0.0, "p99_var_ratio": 152.56223002287405, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 1.9320618472993374, "stab_loss": 0.0, "step": 6, "var_loss": 0.013204441638663411}
+{"alpha": 1.0, "distillation_loss": 0.1822449427563697, "epoch": 0.7, "grad_norm": 2.90625, "kl": 0.3284130021929741, "kl_plain": 0.03607688331976533, "learning_rate": 6.197638667498023e-06, "loss": 0.18355245888233185, "median_var_ratio": 3.631554643608233, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 68057, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 6.65233301333501e-07, "p99_var_ratio": 96.89641475219251, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 2.270661074668169, "stab_loss": 0.0, "step": 7, "var_loss": 0.013075160328298807}
+{"alpha": 1.0, "distillation_loss": 0.17366149998269975, "epoch": 0.8, "grad_norm": 2.40625, "kl": 0.29187040962278843, "kl_plain": 0.055452590342611074, "learning_rate": 3.750000000000002e-06, "loss": 0.17495688796043396, "median_var_ratio": 3.704947634530636, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 77408, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 0.0, "p99_var_ratio": 93.52066254453365, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 2.0527122989296913, "stab_loss": 0.0, "step": 8, "var_loss": 0.012953773024491966}
+{"alpha": 1.0, "distillation_loss": 0.12933160993270576, "epoch": 0.9, "grad_norm": 2.28125, "kl": 0.214751735329628, "kl_plain": 0.04391148453578353, "learning_rate": 1.7546666766076658e-06, "loss": 0.1306409388780594, "median_var_ratio": 3.719097819084531, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 84103, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 6.458746497628454e-07, "p99_var_ratio": 104.42409504335626, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 2.359470698982477, "stab_loss": 0.0, "step": 9, "var_loss": 0.01309316442348063}
+{"alpha": 1.0, "distillation_loss": 0.13054947555065155, "epoch": 1.0, "grad_norm": 1.5390625, "kl": 0.22150829248130322, "kl_plain": 0.039590658619999886, "learning_rate": 4.5230534410568764e-07, "loss": 0.13187478482723236, "median_var_ratio": 3.891531990431114, "nonfinite_rows": 0.0, "num_unmasked_output_tokens_seen": 93824, "out_of_range_act_frac": 0.0, "out_of_range_norm_frac": 2.332553776795976e-06, "p99_var_ratio": 86.98579346466448, "parallelism/dp_size": 1, "range_loss": 0.0, "sft_loss": 1.9293021447956562, "stab_loss": 0.0, "step": 10, "var_loss": 0.013253143639303744}
+total 7778040
+drwxr-xr-x. 2 root root       4096 Dec 11 20:36 .
+drwxr-xr-x. 4 root root       4096 Dec 11 20:36 ..
+-rw-r--r--. 1 root root         21 Dec 11 20:36 README.md
+-rw-r--r--. 1 root root      10504 Dec 11 20:36 chat_template.jinja
+-rw-r--r--. 1 root root       1432 Dec 11 20:36 config.json
+-rw-r--r--. 1 root root      12119 Dec 11 20:36 configuration_nemotron_h.py
+-rw-r--r--. 1 root root     333366 Dec 11 20:36 fhe_circuit_config.json
+-rw-r--r--. 1 root root        211 Dec 11 20:36 generation_config.json
+-rw-r--r--. 1 root root 7947142672 Dec 11 20:36 model.safetensors
+-rw-r--r--. 1 root root      78629 Dec 11 20:36 modeling_nemotron_h.py
+-rw-r--r--. 1 root root       1465 Dec 11 20:36 scheduler.pt
+-rw-r--r--. 1 root root   17077484 Dec 11 20:36 tokenizer.json
+-rw-r--r--. 1 root root        394 Dec 11 20:36 tokenizer_config.json
+-rw-r--r--. 1 root root       7771 Dec 11 20:36 trainer_state.json
+-rw-r--r--. 1 root root       5585 Dec 11 20:36 training_args.bin
+
+
+[transformers] The following generation flags are not valid and may be ignored: ['top_p']. Set `TRANSFORMERS_VERBOSITY=info` for more details.
+[transformers] `mamba_chunk_scan_combined` is falling back to its reference PyTorch implementation because `mamba_ssm` is either not installed or doesn't support the device or the arguments of the inputs. This is correct but much slower.
+{"checkpoint": "/tmp/halo-fhe-smoke/recipe/checkpoint-10", "class": "NemotronHForCausalLM", "missing_keys": [], "unexpected_keys": [], "same_keys_as_base": true, "max_abs_weight_change": 0.0625, "stock_logits_finite": true, "circuit_logits_finite": true, "stock_vs_circuit_top1_agree": 1.0, "circuit": {"total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 1000000.000598582, "p99_norm_var_ratio": 1000000.0477568198}}
+[INFO|training_args.py:1845] 2026-12-11 20:38:38,744 >> PyTorch: setting up devices
+12/11/2026 20:38:38 - INFO - halo.distributed.parallelism_config - ============================================================
+PARALLELISM: DATA PARALLEL
+  World: 1 (1 nodes × 1 GPUs)
+  Data parallel: 1 distinct batches
+  Gradient sync: 1 ranks
+============================================================
+12/11/2026 20:38:39 - INFO - halo.runtime.filesystem - Shared-filesystem scope: {'DIST_SHARED_FILESYSTEM': 'shared', 'DIST_INPUT_SHARED_FILESYSTEM': 'shared', 'DIST_OUTPUT_SHARED_FILESYSTEM': 'shared'} (set DIST_SHARED_FILESYSTEM=0 for per-node local storage).
+[INFO|configuration_utils.py:1043] 2026-12-11 20:38:39,187 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:39,189 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|configuration_utils.py:1043] 2026-12-11 20:38:40,034 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:40,036 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|configuration_utils.py:1043] 2026-12-11 20:38:40,036 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:40,037 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+
+
+Download complete:           |  0.00B            
+Reconstruction complete: |          |  0.00B /  0.00B                         [INFO|configuration_utils.py:1043] 2026-12-11 20:38:40,044 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:40,045 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+12/11/2026 20:38:40 - WARNING - halo.models.attention.backend_setup - cuDNN SDPA is off on this SM 9.0 GPU: cuDNN 9.19.0 returns NaN in the query gradient of a masked call at a key length 64 mod 128 (pytorch/pytorch#196678), which a padded batch hits as a skipped optimizer step. Masked SDPA calls run the mem-efficient kernel instead. cuDNN 9.26.0 lifts this.
+12/11/2026 20:38:40 - INFO - halo.models.families.nemotron_h - Patched Nemotron-H's Mamba scan per group and document, Radio's lambda1, and PEFT's Mamba target check to admit out_proj
+[INFO|configuration_utils.py:1043] 2026-12-11 20:38:40,048 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:40,049 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+Download complete:           |  0.00B            
+Reconstruction complete: |          |  0.00B /  0.00B            
+12/11/2026 20:38:40 - WARNING - halo.distributed.expert_parallel.config - Distributed not initialized - using single process mode
+12/11/2026 20:38:40 - INFO - halo.distributed.expert_parallel.config - EP Config (node-local): ep_size=1, ep_group_size=1, world_size=1
+12/11/2026 20:38:40 - INFO - halo.distributed.expert_parallel.config -   NVLink domains=1, GPUs/domain=1
+12/11/2026 20:38:40 - INFO - halo.distributed.expert_parallel.config -   Gradient sync: 1 ranks
+12/11/2026 20:38:40 - INFO - halo.distributed.expert_parallel.config - EP and DP work orthogonally - experts can receive tokens from any batch
+[INFO|modeling_utils.py:765] 2026-12-11 20:38:40,918 >> loading weights file model.safetensors from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/model.safetensors
+[INFO|configuration_utils.py:1159] 2026-12-11 20:38:40,919 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 0,
+  "use_cache": true
+}
+
+
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:42,303 >> loading configuration file generation_config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/generation_config.json
+[WARNING|logging.py:340] 2026-12-11 20:38:42,304 >> The following generation flags are not valid and may be ignored: ['top_p'].
+[INFO|logging.py:355] 2026-12-11 20:38:42,304 >> - `top_p`: `do_sample` is not set to `True`. However, `top_p` is set to `0.95` -- this flag is only used in sample-based generation modes. You should set `do_sample=True` or unset `top_p`.
+If you're using a pretrained model, note that some of these attributes may be set through the model's `generation_config.json` file.
+[INFO|configuration_utils.py:1159] 2026-12-11 20:38:42,304 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "pad_token_id": 0,
+  "temperature": 1.0,
+  "top_p": 0.95
+}
+
+12/11/2026 20:38:42 - INFO - halo.distributed.expert_parallel.parallelize - Patching model for EP with DeepEP (ep_size=1)
+12/11/2026 20:38:42 - WARNING - halo.distributed.expert_parallel.parallelize - No MoE layers found. Supported: ['BailingMoeV2SparseMoeBlock', 'BailingMoeV3SparseMoeBlock', 'Cohere2MoeSparseMoeBlock', 'DeepseekV4SparseMoeBlock', 'Gemma4TextExperts', 'Glm4MoeLiteMoE', 'Glm5NextTextMoE', 'GptOssMLP', 'Inkling2LoopSparseMoeBlock', 'Inkling2SparseMoeBlock', 'InklingMoE', 'LagunaSparseMoeBlock', 'Lfm2MoeSparseMoeBlock', 'Mistral4MoE', 'MuseSparkMoE', 'NemotronHMoE', 'Qwen3MoeSparseMoeBlock', 'Qwen3NextSparseMoeBlock', 'Qwen3_5MoeSparseMoeBlock', 'Qwen4ExpTextSparseMoeBlock', 'Qwen4MoeTextSparseMoeBlock', 'Step3p7SparseMoeBlock', 'ZayaSparseMoeBlock']
+12/11/2026 20:38:42 - INFO - halo.model_loading.parallel.loader - Model loaded with Grouped GEMM EP layers (no EP distribution)
+12/11/2026 20:38:42 - INFO - halo.model_loading.model_preparation - Sanitized generation_config: set do_sample=True (model ships sampling params without do_sample)
+12/11/2026 20:38:42 - INFO - halo.model_loading.tokenizer_setup - Tokenizer pad token IS eos (id 11), so the recorded pad id binds nn.Embedding(padding_idx=11) on the next load and that row's input-embedding gradient is masked from then on (the output side still trains, and under tied embeddings so does the row). Give the tokenizer a pad token distinct from eos — --pad_token for one already in the vocabulary, --added_special_tokens to add one — to avoid it.
+
+
+Download complete:           |  0.00B            
+Reconstruction complete: |          |  0.00B /  0.00B                         [INFO|configuration_utils.py:1043] 2026-12-11 20:38:42,317 >> loading configuration file config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/config.json
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:42,319 >> Model config NemotronHConfig {
+  "architectures": [
+    "NemotronHForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nemotron_h.NemotronHConfig",
+    "AutoModelForCausalLM": "modeling_nemotron_h.NemotronHForCausalLM"
+  },
+  "bos_token_id": 1,
+  "chunk_size": 256,
+  "conv_kernel": 4,
+  "dtype": "bfloat16",
+  "eos_token_id": 2,
+  "expand": 2,
+  "head_dim": 128,
+  "hidden_dropout": 0.0,
+  "hidden_size": 3136,
+  "initializer_range": 0.02,
+  "intermediate_size": 12544,
+  "layer_norm_epsilon": 1e-05,
+  "layers_block_type": [
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "full_attention",
+    "mlp",
+    "linear_attention",
+    "linear_attention",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp",
+    "linear_attention",
+    "mlp"
+  ],
+  "mamba_head_dim": 80,
+  "mamba_hidden_act": "silu",
+  "mamba_num_heads": 96,
+  "mamba_proj_bias": false,
+  "mamba_ssm_cache_dtype": "float32",
+  "max_position_embeddings": 262144,
+  "mlp_bias": false,
+  "mlp_hidden_act": "relu2",
+  "model_type": "nemotron_h",
+  "moe_intermediate_size": 7688,
+  "moe_latent_size": null,
+  "moe_shared_expert_intermediate_size": 7688,
+  "moe_shared_expert_overlap": true,
+  "mtp_layers_block_type": [
+    "full_attention",
+    "moe"
+  ],
+  "n_group": 1,
+  "n_groups": 8,
+  "n_routed_experts": 8,
+  "n_shared_experts": 1,
+  "norm_topk_prob": true,
+  "num_attention_heads": 40,
+  "num_experts_per_tok": 2,
+  "num_key_value_heads": 8,
+  "num_logits_to_keep": 1,
+  "num_nextn_predict_layers": 0,
+  "output_router_logits": false,
+  "pad_token_id": 0,
+  "rescale_prenorm_residual": true,
+  "residual_in_fp32": false,
+  "rms_norm_eps": 1e-05,
+  "routed_scaling_factor": 1.0,
+  "sliding_window": null,
+  "ssm_state_size": 128,
+  "tie_word_embeddings": false,
+  "time_step_floor": 0.0001,
+  "time_step_limit": [
+    0.0,
+    {
+      "__float__": "Infinity"
+    }
+  ],
+  "time_step_max": 0.1,
+  "time_step_min": 0.001,
+  "time_step_rank": 256,
+  "topk_group": 1,
+  "transformers_version": "5.26.0",
+  "use_bias": false,
+  "use_cache": true,
+  "use_conv_bias": true,
+  "use_mamba_kernels": true,
+  "vocab_size": 131072
+}
+
+[INFO|modeling_utils.py:765] 2026-12-11 20:38:42,322 >> loading weights file model.safetensors from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/model.safetensors
+[INFO|configuration_utils.py:1159] 2026-12-11 20:38:42,323 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 0,
+  "use_cache": true
+}
+
+Download complete:           |  0.00B            
+Reconstruction complete: |          |  0.00B /  0.00B            
+
+[INFO|configuration_utils.py:1115] 2026-12-11 20:38:42,384 >> loading configuration file generation_config.json from cache at /tmp/hf/hub/models--nvidia--NVIDIA-Nemotron-3-Nano-4B-BF16/snapshots/dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f/generation_config.json
+[INFO|configuration_utils.py:1159] 2026-12-11 20:38:42,385 >> Generate config GenerationConfig {
+  "bos_token_id": 1,
+  "eos_token_id": 2,
+  "pad_token_id": 0,
+  "temperature": 1.0,
+  "top_p": 0.95
+}
+
+12/11/2026 20:38:42 - INFO - halo.model_loading.model_preparation - Sanitized generation_config: set do_sample=True (model ships sampling params without do_sample)
+[WARNING|tokenization_utils_base.py:3017] 2026-12-11 20:38:44,162 >> Token indices sequence length is longer than the specified maximum sequence length for this model (1030 > 1024). Running this sequence through the model will result in indexing errors
+12/11/2026 20:38:44 - WARNING - halo.models.moe.balancing - moe_balancing=auto resolves to none on NemotronHForCausalLM: its forward does not take output_router_logits, so the aux-loss term never reaches the loss, and nothing on this tree carries a routing bias (no EP layer, no native balancing_biases router) — THIS RUN TRAINS UNBALANCED, a real cost at this expert count. Launch under torchrun with use_grouped_gemm: true or expert parallelism, where auto resolves to the bias update for families whose bias exports, or load the text-only sibling class whose forward honours the flag.
+12/11/2026 20:38:44 - INFO - halo.data.collators.factory - ℹ️ Using None (default TRL behavior)
+12/11/2026 20:38:44 - INFO - halo.trainers.construction.accelerator - Created Accelerator with distributed_type: DistributedType.NO
+12/11/2026 20:38:44 - INFO - halo.trainers.construction.accelerator - Disabled native_amp to prevent fp32 output conversion (avoids OOM for long sequences)
+[INFO|trainer.py:727] 2026-12-11 20:38:44,440 >> max_steps is given, it will override any value given in num_train_epochs
+12/11/2026 20:38:44 - INFO - halo.trainers.distributed_trainer -   Optimizer: AdamWBF16 (stochastic rounding, 6B/param)
+12/11/2026 20:38:46 - INFO - halo.trainers.distillation.teacher_distillation - Teacher model moved to cuda:0 and set to eval mode
+{"calibrated": "init", "total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 999999.9957461793, "p99_norm_var_ratio": 1000000.0522569147}
+12/11/2026 20:38:51 - INFO - halo.entrypoints.script - Starting FHE circuit distillation training (mode: gmm)...
+12/11/2026 20:38:51 - INFO - halo.entrypoints.script -   DP size: 1
+12/11/2026 20:38:51 - INFO - halo.entrypoints.script -   Attention: sdpa
+[WARNING|trainer_utils.py:1246] 2026-12-11 20:38:51,228 >> The tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'eos_token_id': 11}.
+12/11/2026 20:38:51 - INFO - halo.optimizers.adamw_bf16 - ✓ AdamWBF16 optimizer: 3973.6M bf16 params (SR, fused Triton step, up to 1 per launch), 0.0M fp32 params (standard)
+[INFO|trainer.py:1633] 2026-12-11 20:38:51,872 >> ***** Running training *****
+[INFO|trainer.py:1634] 2026-12-11 20:38:51,872 >>   Num examples = 48
+[INFO|trainer.py:1635] 2026-12-11 20:38:51,872 >>   Num Epochs = 1
+[INFO|trainer.py:1636] 2026-12-11 20:38:51,873 >>   Num update steps per epoch = 3
+[INFO|trainer.py:1637] 2026-12-11 20:38:51,873 >>   Instantaneous batch size per device = 1
+[INFO|trainer.py:1640] 2026-12-11 20:38:51,873 >>   Total train batch size (w. parallel, distributed & accumulation) = 16
+[INFO|trainer.py:1641] 2026-12-11 20:38:51,873 >>   Gradient Accumulation steps = 16
+[INFO|trainer.py:1642] 2026-12-11 20:38:51,873 >>   Total optimization steps = 3
+[INFO|trainer.py:1643] 2026-12-11 20:38:51,873 >>   Number of trainable parameters = 3,973,556,832
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - 
+===== Model view inside Trainer =====
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - NemotronHForCausalLM(
+  (model): NemotronHModel(
+    (embeddings): Embedding(131072, 3136)
+    (layers): ModuleList(
+      (0): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (1): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (2): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (3): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (4): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (5): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (6-7): 2 x NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (8): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (9): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (10): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (11): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (12): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (13): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (14): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (15): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (16): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (17): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (18): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (19): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (20): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (21): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (22): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (23): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (24): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (25): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (26): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (27): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (28): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (29): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (30-31): 2 x NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (32): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEAttention(
+          (q_proj): Linear(in_features=3136, out_features=5120, bias=False)
+          (k_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (v_proj): Linear(in_features=3136, out_features=1024, bias=False)
+          (o_proj): Linear(in_features=5120, out_features=3136, bias=False)
+        )
+      )
+      (33): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (34-36): 3 x NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (37): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (38): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (39): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+      (40): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMamba2Mixer(
+          (in_proj): Linear(in_features=3136, out_features=17504, bias=False)
+          (conv1d): Conv1d(9728, 9728, kernel_size=(4,), stride=(1,), padding=(3,), groups=9728)
+          (out_proj): Linear(in_features=7680, out_features=3136, bias=False)
+          (conv_silu): PolySiLU()
+          (norm): GroupPolyRMSNorm(
+            (gate_poly): PolySiLU()
+          )
+          (decay): PolyMamba2Decay()
+        )
+      )
+      (41): NemotronHBlock(
+        (norm): PolyRMSNorm()
+        (mixer): FHEMLP(
+          (up_proj): Linear(in_features=3136, out_features=12544, bias=False)
+          (down_proj): Linear(in_features=12544, out_features=3136, bias=False)
+          (act_fn): PolyReLU2()
+        )
+      )
+    )
+    (norm_f): PolyRMSNorm()
+  )
+  (lm_head): Linear(in_features=3136, out_features=131072, bias=False)
+)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - Total number of parameters (this rank): 3,973,556,832
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - Number of trainable parameters (this rank): 3,973,556,832
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - Percentage of trainable parameters: 100.00%
+
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - 
+===== Model parameter statistics (per rank) =====
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - List of module groups with normalized names:
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.embeddings.weight        - trainable: 411,041,792 / 411,041,792 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.norm.weight     - trainable: 131,712 / 131,712 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.A_log     - trainable: 2,016 / 2,016 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.dt_bias   - trainable: 2,016 / 2,016 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.D         - trainable: 2,016 / 2,016 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.in_proj.weight - trainable: 1,152,743,424 / 1,152,743,424 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.conv1d.weight - trainable: 817,152 / 817,152 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.conv1d.bias - trainable: 204,288 / 204,288 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.out_proj.weight - trainable: 505,774,080 / 505,774,080 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.norm.weight - trainable: 161,280 / 161,280 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.up_proj.weight - trainable: 668,745,728 / 668,745,728 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.down_proj.weight - trainable: 668,745,728 / 668,745,728 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.q_proj.weight - trainable: 64,225,280 / 64,225,280 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.k_proj.weight - trainable: 12,845,056 / 12,845,056 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.v_proj.weight - trainable: 12,845,056 / 12,845,056 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.layers.X.mixer.o_proj.weight - trainable: 64,225,280 / 64,225,280 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   model.norm_f.weight            - trainable: 3,136 / 3,136 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   lm_head.weight                 - trainable: 411,041,792 / 411,041,792 (100.00%)
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - 
+===== Model parameter dtypes =====
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - Parameter dtypes breakdown:
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats -   torch.bfloat16  - total: 3,973,556,832 params, trainable: 3,973,556,832 (100.00%), memory: 7.40 GB
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - Total parameter memory: 7.40 GB
+12/11/2026 20:38:51 - INFO - halo.callbacks.parameter_stats - ========================================
+
+12/11/2026 20:38:51 - INFO - halo.callbacks.moe_metrics - MoEMetricsCallback: output_router_logits is off and no balancing mode requires it, so no moe/* metrics are emitted (collecting them would add a [B*S, num_experts] tensor per MoE layer per forward and feed the router aux loss into the total loss). Set output_router_logits=true in model_init_kwargs to opt in, or moe_balancing=aux_loss/bias_update for balancing plus metrics.
+
+ 33%|███▎      | 1/3 [00:06<00:12,  6.13s/it]
+                                             {'loss': '0.001916', 'grad_norm': '0.1147', 'learning_rate': '0', 'alpha': '0', 'distillation_loss': '0.00059', 'kl': '0.0006251', 'kl_plain': '0.000555', 'median_var_ratio': '3.829', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '0', 'p99_var_ratio': '101', 'range_loss': '0', 'sft_loss': '1.953', 'stab_loss': '0', 'var_loss': '0.01326', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 11597, 'epoch': '0.3333'}
+
+ 33%|███▎      | 1/3 [00:06<00:12,  6.13s/it]{"calibrated": "step1", "total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 999999.9957461793, "p99_norm_var_ratio": 1000000.0522569147}
+
+ 67%|██████▋   | 2/3 [00:16<00:08,  8.48s/it]
+                                             {'loss': '0.01764', 'grad_norm': '0.7617', 'learning_rate': '1.5e-05', 'alpha': '0.3333', 'distillation_loss': '0.01631', 'kl': '0.03207', 'kl_plain': '0.0005556', 'median_var_ratio': '3.832', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '0', 'p99_var_ratio': '63.9', 'range_loss': '0', 'sft_loss': '1.728', 'stab_loss': '0', 'var_loss': '0.01326', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 22781, 'epoch': '0.6667'}
+
+ 67%|██████▋   | 2/3 [00:16<00:08,  8.48s/it]{"calibrated": "step2", "total_ckks_levels": 789, "estimated_refreshes_per_token": 72, "median_norm_var_ratio": 1000000.0025972874, "p99_norm_var_ratio": 1000000.0481906915}
+
+100%|██████████| 3/3 [00:26<00:00,  9.11s/it]
+                                             {'loss': '0.1144', 'grad_norm': '4', 'learning_rate': '7.5e-06', 'alpha': '0.6667', 'distillation_loss': '0.113', 'kl': '0.1278', 'kl_plain': '0.09814', 'median_var_ratio': '3.887', 'nonfinite_rows': '0', 'out_of_range_act_frac': '0', 'out_of_range_norm_frac': '2.463e-06', 'p99_var_ratio': '97.7', 'range_loss': '0', 'sft_loss': '2.077', 'stab_loss': '0', 'var_loss': '0.01444', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 31248, 'epoch': '1'}
+
+100%|██████████| 3/3 [00:26<00:00,  9.11s/it][INFO|trainer.py:2040] 2026-12-11 20:39:18,000 >> 
+
+Training completed. Do not forget to share your model on huggingface.co/models =)
+
+
+
+                                             {'train_runtime': '26.13', 'train_samples_per_second': '1.837', 'train_steps_per_second': '0.115', 'train_loss': '0.04466', 'parallelism/dp_size': 1, 'num_unmasked_output_tokens_seen': 31248, 'epoch': '1'}
+
+100%|██████████| 3/3 [00:26<00:00,  9.11s/it]100%|██████████| 3/3 [00:26<00:00,  8.71s/it]
+12/11/2026 20:39:18 - INFO - halo.entrypoints.script - FHE circuit distillation training completed successfully!
+== fhe_steps.jsonl (ramp)
+{"step": 1, "alpha": 0.0, "step_s": 6.119, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": null, "peak_mem_gib": 51.41}
+{"step": 2, "alpha": 0.3333333333333333, "step_s": 5.564, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": "step1", "peak_mem_gib": 66.24}
+{"step": 3, "alpha": 0.6666666666666666, "step_s": 5.379, "circuit_rows": 8, "nonfinite_rows": 0, "recalibrated": "step2", "peak_mem_gib": 66.24}
+Hint: If the job is still running, use `hf jobs logs -f mbdalpha/6b1c5d8983f78225c49e437e` to stream new logs until it completes.

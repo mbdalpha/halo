@@ -1,0 +1,54 @@
+# The full P1 post-training run behind mbdalpha/nemotron-3-nano-4b-fhe @ 028bf61e (results/full/train/pilot-meta.json),
+# as a Halo recipe for competition/fhe_nemotron/halo_fhe_distill.py on one H200:
+#   python -m competition.fhe_nemotron.halo_fhe_distill competition/fhe_nemotron/configs/halo_fhe_nemotron4b.yaml
+# The frozen teacher is the base model itself. Rows are fhe_corpus's train split in a seed-0 order, one conversation
+# per row cut at max_length, every token distilled; `dataset` is not read.
+
+model_name_or_path: nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16
+model_revision: dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f
+teacher_model: nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16
+teacher_model_revision: dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f
+attn_implementation: sdpa
+use_liger_kernel: false
+
+distill_loss: kl_divergence
+distill_alpha: 1.0
+train_on_completions_only: false
+max_length: 1024
+
+max_steps: 2000
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+train_sampling_strategy: sequential
+seed: 0
+learning_rate: 1.5e-05
+lr_scheduler_type: cosine
+warmup_steps: 0.05
+adam_beta1: 0.9
+adam_beta2: 0.95
+weight_decay: 0.0
+max_grad_norm: 1.0
+bf16: true
+
+output_dir: /tmp/halo-fhe-nemotron4b
+save_strategy: steps
+save_steps: 500
+save_only_model: true
+eval_strategy: "no"
+logging_steps: 1
+logging_first_step: true
+report_to: none
+
+# P1: every RMSNorm soft (degree 15 + one Newton step), static Mamba-2 decay, a 5-token plaintext prefix; attention,
+# the MLP's ReLU^2 and the Mamba SiLUs stay exact.
+fhe_corpus: mbdalpha/nemotron-4b-fhe-distill@b55c8ee8b92937ddf5533fd90e77efc7f3699095
+fhe_calibrate: norm:soft,norm_margin:3,group_margin:15,norm_deg:15,norm_newton:1,exact:attn+mlp+mamba_silu
+fhe_calib_rows: 64
+fhe_anchor_every: 2
+fhe_anchor_weight: 1.0
+fhe_homotopy_frac: 0.0
+fhe_recalibrate_at: [0.25, 0.5, 0.75]
+fhe_max_auto_recalibrations: 8
+fhe_var_weight: 0.2
+fhe_range_weight: 0.02
+fhe_stab_weight: 0.1

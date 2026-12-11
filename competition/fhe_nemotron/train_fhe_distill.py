@@ -29,6 +29,8 @@ import json
 import math
 import random
 import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -154,40 +156,48 @@ def forward_kl(student_logits: torch.Tensor, teacher_logits: torch.Tensor) -> to
 
 
 class Circuit:
-    """The student's circuit: ``--fhe-config`` installed as is, or calibrated on the student (``--calibrate``) and
-    recalibrated on its current weights by ``recalibrate``. ``tapered`` are the ``--taper-norms`` norms of the current
-    circuit, each recording ``L_rms``."""
+    """The student's circuit: ``fhe_config`` installed as is, or calibrated on the student with ``spec`` on the padded
+    ``rows`` and recalibrated on its current weights by ``recalibrate``. ``tapered`` are the ``taper_norms`` norms of
+    the current circuit, each recording ``L_rms``; a calibration fits them at ``taper_alpha``."""
 
-    def __init__(self, args: argparse.Namespace, student, tokenizer, out_dir: Path) -> None:
-        self.args, self.student, self.out_dir = args, student, out_dir
+    def __init__(self, student, out_dir: Path, *, spec: CalibrationSpec | None = None, rows=None,
+                 fhe_config: FHECircuitConfig | None = None, train_clamp: bool = False,
+                 taper_norms: Sequence[str] = (), taper_alpha: float = 1.0) -> None:
+        if (spec is None) == (fhe_config is None):
+            raise ValueError("pass exactly one of spec (with rows) and fhe_config")
+        self.student, self.out_dir, self.spec, self.rows = student, out_dir, spec, rows
+        self.train_clamp, self.taper_norms = train_clamp, tuple(taper_norms)
         self.tapered: list = []
-        if args.calibrate:
-            self.spec = CalibrationSpec.parse(args.calibrate)
-            self.rows = calibration_rows(tokenizer, corpus=args.corpus, corpus_rows=args.calib_rows)
-            # a tapered norm starts the ramp at alpha 0, and calibrates there
-            self._use(self._calibrate("init", 0.0 if args.homotopy_frac > 0 else 1.0))
+        if spec is not None:
+            self._use(self._calibrate("init", taper_alpha))
         else:
-            fhe_cfg = FHECircuitConfig.load(args.fhe_config)
-            if args.exact_ops:
-                fhe_cfg.exact_ops = sorted(args.exact_ops)
-            self._use(install_fhe_circuit(student, fhe_cfg, train_safety_clamp=args.train_clamp))
+            self._use(install_fhe_circuit(student, fhe_config, train_safety_clamp=train_clamp))
 
     def _use(self, ctrl: FHECircuitController) -> None:
         self.ctrl = ctrl
         sites = ctrl.norm_sites()
-        self.tapered = [mod for site in self.args.taper_norms for mod in sites[site]]
+        self.tapered = [mod for site in self.taper_norms for mod in sites[site]]
         for mod in self.tapered:
             mod.rms_anchor = True
 
     def _calibrate(self, tag: str, taper_alpha: float) -> FHECircuitController:
         ctrl, sites = calibrate_circuit(self.student, self.spec, *self.rows,
-                                        site_alpha={site: taper_alpha for site in self.args.taper_norms})
-        ctrl.set_train_safety_clamp(self.args.train_clamp)
+                                        site_alpha={site: taper_alpha for site in self.taper_norms})
+        ctrl.set_train_safety_clamp(self.train_clamp)
         ctrl.config.save(self.out_dir / f"fhe_circuit_config_{tag}.json")
         (self.out_dir / f"calibration_sites_{tag}.json").write_text(
             json.dumps({"spec": asdict(self.spec), "sites": sites}) + "\n")
         print(json.dumps({"calibrated": tag, **ctrl.config.summary.to_dict()}), flush=True)
         return ctrl
+
+    def set_alpha(self, alpha: float) -> None:
+        """Run the circuit at ``alpha``: every op, or with tapered norms only those, every other op at 1."""
+        if not self.tapered:
+            self.ctrl.set_alpha(alpha)
+            return
+        self.ctrl.set_alpha(1.0)
+        for mod in self.tapered:
+            mod.alpha = alpha
 
     def recalibrate(self, tag: str, taper_alpha: float) -> None:
         """Refit every op downstream of itself on the student's current weights (they share the parameters, so the
@@ -200,7 +210,19 @@ class Circuit:
         except (RuntimeError, ValueError) as exc:
             unwrap_fhe_circuit(self.student)
             print(json.dumps({"recalibration_failed": tag, "error": repr(exc)[:300]}), flush=True)
-            self._use(install_fhe_circuit(self.student, cfg, train_safety_clamp=self.args.train_clamp))
+            self._use(install_fhe_circuit(self.student, cfg, train_safety_clamp=self.train_clamp))
+
+    @contextmanager
+    def stock_modules(self) -> Iterator[FHECircuitConfig]:
+        """Yield the circuit's config at alpha 1 with the student on its stock ``NemotronH`` modules, then reinstall
+        the circuit from that config (the same parameters, so the optimizer is unaffected)."""
+        self.set_alpha(1.0)
+        cfg = self.ctrl.sync_config_from_modules()
+        self.ctrl.unwrap_fhe_circuit()
+        try:
+            yield cfg
+        finally:
+            self._use(install_fhe_circuit(self.student, cfg, train_safety_clamp=self.train_clamp))
 
 
 def save(ctrl: FHECircuitController, tokenizer, ckpt: Path) -> None:
@@ -238,7 +260,18 @@ def pilot(args: argparse.Namespace) -> None:
 
     teacher = load().eval().requires_grad_(False)
     student = load(args.init)
-    circuit = Circuit(args, student, tokenizer, out_dir)
+    if args.calibrate:
+        # a tapered norm starts the ramp at alpha 0, and calibrates there
+        circuit = Circuit(student, out_dir, spec=CalibrationSpec.parse(args.calibrate),
+                          rows=calibration_rows(tokenizer, corpus=args.corpus, corpus_rows=args.calib_rows),
+                          train_clamp=args.train_clamp, taper_norms=args.taper_norms,
+                          taper_alpha=0.0 if args.homotopy_frac > 0 else 1.0)
+    else:
+        fhe_cfg = FHECircuitConfig.load(args.fhe_config)
+        if args.exact_ops:
+            fhe_cfg.exact_ops = sorted(args.exact_ops)
+        circuit = Circuit(student, out_dir, fhe_config=fhe_cfg, train_clamp=args.train_clamp,
+                          taper_norms=args.taper_norms)
     student.train()
     if args.gradient_checkpointing:
         student.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
@@ -297,12 +330,7 @@ def pilot(args: argparse.Namespace) -> None:
                     (args.anchor_weight * kl / args.grad_accum).backward()
                     values = {"kl_plain": float(kl.detach())}
                 else:
-                    if circuit.tapered:
-                        ctrl.set_alpha(1.0)
-                        for mod in circuit.tapered:
-                            mod.alpha = alpha
-                    else:
-                        ctrl.set_alpha(alpha)
+                    circuit.set_alpha(alpha)
                     ctrl.set_collect_aux(True)
                     s_logits = student(input_ids=ids, use_cache=False).logits
                     ctrl.set_collect_aux(False)
