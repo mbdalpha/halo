@@ -1,0 +1,272 @@
+diff --git a/include/core/NTT.h b/include/core/NTT.h
+index c5a68c5..74a0768 100644
+--- a/include/core/NTT.h
++++ b/include/core/NTT.h
+@@ -56,6 +56,10 @@ class NTTHandler {
+   void NTT(DvView<word> &dst, const NPInfo &np, const DvConstView<word> &src,
+            bool montgomery_conversion = false) const;
+ 
++  // In place, NTT of `count` polynomials of np's primes laid out back to back from data (ws5 overnight patch).
++  void NTTBatch(word *data, const NPInfo &np, int count,
++                bool montgomery_conversion = false) const;
++
+   // dst = INTT(src), montgomery_conversion is true by default
+   void INTT(DvView<word> &dst, const NPInfo &np, const DvConstView<word> &src,
+             bool montgomery_conversion = true) const;
+diff --git a/include/extension/BootContext.h b/include/extension/BootContext.h
+index b69e93c..9fb547c 100644
+--- a/include/extension/BootContext.h
++++ b/include/extension/BootContext.h
+@@ -55,6 +55,9 @@ class BootContext : public Context<word>,
+ 
+   BootContext(const Parameter<word> &, const BootParameter &);
+ 
++ public:
++  // ws5 overnight patch: the bootstrap's stages are public so that a caller can time them, and BootReal (below) runs
++  // them for a real message.
+   int GetBootEnabledNumSlots(int num_slots) const;
+   double GetCtSConst() const;
+   double GetStCConst(BootVariant variant = BootVariant::kNormal) const;
+@@ -68,7 +71,12 @@ class BootContext : public Context<word>,
+   ContextPtr<word> GetContext();
+   ConstContextPtr<word> GetContext() const;
+ 
+- public:
++  const Constant<word> &ScaleUpConst() const { return scaleup_const_; }
++  const EvalSpecialFFT<word> &SpecialFFT(int num_slots) const {
++    return eval_fft_.at(num_slots);
++  }
++  double EvalModStartScale() const { return eval_mod_->start_scale_; }
++
+   const BootParameter boot_param_;
+ 
+   /**
+@@ -140,6 +148,17 @@ class BootContext : public Context<word>,
+   void Boot(Ct &res, const Ct &input, const EvkMap<word> &evk_map,
+             bool min_ks = false) const;
+ 
++  /**
++   * @brief Bootstrapping for a message whose slots are all real (ws5 overnight
++   * patch). StC-first only. It is Boot with the imaginary part's EvalMod left
++   * out: after CoeffToSlot, slot j holds c_j + i c_{j + n}, whose imaginary
++   * part is the message's imaginary part plus a multiple of q_0, so its EvalMod
++   * returns only that imaginary part. The result is the real part of Boot's,
++   * from one EvalMod instead of two.
++   */
++  void BootReal(Ct &res, const Ct &input, const EvkMap<word> &evk_map,
++                bool min_ks = false) const;
++
+   // Other functions...
+ 
+   /**
+diff --git a/include/extension/EvalSpecialFFT.h b/include/extension/EvalSpecialFFT.h
+index a71c21c..39610f0 100644
+--- a/include/extension/EvalSpecialFFT.h
++++ b/include/extension/EvalSpecialFFT.h
+@@ -57,6 +57,11 @@ class EvalSpecialFFT {
+                    const EvkMap<word> &evk_map, bool min_ks = false) const;
+   void EvaluateStC(ConstContextPtr<word> context, Ct &res, const Ct &input,
+                    const EvkMap<word> &evk_map, bool min_ks = false) const;
++
++  // ws5 overnight patch: the CtS phases, for timing them one by one.
++  const std::vector<LinearTransform<word>> &CtSPhases() const {
++    return cts_phases_;
++  }
+ };
+ 
+ }  // namespace cheddar
+\ No newline at end of file
+diff --git a/include/extension/Hoist.h b/include/extension/Hoist.h
+index 0bc94d6..0c93d26 100644
+--- a/include/extension/Hoist.h
++++ b/include/extension/Hoist.h
+@@ -116,6 +116,12 @@ class HoistHandler {
+                          const std::map<int, Ct> &bs,
+                          const EvkMap<word> &evk_map,
+                          bool min_ks = false) const;
++
++  // ws5 overnight patch: a phase's shape, for timing it.
++  int NumGiantSteps() const { return static_cast<int>(hoist_pt_map_.size()); }
++  bool CanFuse(const Parameter<word> &param, const NPInfo &input_np) const {
++    return CanFuseBSGS(param, input_np);
++  }
+ };
+ 
+ }  // namespace cheddar
+diff --git a/include/extension/LinearTransform.h b/include/extension/LinearTransform.h
+index f5711a3..137b6b5 100644
+--- a/include/extension/LinearTransform.h
++++ b/include/extension/LinearTransform.h
+@@ -54,6 +54,9 @@ class LinearTransform {
+ 
+   void Evaluate(ConstContextPtr<word> context, Ct &res, const Ct &input,
+                 const EvkMap<word> &evk_map, bool min_ks = false) const;
++
++  // ws5 overnight patch.
++  const HoistHandler<word> &Hoist() const { return hoist_; }
+ };
+ 
+ }  // namespace cheddar
+\ No newline at end of file
+diff --git a/src/core/NTT.cu b/src/core/NTT.cu
+index 871649c..ab7a6d7 100644
+--- a/src/core/NTT.cu
++++ b/src/core/NTT.cu
+@@ -270,6 +270,11 @@ __global__ void NTTPhase1(
+     src_const_idx += src_const.extra_;
+   }
+   signed_word *dst_limb = dst + (y_idx << log_degree);
++  // ws5 overnight patch: blockIdx.z picks one of a batch of polynomials laid out back to back (NTTBatch); a
++  // launch with gridDim.z = 1 is unchanged.
++  const size_t batch_offset = static_cast<size_t>(blockIdx.z) * (static_cast<size_t>(gridDim.y) << log_degree);
++  src_limb += batch_offset;
++  dst_limb += batch_offset;
+   const word *w = twiddle_factors + (tw_y_idx << log_degree);
+ 
+   // Load first input
+@@ -378,6 +383,11 @@ __global__ void NTTPhase2(make_signed_t<word> *dst, const word *primes,
+     src_limb += src.extra_;
+   }
+   signed_word *dst_limb = dst + (y_idx << log_degree);
++  // ws5 overnight patch: blockIdx.z picks one of a batch of polynomials laid out back to back (NTTBatch); a
++  // launch with gridDim.z = 1 is unchanged.
++  const size_t batch_offset = static_cast<size_t>(blockIdx.z) * (static_cast<size_t>(gridDim.y) << log_degree);
++  src_limb += batch_offset;
++  dst_limb += batch_offset;
+   const word *w = twiddle_factors + (tw_y_idx << log_degree);
+   const word *w_msb = twiddle_factors_msb + (tw_y_idx * kMsbSize);
+ 
+@@ -663,6 +673,71 @@ void NTTHandler<word>::NTT(DvView<word> &dst, const NPInfo &np,
+   });
+ }
+ 
++template <typename word>
++void NTTHandler<word>::NTTBatch(word *data, const NPInfo &np, int count,
++                                bool montgomery_conversion /*= false*/) const {
++  using signed_word = make_signed_t<word>;
++  int log_degree = param_.log_degree_;
++  int num_q_primes = np.GetNumQ();
++  int q_size = num_q_primes * param_.degree_;
++  int num_total_primes = np.GetNumTotal();
++  AssertTrue(count >= 1, "NTTBatch: empty batch");
++
++  const word *primes = param_.GetPrimesPtr(np);
++  const signed_word *inv_primes = param_.GetInvPrimesPtr(np);
++  int ter_left = param_.GetMaxNumTer() - np.num_ter_;
++  int main_left = param_.GetMaxNumMain() - np.num_main_;
++
++  // unsafe conversion
++  auto dst_ptr = reinterpret_cast<signed_word *>(data);
++  InputPtrList<signed_word, 1> src_ptr_list;
++  src_ptr_list.ptrs_[0] = dst_ptr;
++  src_ptr_list.extra_ = 0;
++  (void) q_size;
++
++  const word *tw_ptr = twiddle_factors_.data() + ter_left * param_.degree_;
++  const word *tw_msb_ptr =
++      twiddle_factors_msb_.data() + ter_left * GetMsbSize();
++
++  // Phase 1
++  int block_dim = GetBlockDim(NTTType::NTT, Phase::Phase1);
++  int stage_merging = GetStageMerging(NTTType::NTT, Phase::Phase1);
++  dim3 grid_dim(param_.degree_ / (1 << stage_merging) / block_dim,
++                num_total_primes, count);
++  int shared_mem_size = block_dim * (1 << stage_merging) * sizeof(word);
++  constexpr_for<min_log_degree_, max_log_degree_ + 1>([&](auto j) {
++    if (log_degree != j) return;
++    if (montgomery_conversion) {
++      InputPtrList<word, 1> src_const_ptr_list;
++      src_const_ptr_list.ptrs_[0] = montgomery_converter_.data() + ter_left;
++      src_const_ptr_list.extra_ = main_left;
++      kernel::NTTPhase1<word, j><<<grid_dim, block_dim, shared_mem_size, gpu::stream()>>>(
++          dst_ptr, primes, inv_primes, tw_ptr, main_left, num_q_primes, 0, 0,
++          src_ptr_list, src_const_ptr_list);
++    } else {
++      kernel::NTTPhase1<word, j><<<grid_dim, block_dim, shared_mem_size, gpu::stream()>>>(
++          dst_ptr, primes, inv_primes, tw_ptr, main_left, num_q_primes, 0, 0,
++          src_ptr_list);
++    }
++  });
++
++  src_ptr_list.ptrs_[0] = dst_ptr;
++  src_ptr_list.extra_ = 0;
++
++  // Phase 2
++  block_dim = GetBlockDim(NTTType::NTT, Phase::Phase2);
++  stage_merging = GetStageMerging(NTTType::NTT, Phase::Phase2);
++  grid_dim =
++      dim3(param_.degree_ / (1 << stage_merging) / block_dim, num_total_primes, count);
++  shared_mem_size = block_dim * (1 << stage_merging) * sizeof(word);
++  constexpr_for<min_log_degree_, max_log_degree_ + 1>([&](auto j) {
++    if (log_degree != j) return;
++    kernel::NTTPhase2<word, j><<<grid_dim, block_dim, shared_mem_size, gpu::stream()>>>(
++        dst_ptr, primes, inv_primes, tw_ptr, tw_msb_ptr, main_left,
++        num_q_primes, 0, 0, src_ptr_list);
++  });
++}
++
+ template <typename word>
+ void NTTHandler<word>::INTT(DvView<word> &dst, const NPInfo &np,
+                             const DvConstView<word> &src,
+diff --git a/src/extension/BootContext.cpp b/src/extension/BootContext.cpp
+index 37aed08..57a6742 100644
+--- a/src/extension/BootContext.cpp
++++ b/src/extension/BootContext.cpp
+@@ -390,6 +390,57 @@ void BootContext<word>::Boot(Ct &res, const Ct &input,
+   res.SetScale(final_scale);
+ }
+ 
++template <typename word>
++void BootContext<word>::BootReal(Ct &res, const Ct &input,
++                                 const EvkMap<word> &evk_map,
++                                 bool min_ks) const {
++  int half_degree = this->param_.degree_ / 2;
++  int input_num_slots = input.GetNumSlots();
++  int num_slots = GetBootEnabledNumSlots(input_num_slots);
++  AssertTrue(boot_param_.stc_first_, "BootReal: StC-first only");
++  AssertTrue(eval_mod_ != nullptr, "EvalMod not prepared");
++
++  Ct main_ct;
++  int input_level = this->param_.NPToLevel(input.GetNP());
++  const int first_level = boot_param_.GetInputLevel();
++  AssertTrue(input_level >= first_level,
++             "BootReal: insufficient input levels for StC");
++  if (input_level > first_level) {
++    this->LevelDown(main_ct, input, first_level);
++    BootReal(res, main_ct, evk_map, min_ks);
++    return;
++  }
++
++  const Ct *working_ct = &input;
++  this->AssertSameScale(input, this->param_.GetScale(first_level));
++  if (input_num_slots != num_slots) {
++    this->Copy(main_ct, input);
++    main_ct.SetNumSlots(num_slots);
++    working_ct = &main_ct;
++  }
++  SlotToCoeff(main_ct, num_slots, *working_ct, evk_map, min_ks);
++
++  NPInfo min_np = this->param_.LevelToNP(-1);
++  AssertTrue(min_np.IsSubsetOf(main_ct.GetNP()), "BootReal: Invalid input NP");
++  this->MultUnsafe(main_ct, main_ct, scaleup_const_, -1);
++
++  ModUpToMax(main_ct, main_ct, evk_map);
++
++  main_ct.SetNumSlots(half_degree);
++  Trace(main_ct, num_slots, (half_degree / num_slots), main_ct, evk_map);
++  main_ct.SetNumSlots(num_slots);
++
++  CoeffToSlot(main_ct, num_slots, main_ct, evk_map, min_ks);
++
++  // Boot's real branch only: res = main_ct + conj(main_ct), then EvalMod.
++  main_ct.SetScale(eval_mod_->start_scale_);
++  this->HConjAdd(res, main_ct, main_ct, evk_map.GetConjugationKey());
++  EvaluateMod(res, res, evk_map.GetMultiplicationKey());
++
++  res.SetNumSlots(input_num_slots);
++  res.SetScale(this->param_.GetScale(boot_param_.GetEndLevel()));
++}
++
+ template <typename word>
+ void BootContext<word>::Trace(Ct &res, int start_rot_dist, int num_accum,
+                               const Ct &input,

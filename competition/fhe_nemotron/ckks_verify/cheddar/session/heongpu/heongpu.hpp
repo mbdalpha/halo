@@ -31,9 +31,11 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <memory>
@@ -202,15 +204,29 @@ struct Backend
     double graph_check_max_abs_diff = -1;
     bool use_hoist = true;
     long hoist_check_word_mismatches = -1;
+    // Every message the verifier encrypts is real, so a bootstrap runs BootReal (cheddar/patches/overnight.patch): the
+    // imaginary part's EvalMod is skipped (CHEDDAR_REAL_BOOT=0 runs Cheddar's Boot). check_real_boot compares the two
+    // on a real probe at setup and keeps Boot if BootReal's error is not within noise of Boot's.
+    bool real_boot = true;
+    double real_boot_max_abs_error = -1, full_boot_max_abs_error = -1;
     // Pre-encoded weight diagonals are allocated at their exact size with cudaMalloc, outside Cheddar's binning pool,
     // which rounds each block up to a size class and never returns it: the verifier sizes each run's diagonal budget
     // from free device memory, so the pool shrank it run by run (26.8, 22.2, 17.7 GiB over the three blocks).
     mutable rmm::mr::cuda_memory_resource exact;
 
     // primary: a backend on another device whose secret this one takes (a peer); null samples a new secret.
+    // phase prints a setup step of this device's backend to stderr with its seconds since construction began.
+    void phase(const char* what, double t0) const
+    {
+        std::fprintf(stderr, "[setup] device %d backend: %s (%.1f s)\n", device,
+                     what, (std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() - t0));
+        std::fflush(stderr);
+    }
+
     explicit Backend(const CKKSBootstrappingPreset& preset, const Backend* primary = nullptr)
     {
         cudaGetDevice(&device);
+        const double t0 = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         const nlohmann::json& j = preset.param;
         auto words = [&](const char* key) {
             std::vector<word> out;
@@ -243,16 +259,21 @@ struct Backend
         using Bins = rmm::mr::binning_memory_resource<rmm::mr::cuda_async_memory_resource>;
         if (auto* bins = dynamic_cast<Bins*>(rmm::mr::get_current_device_resource()))
             pool = bins->get_upstream()->pool_handle();
+        phase("context", t0);
         ui = primary ? std::make_unique<cheddar::UserInterface<word>>(ctx, *primary->ui)
                      : std::make_unique<cheddar::UserInterface<word>>(ctx);
+        phase("secret and basic keys", t0);
         slots = param->degree_ / 2;
         in_level = ctx->boot_param_.GetInputLevel();
         out_level = ctx->boot_param_.GetEndLevel();
         ctx->PrepareEvalMod();
         ctx->PrepareEvalSpecialFFT(slots);
+        phase("EvalMod and special FFT prepared", t0);
         cheddar::EvkRequest req;
         ctx->AddRequiredRotations(req, slots);
         ui->PrepareRotationKey(req);
+        cudaDeviceSynchronize();
+        phase("bootstrap rotation keys", t0);
         for (int l = 0; l <= param->max_level_; l++)
             level_primes.push_back(param->GetPrimeVector(param->LevelToNP(l)));
         enc = std::make_unique<GpuEncoder>(param->log_degree_);
@@ -261,9 +282,13 @@ struct Backend
         use_hoist = env_or("CHEDDAR_HOIST", "1") != "0";
         if (use_hoist)
             check_hoist();
+        real_boot = env_or("CHEDDAR_REAL_BOOT", "1") != "0";
+        if (real_boot)
+            check_real_boot();
         use_graph = env_or("CHEDDAR_BOOT_GRAPH", "1") != "0";
         if (use_graph)
             check_graph();
+        phase("encoder, rotation, hoist, real-bootstrap and graph checks", t0);
     }
 
     int level(const Ct& c) const { return param->NPToLevel(c.GetNP()); }
@@ -605,12 +630,20 @@ struct Backend
         use_hoist = mismatches == 0;
     }
 
+    void boot(Ct& out, const Ct& in) const
+    {
+        if (real_boot)
+            ctx->BootReal(out, in, ui->GetEvkMap());
+        else
+            ctx->Boot(out, in, ui->GetEvkMap());
+    }
+
     std::shared_ptr<const Ct> bootstrap(const Ct& c) const
     {
         auto out = std::make_shared<Ct>();
         if (!use_graph)
         {
-            ctx->Boot(*out, c, ui->GetEvkMap());
+            boot(*out, c);
             return out;
         }
         if (level(c) > in_level)
@@ -619,10 +652,10 @@ struct Backend
             ctx->Copy(g_in, c);
         if (!graph_ready)
         {
-            ctx->Boot(g_out, g_in, ui->GetEvkMap());
+            boot(g_out, g_in);
             graph.Capture([&] {
                 Ct tmp;
-                ctx->Boot(tmp, g_in, ui->GetEvkMap());
+                boot(tmp, g_in);
                 ctx->Copy(g_out, tmp);
             });
             graph_ready = true;
@@ -630,6 +663,31 @@ struct Backend
         graph.Launch();
         ctx->Copy(*out, g_out);
         return out;
+    }
+
+    // check_real_boot bootstraps a real probe at |m| <= 0.8 with Boot and with BootReal (no graph); BootReal stays on
+    // only if its max error is within 1.5x of Boot's (both are bounded by the EvalMod sine, ~3.3e-6 at 0.8).
+    void check_real_boot()
+    {
+        std::vector<double> probe(slots);
+        for (int i = 0; i < slots; i++)
+            probe[i] = 0.8 * std::sin(0.37 * i);
+        auto c = encrypt(probe);
+        auto err = [&](bool real) {
+            Ct out;
+            if (real)
+                ctx->BootReal(out, *at(c, in_level), ui->GetEvkMap());
+            else
+                ctx->Boot(out, *at(c, in_level), ui->GetEvkMap());
+            const std::vector<double> d = decrypt(out);
+            double e = 0;
+            for (int i = 0; i < slots; i++)
+                e = std::max(e, std::abs(d[i] - probe[i]));
+            return e;
+        };
+        full_boot_max_abs_error = err(false);
+        real_boot_max_abs_error = err(true);
+        real_boot = real_boot_max_abs_error < 1.5 * full_boot_max_abs_error;
     }
 
     // check_graph bootstraps one probe with and without the graph; a difference beyond noise turns the graph off.
@@ -875,6 +933,10 @@ template <Scheme S> nlohmann::json backend_details(const HESession<S>& session, 
             {"rotation_sign", b.rot_sign},
             {"gpu_encoder_max_abs_error", b.encoder_max_abs_error},
             {"gpu_decoder_max_abs_error", b.decoder_max_abs_error},
+            {"bootstrap_variant", b.real_boot ? "BootReal: one EvalMod, the real part only (every message is real)"
+                                              : "Boot: EvalMod of the real and the imaginary part"},
+            {"bootstrap_real_check", {{"boot_max_abs_error_at_0.8", b.full_boot_max_abs_error},
+                                      {"boot_real_max_abs_error_at_0.8", b.real_boot_max_abs_error}}},
             {"bootstrap_cuda_graph", b.use_graph},
             {"bootstrap_cuda_graph_check_max_abs_diff", b.graph_check_max_abs_diff},
             {"hoisted_rotations", b.use_hoist},

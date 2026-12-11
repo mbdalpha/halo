@@ -106,6 +106,8 @@ struct Timing
 {
     double encode_ms = 0, mac_ms = 0;
     long batches = 0;
+    // Giant steps whose diagonals a peer had encoded ahead (ws5_jit.cu's prefetch) and ones it encoded on demand.
+    long prefetch_hits = 0, prefetch_misses = 0;
 };
 
 // CheckResult compares the just-in-time path with HEonGPU's own: diagonal values against the host formula,
@@ -153,6 +155,12 @@ class Jit
     CheckResult check(const Matrix& m, const void* raw_host, Dtype t, long ld, const SlotMaps& maps, int baby, int first,
                       const std::vector<CT>& bab);
 
+    // begin_pass marks the start of a pass over the layers: the device's giant-step requests since the last mark become
+    // the sequence it encodes ahead in this pass (Cheddar's prefetch; nothing elsewhere).
+    void begin_pass();
+    // idle tells the device it has nothing queued: the prefetch encodes ahead now, not while products wait on the
+    // device (on a peer, its thread calls it between tasks).
+    void idle();
     Timing drain_timing();
     // scratch_bytes is the device memory of the encode buffers and tables.
     std::size_t scratch_bytes() const;

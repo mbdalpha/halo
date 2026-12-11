@@ -1,0 +1,49 @@
+{
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "levels": {
+    "bootstrap_input": 3,
+    "bootstrap_output": 18
+  },
+  "params": "bootparam_40_l18_stc_first_h192.json",
+  "reps": 10,
+  "setup_ms": 32085.846833000003,
+  "nvidia_smi": "NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB",
+  "cts": [
+    {
+      "bs": 8,
+      "fused": false,
+      "giant_steps": 2,
+      "gs": 2,
+      "level": 30,
+      "phase": 0,
+      "whole_ms": 2.1804100000008475
+    },
+    {
+      "bs": 8,
+      "fused": false,
+      "giant_steps": 2,
+      "gs": 2,
+      "level": 29,
+      "phase": 1,
+      "whole_ms": 2.0337220000001253
+    },
+    {
+      "bs": 8,
+      "fused": false,
+      "giant_steps": 4,
+      "gs": 4,
+      "level": 28,
+      "phase": 2,
+      "whole_ms": 2.997029999998631
+    },
+    {
+      "bs": 8,
+      "fused": false,
+      "giant_steps": 4,
+      "gs": 4,
+      "level": 27,
+      "phase": 3,
+      "whole_ms": 2.858790999998746
+    }
+  ]
+}

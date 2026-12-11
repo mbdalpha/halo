@@ -1,0 +1,22 @@
+[
+ {
+  "kind": "verify",
+  "binary": "current",
+  "timeout_s": 420,
+  "first_layer_s": 240,
+  "env": {
+   "WS5_PREFETCH_GB": "6"
+  },
+  "args": "--layers 0,1,2,3,4,5 --stack --attn-decode --compact-weights --student-context --model mbdalpha/nemotron-3-nano-4b-fhe --revision 028bf61efe95ac2543b7d01eaa7e7c9d4381da48 --boot-preset slim --correct-sites gated,cubic --cache-gb 0 --fixtures-from /fix/final-p3-42layer-gpu/fixtures_final-p3-42layer-gpu --gpus 2 --tag cheddar_overnight_smoke_2x_pf --online-repeats 3 --verifier-args '--primary-giants 0'"
+ },
+ {
+  "kind": "verify",
+  "binary": "current",
+  "timeout_s": 420,
+  "first_layer_s": 240,
+  "env": {
+   "WS5_PREFETCH_GB": "0"
+  },
+  "args": "--layers 0,1,2,3,4,5 --stack --attn-decode --compact-weights --student-context --model mbdalpha/nemotron-3-nano-4b-fhe --revision 028bf61efe95ac2543b7d01eaa7e7c9d4381da48 --boot-preset slim --correct-sites gated,cubic --cache-gb 0 --fixtures-from /fix/final-p3-42layer-gpu/fixtures_final-p3-42layer-gpu --gpus 2 --tag cheddar_overnight_smoke_2x_nopf --online-repeats 3"
+ }
+]

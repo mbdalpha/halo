@@ -90,6 +90,10 @@ CheckResult Jit::check(const Matrix&, const void*, Dtype, long, const SlotMaps&,
 
 Timing Jit::drain_timing() { return {}; }
 
+void Jit::begin_pass() {}
+
+void Jit::idle() {}
+
 std::size_t Jit::scratch_bytes() const { return 0; }
 
 // Peers of the stand-in are sessions on more CPU threads: a ciphertext is its slots, so adopt copies it as it is. The
