@@ -42,8 +42,8 @@ def main() -> None:
     report = {
         "checkpoint": str(ckpt),
         "class": type(model).__name__,
-        "missing_keys": info["missing_keys"],
-        "unexpected_keys": info["unexpected_keys"],
+        "missing_keys": sorted(info["missing_keys"]),
+        "unexpected_keys": sorted(info["unexpected_keys"]),
         "same_keys_as_base": set(trained) == set(base),
         "max_abs_weight_change": moved,
         "stock_logits_finite": bool(torch.isfinite(stock).all()),
