@@ -19,7 +19,8 @@ Norm designs (``norm:``) all evaluate a polynomial in the variance ``v`` with ``
   uniform in ``sqrt(v)`` up to ``max(v) (1 + norm_margin)``, so the normalized amplitude stays bounded across the whole
   observed range (an outlier is squashed, never amplified); then ``norm_newton`` bounded Newton steps.
 ``static:`` names norm sites (``schema.NORM_SITES``: ``mamba``, ``mlp``, ``attention`` pre-norms, ``group``, ``final``)
-that take ``static`` with no Newton step whatever ``norm:`` says, e.g. ``norm:soft,norm_newton:1,static:mlp+attention``.
+that take ``static`` with no Newton step whatever ``norm:`` says, e.g. ``norm:soft,norm_newton:1,static:mlp+attention``;
+``keep_soft:0+2`` leaves those layers' norms on the ``norm:`` design.
 Activations (``act:``) are ``lsq``, a least-squares fit on the observed inputs (what a linear layer after it sees as
 error), or ``cheb``, the uniform Chebyshev fit; both on ``[-B, B]``, ``B = max|x| (1 + act_margin)``, with
 ``relu2_margin`` and ``silu_margin`` overriding the margin per activation. Attention (``attn:``) is ``pow_exp``
@@ -40,6 +41,7 @@ import dataclasses
 import json
 import math
 import random
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -136,6 +138,8 @@ class CalibrationSpec:
     # norm sites (schema.NORM_SITES) that take the static design with no Newton step whatever ``norm`` says: degree 0,
     # folded into the next linear layer, so the norm costs no level and its input needs no refresh
     static: tuple[str, ...] = ()
+    # layers whose norms keep the ``norm`` design although their site is in ``static`` (+-joined indices)
+    keep_soft: tuple[int, ...] = ()
     prefix: int = 5
 
     @classmethod
@@ -149,6 +153,8 @@ class CalibrationSpec:
                 raise ValueError(f"unknown calibration key {key!r}; expected one of {sorted(fields)}")
             if key in ("exact", "static"):
                 values[key] = tuple(op for op in raw.split("+") if op)
+            elif key == "keep_soft":
+                values[key] = tuple(int(i) for i in raw.split("+") if i)
             else:
                 values[key] = type(getattr(cls(), key))(raw)
         spec = cls(**values)
@@ -371,7 +377,9 @@ class Calibration:
         self._check(mod, "input variance", v_enc)
         s = self.spec
         site = self.norm_site[id(mod)]
-        design, newton = ("static", 0) if site in s.static else (s.norm, s.norm_newton)
+        layer = re.search(r"\.layers\.(\d+)\.", self.names[id(mod)])
+        static = site in s.static and (layer is None or int(layer[1]) not in s.keep_soft)
+        design, newton = ("static", 0) if static else (s.norm, s.norm_newton)
         margin = s.group_margin if (mod.group_size is not None and s.group_margin >= 0) else s.norm_margin
         fits = [norm_poly(design, v_enc[:, g], deg=s.norm_deg, margin=margin, band=s.norm_band,
                           grid_weight=s.soft_grid) for g in range(groups)]

@@ -24,7 +24,7 @@ from competition.fhe_nemotron.seq_calibrate import (  # noqa: E402
 )
 from competition.fhe_nemotron import poly_ops  # noqa: E402
 from competition.fhe_nemotron.poly_ops import PlaintextPrefix  # noqa: E402
-from competition.fhe_nemotron.schema import eval_chebyshev_torch  # noqa: E402
+from competition.fhe_nemotron.schema import build_default_fhe_config, eval_chebyshev_torch  # noqa: E402
 from competition.fhe_nemotron.tests.test_poly_ops import _stock_nemotron_h, _StockNemotronHRMSNorm  # noqa: E402
 
 # (spec, CKKS levels of each norm): a static norm folds into the next layer; soft degree 7 + one Newton step is
@@ -335,6 +335,18 @@ class TestNormDesigns(unittest.TestCase):
         self.assertEqual(budget["final_norm_levels"], 7)
         with self.assertRaises(ValueError):
             CalibrationSpec.parse("static:mlp+bogus")
+
+    def test_keep_soft_exempts_a_layer_from_its_static_site(self) -> None:
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        first = min(int(k) for k, layer in build_default_fhe_config(model).layers.items() if layer.block_type == "mamba")
+        spec = CalibrationSpec.parse(f"norm:soft,norm_deg:7,norm_newton:1,static:group,keep_soft:{first},exact:attn")
+        ctrl, _ = calibrate_circuit(model, spec, ids, mask)
+        group = {k: layer["group_norm"] for k, layer in compute_ckks_budget(ctrl.config)["per_layer"].items()
+                 if "group_norm" in layer}
+        self.assertEqual(group.pop(str(first)), 7)
+        self.assertTrue(group)
+        self.assertEqual(set(group.values()), {0})
 
     def test_site_alpha_fits_a_tapered_norm_but_runs_it_at_its_own_alpha(self) -> None:
         """A norm mid-ramp is fitted (static: degree 0) while the calibration forward runs it at its own alpha, so

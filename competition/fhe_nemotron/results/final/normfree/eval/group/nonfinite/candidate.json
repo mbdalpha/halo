@@ -1,0 +1,40 @@
+{
+ "model": "/mnt/fhe/runs/ws2-normfree/train-group/checkpoint",
+ "revision": "",
+ "fhe_config": "/mnt/fhe/runs/ws2-normfree/train-group/calib/fhe_circuit_config_static.json",
+ "windows": 64,
+ "nonfinite": [
+  {
+   "id": "wikitext103:128",
+   "first_nonfinite": [
+    "model.layers.11.mixer.conv_silu (PolySiLU, mamba_silu, site None)"
+   ],
+   "worst_norm_excursions_x_domain": [
+    [
+     "model.layers.0.mixer.norm (group, deg 0)",
+     31.49
+    ],
+    [
+     "model.layers.4.mixer.norm (group, deg 0)",
+     3.03
+    ],
+    [
+     "model.layers.6.mixer.norm (group, deg 0)",
+     2.28
+    ],
+    [
+     "model.layers.2.mixer.norm (group, deg 0)",
+     1.76
+    ],
+    [
+     "model.layers.11.norm (mamba, deg 15)",
+     1.74
+    ],
+    [
+     "model.layers.7.mixer.norm (group, deg 0)",
+     1.52
+    ]
+   ]
+  }
+ ]
+}
