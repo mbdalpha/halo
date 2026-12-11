@@ -1,0 +1,1806 @@
+{
+ "what": "the 42-layer P3 single-token stack (fixtures /fix/final-p3-42layer-gpu, every earlier receipt's) through the plaintext stand-in (exact arithmetic, levels tracked), once with --op-sync 1 --drop-early 0 (the circuit before L2 and L3) and once with --op-sync 0 --drop-early 1; every decrypted layer output and carried state compared",
+ "runs": [
+  {
+   "name": "base",
+   "flags": "--op-sync 1 --drop-early 0",
+   "exit": 0,
+   "wall_s": 128.62725687026978,
+   "levels": [
+    {
+     "block": "stack_layer00_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer01_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer02_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer03_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer04_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer05_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer06_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer07_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer08_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer09_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer10_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer11_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer12_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       4
+      ],
+      [
+       "attn_w",
+       8
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer13_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer14_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer15_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer16_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer17_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       4
+      ],
+      [
+       "attn_w",
+       8
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer18_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer19_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer20_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer21_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer22_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer23_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer24_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       4
+      ],
+      [
+       "attn_w",
+       8
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer25_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer26_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer27_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer28_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer29_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer30_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer31_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer32_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       4
+      ],
+      [
+       "attn_w",
+       8
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer33_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer34_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer35_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer36_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer37_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer38_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer39_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer40_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       7
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer41_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "new",
+   "flags": "--op-sync 0 --drop-early 1",
+   "exit": 0,
+   "wall_s": 76.38650965690613,
+   "levels": [
+    {
+     "block": "stack_layer00_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer01_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer02_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer03_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer04_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer05_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer06_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer07_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer08_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer09_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer10_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer11_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer12_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer13_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer14_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer15_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer16_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer17_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer18_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer19_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer20_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer21_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer22_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer23_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer24_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer25_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer26_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer27_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer28_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer29_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer30_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer31_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer32_attention",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "q|k|v",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ],
+      [
+       "attn_w",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer33_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer34_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer35_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer36_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer37_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer38_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer39_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer40_mamba",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "act",
+       2
+      ],
+      [
+       "z|x|BC",
+       2
+      ],
+      [
+       "gated",
+       8
+      ]
+     ]
+    },
+    {
+     "block": "stack_layer41_mlp",
+     "min_levels_left": 0,
+     "output_levels_left": 3,
+     "refreshes": [
+      [
+       "input",
+       2
+      ],
+      [
+       "relu2",
+       2
+      ]
+     ]
+    }
+   ],
+   "vs_base": {
+    "layers": 84,
+    "max_abs_diff": 0.0,
+    "max_rel_l2_diff": 0.0
+   }
+  }
+ ]
+}

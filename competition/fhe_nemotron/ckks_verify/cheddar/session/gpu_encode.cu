@@ -54,8 +54,10 @@ __global__ void scatter(const double* values, const int* upos, const int* uneg, 
 // residues: coefficient k of prime j at dst[j * n + k]. A rounded coefficient below 2^52 in magnitude is reduced in
 // double arithmetic, exactly (q = floor(r / p) up to one, r - q p by fma, then one correction), which is several times
 // faster than 64-bit integer remainders on the GPU; larger ones take the integer path. Both give the same words.
+// A coefficient llrint cannot hold (|m| >= 2^63, or not finite) sets *overflow, which the host turns into an error
+// (GpuEncoder::check_overflow), and writes zeros in its place.
 __global__ void residues(const cufftDoubleComplex* x, int n, double scale_over_n, const word* primes,
-                         const double* inv_primes, int num_primes, word* dst)
+                         const double* inv_primes, int num_primes, word* dst, int* overflow)
 {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n)
@@ -65,6 +67,13 @@ __global__ void residues(const cufftDoubleComplex* x, int n, double scale_over_n
     double s, c;
     sincospi(static_cast<double>(k) / n, &s, &c);
     const double m = (x[k].x * c + x[k].y * s) * scale_over_n;
+    if (!(fabs(m) < 9223372036854775808.0))
+    {
+        *overflow = 1;
+        for (int j = 0; j < num_primes; j++)
+            dst[static_cast<size_t>(j) * n + k] = 0;
+        return;
+    }
     const long long r = llrint(m);
     if (inv_primes && r > -(1LL << 52) && r < (1LL << 52))
     {
@@ -169,6 +178,9 @@ struct GpuEncoder::Impl
     std::map<std::vector<word>, word*> primes;
     std::map<std::vector<word>, double*> inverses;
     bool double_residues = true;
+    // Set by residues when a coefficient overflows; mapped host memory, so the host reads it without a copy.
+    int* overflow = nullptr;
+    int* overflow_dev = nullptr;
 
     const double* device_inverses(const std::vector<word>& p)
     {
@@ -231,6 +243,9 @@ GpuEncoder::GpuEncoder(int log_degree) : impl_(std::make_unique<Impl>())
     check(cudaMemcpy(m.upos, upos.data(), m.slots * sizeof(int), cudaMemcpyHostToDevice), "copy");
     check(cudaMemcpy(m.uneg, uneg.data(), m.slots * sizeof(int), cudaMemcpyHostToDevice), "copy");
     check(cufftPlan1d(&m.plan, m.n, CUFFT_Z2Z, 1), "plan");
+    check(cudaHostAlloc(&m.overflow, sizeof(int), cudaHostAllocMapped | cudaHostAllocPortable), "host alloc");
+    *m.overflow = 0;
+    check(cudaHostGetDevicePointer(reinterpret_cast<void**>(&m.overflow_dev), m.overflow, 0), "device pointer");
     const char* d = std::getenv("WS5_DOUBLE_RESIDUES");
     m.double_residues = !(d && std::string(d) == "0");
 }
@@ -251,6 +266,7 @@ GpuEncoder::~GpuEncoder()
         cudaFree(d);
     for (auto& [p, d] : m.inverses)
         cudaFree(d);
+    cudaFreeHost(m.overflow);
 }
 
 void GpuEncoder::coefficients(const double* values, double scale, const std::vector<word>& primes, word* dst,
@@ -265,7 +281,7 @@ void GpuEncoder::coefficients(const double* values, double scale, const std::vec
     check(cufftExecZ2Z(m.plan, m.buf, m.buf, CUFFT_FORWARD), "fft");
     residues<<<(m.n + threads - 1) / threads, threads, 0, stream>>>(
         m.buf, m.n, scale / m.n, dp, m.double_residues ? m.device_inverses(primes) : nullptr,
-        static_cast<int>(primes.size()), dst);
+        static_cast<int>(primes.size()), dst, m.overflow_dev);
     check(cudaGetLastError(), "kernel");
 }
 
@@ -303,11 +319,18 @@ void GpuEncoder::coefficients_batch(const double* values, int count, double scal
     }
     residues<<<dim3((m.n + threads - 1) / threads, count), threads, 0, stream>>>(
         m.batch, m.n, scale / m.n, dp, m.double_residues ? m.device_inverses(primes) : nullptr,
-        static_cast<int>(primes.size()), dst);
+        static_cast<int>(primes.size()), dst, m.overflow_dev);
     check(cudaGetLastError(), "kernel");
 }
 
 void GpuEncoder::set_double_residues(bool on) { impl_->double_residues = on; }
+
+void GpuEncoder::check_overflow() const
+{
+    if (*static_cast<volatile int*>(impl_->overflow))
+        throw std::runtime_error("gpu_encode: a plaintext coefficient reached 2^63 in magnitude (or was not finite) "
+                                 "at its scale; the encode is invalid");
+}
 
 std::vector<double> GpuEncoder::slots(const word* src, double scale, const std::vector<word>& primes, cudaStream_t stream)
 {
@@ -329,6 +352,7 @@ std::vector<double> GpuEncoder::slots(const word* src, double scale, const std::
     std::vector<double> out(m.slots);
     check(cudaMemcpyAsync(out.data(), m.values, m.slots * sizeof(double), cudaMemcpyDeviceToHost, stream), "copy out");
     check(cudaStreamSynchronize(stream), "sync");
+    check_overflow();
     return out;
 }
 

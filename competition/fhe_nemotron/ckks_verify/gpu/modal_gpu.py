@@ -80,7 +80,7 @@ ws2_runs = modal.Volume.from_name("fhe-ws2-gate").read_only()
 # Without a token the private checkpoint loads from the hf-cache volume only.
 hf_secret = modal.Secret.from_dict({"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN")
                                    else {"HF_HUB_OFFLINE": "1"})
-app = modal.App("ws5-gpu", image=image)
+app = modal.App(os.environ.get("WS5_MODAL_APP", "ws5-gpu"), image=image)
 
 
 def _binary(name: str) -> Path:
@@ -172,6 +172,19 @@ def script(path: str, args: str = "") -> None:
     out = run_script.remote(path, args)
     print(f"[ledger] script {path}: cpu container {time.time() - t0:.0f} s")
     print(out)
+
+
+@app.function(cpu=1, timeout=300)
+def build_check() -> str:
+    """The image build compiled ws5_gpu_verify (with ws5_jit.cu) against HEonGPU; this lists the binaries, so a compile
+    check costs no GPU time."""
+    return subprocess.run("find /heongpu/build -type f -name 'ws5_*' -perm -u+x -exec ls -la {} +", shell=True,
+                          capture_output=True, text=True).stdout
+
+
+@app.local_entrypoint()
+def build() -> None:
+    print(build_check.remote())
 
 
 @app.function(cpu=4, memory=16384, timeout=1800)

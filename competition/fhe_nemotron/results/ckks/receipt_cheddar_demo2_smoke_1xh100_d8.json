@@ -1,0 +1,3739 @@
+{
+  "generated_at_utc": "2026-12-11T17:37:00+00:00",
+  "command": [
+    "multitoken.py",
+    "drive",
+    "--binary",
+    "/cheddar/build/ws5/cheddar/cheddar_verify",
+    "--out-dir",
+    "/tmp/ckks_out",
+    "--fixtures-dir",
+    "/fix/mt/demo2",
+    "--tag",
+    "cheddar_demo2_smoke_1xh100_d8",
+    "--steps",
+    "2",
+    "--gpus",
+    "1",
+    "--verifier-args",
+    "--decode-refresh-every 1 --op-sync 0"
+  ],
+  "verifier_command": [
+    "/cheddar/build/ws5/cheddar/cheddar_verify",
+    "--mode",
+    "stack",
+    "--fixtures",
+    "/fix/mt/demo2/stack_layer00_mamba.json,/fix/mt/demo2/stack_layer01_mlp.json,/fix/mt/demo2/stack_layer02_mamba.json,/fix/mt/demo2/stack_layer03_mlp.json,/fix/mt/demo2/stack_layer04_mamba.json,/fix/mt/demo2/stack_layer05_mlp.json,/fix/mt/demo2/stack_layer06_mamba.json,/fix/mt/demo2/stack_layer07_mamba.json,/fix/mt/demo2/stack_layer08_mlp.json,/fix/mt/demo2/stack_layer09_mamba.json,/fix/mt/demo2/stack_layer10_mlp.json,/fix/mt/demo2/stack_layer11_mamba.json,/fix/mt/demo2/stack_layer12_attention.json,/fix/mt/demo2/stack_layer13_mlp.json,/fix/mt/demo2/stack_layer14_mamba.json,/fix/mt/demo2/stack_layer15_mlp.json,/fix/mt/demo2/stack_layer16_mamba.json,/fix/mt/demo2/stack_layer17_attention.json,/fix/mt/demo2/stack_layer18_mlp.json,/fix/mt/demo2/stack_layer19_mamba.json,/fix/mt/demo2/stack_layer20_mlp.json,/fix/mt/demo2/stack_layer21_mamba.json,/fix/mt/demo2/stack_layer22_mlp.json,/fix/mt/demo2/stack_layer23_mamba.json,/fix/mt/demo2/stack_layer24_attention.json,/fix/mt/demo2/stack_layer25_mlp.json,/fix/mt/demo2/stack_layer26_mamba.json,/fix/mt/demo2/stack_layer27_mlp.json,/fix/mt/demo2/stack_layer28_mamba.json,/fix/mt/demo2/stack_layer29_mlp.json,/fix/mt/demo2/stack_layer30_mamba.json,/fix/mt/demo2/stack_layer31_mamba.json,/fix/mt/demo2/stack_layer32_attention.json,/fix/mt/demo2/stack_layer33_mlp.json,/fix/mt/demo2/stack_layer34_mamba.json,/fix/mt/demo2/stack_layer35_mamba.json,/fix/mt/demo2/stack_layer36_mamba.json,/fix/mt/demo2/stack_layer37_mlp.json,/fix/mt/demo2/stack_layer38_mamba.json,/fix/mt/demo2/stack_layer39_mlp.json,/fix/mt/demo2/stack_layer40_mamba.json,/fix/mt/demo2/stack_layer41_mlp.json",
+    "--out",
+    "/tmp/ckks_out/decode_cheddar_demo2_smoke_1xh100_d8/verifier_report.json",
+    "--decrypted-dir",
+    "/tmp/ckks_out/decode_cheddar_demo2_smoke_1xh100_d8",
+    "--decode-dir",
+    "/tmp/ckks_out/decode_cheddar_demo2_smoke_1xh100_d8",
+    "--decode-steps",
+    "2",
+    "--preset",
+    "slim",
+    "--correct-sites",
+    "gated,cubic",
+    "--cache-gb",
+    "0",
+    "--reserve-gb",
+    "12.0",
+    "--decode-refresh-every",
+    "1",
+    "--op-sync",
+    "0"
+  ],
+  "model": {
+    "id": "mbdalpha/nemotron-3-nano-4b-fhe",
+    "revision": "028bf61efe95ac2543b7d01eaa7e7c9d4381da48"
+  },
+  "circuit": {
+    "path": "/cfg/final-p3-fhe-circuit-config.json",
+    "sha256": "3d3fbc63c5d45ebefce5494f2cf6d8b50fdffc9892483444ddada6822c415f2c"
+  },
+  "prompt": {
+    "user": "A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.",
+    "chat_text": "<|im_start|>system\n<|im_end|>\n<|im_start|>user\nA train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.<|im_end|>\n<|im_start|>assistant\n<think></think>",
+    "token_ids": [
+      10,
+      25708,
+      1010,
+      11,
+      1010,
+      10,
+      3263,
+      1010,
+      1065,
+      10018,
+      55433,
+      1513,
+      1032,
+      1054,
+      1048,
+      4661,
+      1651,
+      12271,
+      1394,
+      1032,
+      1051,
+      7700,
+      1321,
+      2430,
+      1513,
+      1032,
+      1052,
+      1048,
+      4661,
+      1651,
+      12271,
+      1394,
+      1032,
+      1050,
+      7700,
+      1046,
+      3075,
+      4955,
+      3120,
+      1494,
+      10601,
+      1294,
+      3788,
+      1063,
+      3450,
+      1294,
+      2295,
+      4958,
+      35699,
+      1046,
+      11,
+      1010,
+      10,
+      1503,
+      19464,
+      1010,
+      12,
+      13
+    ],
+    "tokens": 58,
+    "public_prefix": 5,
+    "encrypted_prefill_tokens": 52
+  },
+  "execution": {
+    "encrypted": "every layer's input and output, the Mamba conv inputs and SSM states and the attention key/value cache, carried from step to step as ciphertexts: 42 layers per token, never decrypted between layers or between steps",
+    "client": "the client encrypts the public chat-template prefix's state (step 0), then each token's embedding row (its lookup is client-side, as in FHE LLM serving): the prompt's remaining tokens one per step (encrypted prefill, teacher-forced), then the top-1 of its decryption of layer 41's output under the circuit's polynomial final norm and lm_head in float64",
+    "state_refresh": "a step whose Mamba gated product reached its bootstrap with 0 levels left refreshes every Mamba layer's SSM state ciphertexts (bootstraps on the GPUs holding them) before the next step; that time is inside the step's server_s",
+    "reference": "every layer as the fixtures compute it (Mamba's polynomial single-token step from the carried state, attention's decode row over every earlier key), fp32, on the circuit student's own hidden states for the prompt's earlier positions and the chain's for the tokens fed after them (the rest of the prompt, teacher-forced, then its own top-1)",
+    "refresh_ranges": {
+      "source": "calibration",
+      "file": "/fix/mt/calib/calib_bounds.json",
+      "margin": 1.5,
+      "largest_trajectory_over_calibration": 2.188157305442604,
+      "trajectory_over_calibration_by_layer": {
+        "0": 1.0003663185747047,
+        "1": 1.0,
+        "2": 1.3307919649545732,
+        "3": 0.9841978187774122,
+        "4": 2.188157305442604,
+        "5": 1.0,
+        "6": 1.2235313186483492,
+        "7": 1.4055706738985123,
+        "8": 1.0,
+        "9": 1.0891365561895658,
+        "10": 0.9626323852589975,
+        "11": 1.1252982892511632,
+        "12": 1.0127298280181265,
+        "13": 0.9998829419689366,
+        "14": 1.2447965410619952,
+        "15": 0.9481150792583258,
+        "16": 1.0621545809917965,
+        "17": 1.0,
+        "18": 0.9668883687794037,
+        "19": 1.2788451624292405,
+        "20": 0.98549385778158,
+        "21": 1.1801053546092322,
+        "22": 0.9575062267633591,
+        "23": 1.380327298703152,
+        "24": 0.9391368874147943,
+        "25": 0.9319338517607525,
+        "26": 1.517181873175949,
+        "27": 1.016308421754997,
+        "28": 2.0705719571523598,
+        "29": 1.0,
+        "30": 1.1486749657618496,
+        "31": 1.0634784524555918,
+        "32": 0.8332211517433448,
+        "33": 0.7448503236769305,
+        "34": 1.1230973134186062,
+        "35": 1.1417612366144618,
+        "36": 1.0466622289546759,
+        "37": 0.9634018709433134,
+        "38": 1.1633375909165098,
+        "39": 0.9643012762048526,
+        "40": 1.1046606175027187,
+        "41": 1.0219273694960134
+      }
+    },
+    "step_wall_s": "server_s (eval + state refresh + decrypt; step 0 less the initial state encryption) + the client's head and embedding + the next input's encryption"
+  },
+  "backend": {
+    "bootstrap_input_level": 3,
+    "bootstrap_output_level": 18,
+    "corrected_sites": "gated,cubic",
+    "details": {
+      "bootstrap_cuda_graph": true,
+      "bootstrap_cuda_graph_check_max_abs_diff": 0.0,
+      "bootstrap_real_check": {
+        "boot_max_abs_error_at_0.8": 3.348860083352001e-06,
+        "boot_real_max_abs_error_at_0.8": 3.344284211670434e-06
+      },
+      "bootstrap_variant": "BootReal: one EvalMod, the real part only (every message is real)",
+      "dnum": 8,
+      "giant_steps": "fused, ElementWiseHandler::PAccum (cheddar/session/ws5_jit.cu)",
+      "gpu_decoder_max_abs_error": 5.222533516757721e-10,
+      "gpu_encoder_max_abs_error": 3.074132152652907e-10,
+      "hoist_check_word_mismatches": 0,
+      "hoisted_rotations": true,
+      "keygen_and_encryption": "Cheddar UserInterface (test-only randomness, as its README states)",
+      "log_message_ratio": 10,
+      "log_p": 216.97705479548944,
+      "log_pq": 1680.354976038951,
+      "log_q": 1463.3779212434615,
+      "params": "/cheddar-params/bootparam_40_l18_stc_first_h192_d8.json",
+      "requested_usable_levels": 14,
+      "rotation_sign": 1,
+      "security_basis": "log PQ 1680.354976 for N = 2^16 (the HE standard's 128-bit bound, 1772, assumes a uniform ternary secret); secret weight 192, sparse secret encapsulation weight 32 for bootstrapping; lattice-estimator results for the key and the encapsulation key per parameter file: results/ckks/security_estimate_<params>*.json",
+      "stc_first": true,
+      "word_bits": 32
+    },
+    "drop_early": true,
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "library": "Cheddar",
+    "log_n": 16.0,
+    "log_scale": 40.0,
+    "op_sync": false,
+    "preset": "slim(15)",
+    "secret_hamming_weight": 192,
+    "security": "Cheddar slim bootstrapping preset in a sec128 context",
+    "slots": 32768,
+    "sparse_secret_hamming_weight": 32,
+    "ssm_head_scales": true,
+    "usable_levels": 15
+  },
+  "self_check": {
+    "bootstrap_cubic_corrected_max_abs_error_at_0.8": 1.4958497226991163e-07,
+    "bootstrap_fit_by_input_level": [
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 15,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 14,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 13,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 12,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 11,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 10,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 9,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 8,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 7,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 6,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 5,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 4,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 3,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 2,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 1,
+        "max_abs_residual": 1.469848074364677e-07
+      },
+      {
+        "cubic": 6.279167638503042e-06,
+        "gain_minus_1": 1.4936134551390978e-09,
+        "levels_left": 0,
+        "max_abs_residual": 1.469848074364677e-07
+      }
+    ],
+    "bootstrap_max_abs_error_at_0.1": 1.5832759008016506e-07,
+    "bootstrap_max_abs_error_at_0.8": 3.343182857218352e-06,
+    "bootstrap_ms_first_call": 18.180718000003253,
+    "bootstrap_rms_error_at_0.8": 1.7966966841875917e-06,
+    "encode_and_ptmul_ms_mean_of_20": 0.1392235500003153,
+    "levels_left_after_bootstrap": 15,
+    "levels_left_fresh_encryption": 15,
+    "rotate_left_max_abs_error": 1.3213406341305856e-08,
+    "sine_c": 6.27492548693934e-06
+  },
+  "multi_gpu": {},
+  "jit_check": [
+    {
+      "ciphertext_word_mismatches": 0,
+      "ciphertext_words_compared": 3407872,
+      "depth": [
+        0
+      ],
+      "matrix": "stack_layer00_mamba:in_proj",
+      "plaintext_word_mismatches": 0,
+      "plaintext_words_compared": 109051904,
+      "value_mismatches": 0,
+      "values_compared": 2097152
+    },
+    {
+      "ciphertext_word_mismatches": 0,
+      "ciphertext_words_compared": 2228224,
+      "depth": [
+        7
+      ],
+      "matrix": "stack_layer00_mamba:in_proj",
+      "plaintext_word_mismatches": 0,
+      "plaintext_words_compared": 71303168,
+      "value_mismatches": 0,
+      "values_compared": 2097152
+    }
+  ],
+  "host": {
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.39",
+    "runner": "Modal container gpu=H100! (NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=8"
+  },
+  "setup": {
+    "prime": {
+      "ms": 40622.12696399998,
+      "note": "the real token, untimed: generates the Galois keys, records matvec depths and state levels",
+      "total_ms": 17595.429776000004
+    },
+    "input_encrypt_ms": 1344.7620539999916,
+    "weights": {
+      "device_gib": 5.929134368896484,
+      "matrices": 84,
+      "matrices_by_dtype": {
+        "bf16": 84
+      },
+      "upload_ms": 18763.902025999996
+    },
+    "constants": {
+      "cache": true,
+      "devices": [
+        {
+          "budget_gib": 20.2120361328125,
+          "budget_spent": true,
+          "gib": 20.207763671875,
+          "plaintexts": 3983,
+          "rank": 0
+        }
+      ],
+      "lazy_block_series": 63,
+      "lazy_block_vectors": 84
+    },
+    "memory_after_decode": {
+      "device_free_gib": 4.7139892578125,
+      "device_total_gib": 79.19146728515625,
+      "pool_free_gib": 0.0,
+      "pool_used_gib": 0.0
+    },
+    "keygen_ms": 77208.751686
+  },
+  "summary": {
+    "prompt": "A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.",
+    "steps": 2,
+    "encrypted_prefill_steps": 2,
+    "generated_tokens": 0,
+    "exact_token_match": "0/0",
+    "top5_same_order": "0/0",
+    "prefill_top1_agree": "2/2",
+    "prefill_top5_same_order": "2/2",
+    "refresh_bounds": "calibration",
+    "decrypted_text": "",
+    "pytorch_p3_chain_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+    "circuit_student_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+    "stock_text": "The train travels 180 km at 60 km/h for 3 hours. It then travels 80 km at 40 km/h for 2 hours. In total, it covers 260 km.<|im_end|>",
+    "state_refresh_after_steps": [
+      0,
+      1
+    ],
+    "before_refresh": {
+      "steps": [
+        0,
+        0
+      ],
+      "max_kl": 1.3031187732045718e-09,
+      "max_layer41_rel_l2": 0.0001793430421377953,
+      "mean_layer41_rel_l2": 0.0001793430421377953,
+      "top1_agree": 1,
+      "top5_same_order": 1
+    },
+    "after_refresh": {
+      "steps": [
+        1,
+        1
+      ],
+      "max_kl": 1.1097977344900176e-08,
+      "max_layer41_rel_l2": 0.00021274925084617077,
+      "mean_layer41_rel_l2": 0.00021274925084617077,
+      "top1_agree": 1,
+      "top5_same_order": 1
+    },
+    "max_kl": 1.1097977344900176e-08,
+    "max_layer41_rel_l2": 0.00021274925084617077,
+    "generation_wall_s": 49.907738213362535,
+    "sum_step_wall_s": 49.90621298311167,
+    "mean_s_per_token": 24.953106491555836,
+    "mean_tok_per_s": 0.040075170614063675,
+    "initial_state_encrypt_s": 23.166021233000006
+  },
+  "steps": [
+    {
+      "step": 0,
+      "phase": "prefill",
+      "fed_token_id": 3263,
+      "decrypted_token_id": 1010,
+      "decrypted_token": "\n",
+      "decrypted_top5": [
+        1010,
+        11,
+        1267,
+        1885,
+        1561
+      ],
+      "decrypted_top5_tokens": [
+        "\n",
+        "<|im_end|>",
+        "\n\n",
+        "</",
+        ">\n"
+      ],
+      "state_refreshed": true,
+      "state_levels_left": 9,
+      "server_s": 47.66308010600001,
+      "eval_s": 12.796508532000008,
+      "state_refresh_s": 11.699909853999998,
+      "decrypt_s": 0.00044517999998060985,
+      "state_s": 23.166021233000006,
+      "next_input_encrypt_s": 0.034261532999982594,
+      "client_head_s": 0.29247355461120605,
+      "bootstraps": 170.0,
+      "state_refresh_bootstraps": 630.0,
+      "step_wall_s": 24.82379396061119,
+      "pytorch_p3_token_id": 1010,
+      "pytorch_p3_token": "\n",
+      "pytorch_p3_top5": [
+        1010,
+        11,
+        1267,
+        1885,
+        1561
+      ],
+      "top1_agree": true,
+      "top5_same_order": true,
+      "kl_div": 1.3031187732045718e-09,
+      "layer41_rel_l2": 0.0001793430421377953,
+      "logits_rel_l2": 0.00012186024916442041,
+      "head_vs_torch_logits_max_abs": 1.6450327437578238e-05,
+      "pytorch_top1_margin": 3.4540051584989584
+    },
+    {
+      "step": 1,
+      "phase": "prefill",
+      "fed_token_id": 1010,
+      "decrypted_token_id": 1010,
+      "decrypted_token": "\n",
+      "decrypted_top5": [
+        1010,
+        11,
+        1044,
+        1561,
+        1885
+      ],
+      "decrypted_top5_tokens": [
+        "\n",
+        "<|im_end|>",
+        ",",
+        ">\n",
+        "</"
+      ],
+      "state_refreshed": true,
+      "state_levels_left": 9,
+      "server_s": 25.031533821999997,
+      "eval_s": 13.264667746999999,
+      "state_refresh_s": 11.707704079999996,
+      "decrypt_s": 0.0004239629999792669,
+      "state_s": 0.05851626199999009,
+      "next_input_encrypt_s": 0.0,
+      "client_head_s": 0.05088520050048828,
+      "bootstraps": 170.0,
+      "state_refresh_bootstraps": 630.0,
+      "step_wall_s": 25.082419022500485,
+      "pytorch_p3_token_id": 1010,
+      "pytorch_p3_token": "\n",
+      "pytorch_p3_top5": [
+        1010,
+        11,
+        1044,
+        1561,
+        1885
+      ],
+      "top1_agree": true,
+      "top5_same_order": true,
+      "kl_div": 1.1097977344900176e-08,
+      "layer41_rel_l2": 0.00021274925084617077,
+      "logits_rel_l2": 0.00012866355090577797,
+      "head_vs_torch_logits_max_abs": 1.7023323038323213e-05,
+      "pytorch_top1_margin": 2.9671399682622805
+    }
+  ],
+  "decode_server": [
+    {
+      "bootstraps": 170.0,
+      "decrypt_ms": 0.44517999998060986,
+      "eval_ms": 12796.508532000007,
+      "layers": [
+        {
+          "block_name": "stack_layer00_mamba",
+          "bootstraps": 4.0,
+          "eval_ms": 348.99879599999986,
+          "state_refresh_ms": 556.9809620000015
+        },
+        {
+          "block_name": "stack_layer01_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 187.27817700000014
+        },
+        {
+          "block_name": "stack_layer02_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 378.989407999994,
+          "state_refresh_ms": 557.4071500000136
+        },
+        {
+          "block_name": "stack_layer03_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 189.10815799998818
+        },
+        {
+          "block_name": "stack_layer04_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 379.59753299999284,
+          "state_refresh_ms": 557.1713570000138
+        },
+        {
+          "block_name": "stack_layer05_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.38071199998376
+        },
+        {
+          "block_name": "stack_layer06_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 380.38429899999755,
+          "state_refresh_ms": 557.2679650000064
+        },
+        {
+          "block_name": "stack_layer07_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 376.14041999998153,
+          "state_refresh_ms": 557.4102249999996
+        },
+        {
+          "block_name": "stack_layer08_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.59305500000482
+        },
+        {
+          "block_name": "stack_layer09_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 379.96325500000967,
+          "state_refresh_ms": 557.1109360000119
+        },
+        {
+          "block_name": "stack_layer10_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.59593499999028
+        },
+        {
+          "block_name": "stack_layer11_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 379.84568900000886,
+          "state_refresh_ms": 557.057415999996
+        },
+        {
+          "block_name": "stack_layer12_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 382.99663199999486
+        },
+        {
+          "block_name": "stack_layer13_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 182.9155080000055
+        },
+        {
+          "block_name": "stack_layer14_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 379.32883300000685,
+          "state_refresh_ms": 557.2182949999988
+        },
+        {
+          "block_name": "stack_layer15_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.65180699998746
+        },
+        {
+          "block_name": "stack_layer16_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 380.3803959999932,
+          "state_refresh_ms": 557.0407970000233
+        },
+        {
+          "block_name": "stack_layer17_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 382.85860099998536
+        },
+        {
+          "block_name": "stack_layer18_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 182.96572700000252
+        },
+        {
+          "block_name": "stack_layer19_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 380.0385200000019,
+          "state_refresh_ms": 557.063571000006
+        },
+        {
+          "block_name": "stack_layer20_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.49850400001742
+        },
+        {
+          "block_name": "stack_layer21_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 379.8486490000214,
+          "state_refresh_ms": 556.7384730000049
+        },
+        {
+          "block_name": "stack_layer22_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.50369700000738
+        },
+        {
+          "block_name": "stack_layer23_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 379.7937230000098,
+          "state_refresh_ms": 556.8879709999892
+        },
+        {
+          "block_name": "stack_layer24_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 383.60215000002063
+        },
+        {
+          "block_name": "stack_layer25_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 183.1134360000142
+        },
+        {
+          "block_name": "stack_layer26_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 379.97982399998,
+          "state_refresh_ms": 557.1716259999957
+        },
+        {
+          "block_name": "stack_layer27_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.42533800000092
+        },
+        {
+          "block_name": "stack_layer28_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 387.46925000002375,
+          "state_refresh_ms": 556.8209769999958
+        },
+        {
+          "block_name": "stack_layer29_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.65419500001008
+        },
+        {
+          "block_name": "stack_layer30_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 389.4717539999983,
+          "state_refresh_ms": 557.1466479999945
+        },
+        {
+          "block_name": "stack_layer31_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 385.5605970000033,
+          "state_refresh_ms": 557.0958430000173
+        },
+        {
+          "block_name": "stack_layer32_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 388.806007999985
+        },
+        {
+          "block_name": "stack_layer33_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 183.21573900000658
+        },
+        {
+          "block_name": "stack_layer34_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 389.27627999999095,
+          "state_refresh_ms": 557.1001530000067
+        },
+        {
+          "block_name": "stack_layer35_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 386.1295130000217,
+          "state_refresh_ms": 557.1987460000091
+        },
+        {
+          "block_name": "stack_layer36_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 385.3056510000024,
+          "state_refresh_ms": 556.9203760000237
+        },
+        {
+          "block_name": "stack_layer37_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.5860419999808
+        },
+        {
+          "block_name": "stack_layer38_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 389.59906699997373,
+          "state_refresh_ms": 557.0789709999808
+        },
+        {
+          "block_name": "stack_layer39_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.74654299998656
+        },
+        {
+          "block_name": "stack_layer40_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 389.8775719999976,
+          "state_refresh_ms": 556.9426040000108
+        },
+        {
+          "block_name": "stack_layer41_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.5240379999741
+        }
+      ],
+      "next_input_encrypt_ms": 34.26153299998259,
+      "pool_peak_gib": 0.0,
+      "server_ms": 47663.08010600001,
+      "state_from": "the fixtures' prefill state, encrypted now",
+      "state_levels_left": 9,
+      "state_ms": 23166.021233000007,
+      "state_refresh_bootstraps": 630.0,
+      "state_refresh_ms": 11699.909853999998,
+      "state_refreshed": true,
+      "step": 0
+    },
+    {
+      "bootstraps": 170.0,
+      "decrypt_ms": 0.4239629999792669,
+      "eval_ms": 13264.667747,
+      "layers": [
+        {
+          "block_name": "stack_layer00_mamba",
+          "bootstraps": 4.0,
+          "eval_ms": 353.77595399998245,
+          "state_refresh_ms": 557.7137839999923
+        },
+        {
+          "block_name": "stack_layer01_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 187.34928399999626
+        },
+        {
+          "block_name": "stack_layer02_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 385.17239799999516,
+          "state_refresh_ms": 557.6008969999966
+        },
+        {
+          "block_name": "stack_layer03_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.66921699998784
+        },
+        {
+          "block_name": "stack_layer04_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 395.30952499998966,
+          "state_refresh_ms": 557.7109219999984
+        },
+        {
+          "block_name": "stack_layer05_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.48802799999248
+        },
+        {
+          "block_name": "stack_layer06_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 395.2944680000073,
+          "state_refresh_ms": 557.7785220000078
+        },
+        {
+          "block_name": "stack_layer07_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 401.1471249999886,
+          "state_refresh_ms": 556.8123720000149
+        },
+        {
+          "block_name": "stack_layer08_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 202.32283800002187
+        },
+        {
+          "block_name": "stack_layer09_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 424.526721000002,
+          "state_refresh_ms": 557.1516719999781
+        },
+        {
+          "block_name": "stack_layer10_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 203.00839499998256
+        },
+        {
+          "block_name": "stack_layer11_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 422.15200000000186,
+          "state_refresh_ms": 556.8948540000129
+        },
+        {
+          "block_name": "stack_layer12_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 566.3682670000126
+        },
+        {
+          "block_name": "stack_layer13_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 183.88894800000708
+        },
+        {
+          "block_name": "stack_layer14_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 387.338036000001,
+          "state_refresh_ms": 557.2675240000244
+        },
+        {
+          "block_name": "stack_layer15_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 190.01959199999692
+        },
+        {
+          "block_name": "stack_layer16_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 390.53244800001266,
+          "state_refresh_ms": 558.0599639999855
+        },
+        {
+          "block_name": "stack_layer17_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 385.373385999992
+        },
+        {
+          "block_name": "stack_layer18_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 184.51999600001727
+        },
+        {
+          "block_name": "stack_layer19_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 387.41502300000866,
+          "state_refresh_ms": 557.6824729999935
+        },
+        {
+          "block_name": "stack_layer20_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.9775929999887
+        },
+        {
+          "block_name": "stack_layer21_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 386.26037400000496,
+          "state_refresh_ms": 557.8439939999953
+        },
+        {
+          "block_name": "stack_layer22_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 189.14322999998694
+        },
+        {
+          "block_name": "stack_layer23_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 386.1635379999934,
+          "state_refresh_ms": 557.6327159999928
+        },
+        {
+          "block_name": "stack_layer24_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 383.52100300000166
+        },
+        {
+          "block_name": "stack_layer25_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 183.49736500001745
+        },
+        {
+          "block_name": "stack_layer26_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 384.53727999998955,
+          "state_refresh_ms": 557.2525559999922
+        },
+        {
+          "block_name": "stack_layer27_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.97025700000813
+        },
+        {
+          "block_name": "stack_layer28_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 393.7740679999988,
+          "state_refresh_ms": 557.0100589999929
+        },
+        {
+          "block_name": "stack_layer29_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.96283899998525
+        },
+        {
+          "block_name": "stack_layer30_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 395.4116919999942,
+          "state_refresh_ms": 556.9005929999985
+        },
+        {
+          "block_name": "stack_layer31_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 391.9744869999995,
+          "state_refresh_ms": 556.8782650000066
+        },
+        {
+          "block_name": "stack_layer32_attention",
+          "bootstraps": 8.0,
+          "eval_ms": 388.9146640000108
+        },
+        {
+          "block_name": "stack_layer33_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 183.157435000001
+        },
+        {
+          "block_name": "stack_layer34_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 395.6764559999865,
+          "state_refresh_ms": 557.1707290000049
+        },
+        {
+          "block_name": "stack_layer35_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 391.78830399998697,
+          "state_refresh_ms": 557.6590449999785
+        },
+        {
+          "block_name": "stack_layer36_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 391.9827720000176,
+          "state_refresh_ms": 557.6899440000125
+        },
+        {
+          "block_name": "stack_layer37_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.4402949999785
+        },
+        {
+          "block_name": "stack_layer38_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 395.6893379999965,
+          "state_refresh_ms": 557.9115769999917
+        },
+        {
+          "block_name": "stack_layer39_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.87101600001915
+        },
+        {
+          "block_name": "stack_layer40_mamba",
+          "bootstraps": 5.0,
+          "eval_ms": 395.5931480000145,
+          "state_refresh_ms": 557.8845309999888
+        },
+        {
+          "block_name": "stack_layer41_mlp",
+          "bootstraps": 2.0,
+          "eval_ms": 188.85096599999815
+        }
+      ],
+      "pool_peak_gib": 0.0,
+      "server_ms": 25031.533821999998,
+      "state_from": "the previous step",
+      "state_levels_left": 9,
+      "state_ms": 58.51626199999009,
+      "state_refresh_bootstraps": 630.0,
+      "state_refresh_ms": 11707.704079999996,
+      "state_refreshed": true,
+      "step": 1
+    }
+  ],
+  "references": {
+    "chain": {
+      "tokens": [
+        3263,
+        1010,
+        1065,
+        10018,
+        55433,
+        1513,
+        1032,
+        1054,
+        1048,
+        4661,
+        1651,
+        12271,
+        1394,
+        1032,
+        1051,
+        7700,
+        1321,
+        2430,
+        1513,
+        1032,
+        1052,
+        1048,
+        4661,
+        1651,
+        12271,
+        1394,
+        1032,
+        1050,
+        7700,
+        1046,
+        3075,
+        4955,
+        3120,
+        1494,
+        10601,
+        1294,
+        3788,
+        1063,
+        3450,
+        1294,
+        2295,
+        4958,
+        35699,
+        1046,
+        11,
+        1010,
+        10,
+        1503,
+        19464,
+        1010,
+        12,
+        13,
+        1784,
+        10018,
+        55433,
+        1032,
+        1049,
+        1056,
+        1048,
+        4661,
+        1294,
+        1278,
+        2158,
+        1032,
+        1051,
+        7700,
+        1046,
+        2157,
+        55433,
+        1032,
+        1056,
+        1048,
+        4661,
+        1294,
+        1278,
+        4275,
+        1032,
+        1050,
+        7700,
+        1046,
+        1656,
+        3788,
+        1044,
+        1494,
+        55433,
+        1032,
+        1050,
+        1054,
+        1048,
+        4661,
+        1046,
+        11
+      ],
+      "text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+      "top10": [
+        {
+          "ids": [
+            1010,
+            11,
+            1267,
+            1885,
+            1561,
+            1319,
+            1032,
+            1312,
+            1050,
+            4468
+          ],
+          "logits": [
+            19.88849639892578,
+            16.434494018554688,
+            10.734495162963867,
+            10.230438232421875,
+            10.081582069396973,
+            9.521766662597656,
+            9.240484237670898,
+            8.296302795410156,
+            7.967655181884766,
+            7.796841621398926
+          ]
+        },
+        {
+          "ids": [
+            1010,
+            11,
+            1044,
+            1561,
+            1885,
+            1319,
+            1267,
+            1395,
+            1050,
+            1317
+          ],
+          "logits": [
+            16.783815383911133,
+            13.81668472290039,
+            10.928068161010742,
+            10.778602600097656,
+            10.357484817504883,
+            9.926539421081543,
+            9.285613059997559,
+            9.211694717407227,
+            8.783683776855469,
+            8.33863639831543
+          ]
+        },
+        {
+          "ids": [
+            1073,
+            36296,
+            1784,
+            1785,
+            1065,
+            7493,
+            12598,
+            18746,
+            7801,
+            11
+          ],
+          "logits": [
+            14.949087142944336,
+            13.698095321655273,
+            13.284292221069336,
+            13.067723274230957,
+            13.061119079589844,
+            13.001968383789062,
+            12.900346755981445,
+            12.870306015014648,
+            12.74231243133545,
+            12.687604904174805
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            3330,
+            1894,
+            2965,
+            6580,
+            53143,
+            10385,
+            3709,
+            6165,
+            66136
+          ],
+          "logits": [
+            10.48536205291748,
+            9.680765151977539,
+            9.640798568725586,
+            9.615985870361328,
+            9.501392364501953,
+            9.28712272644043,
+            8.931275367736816,
+            8.865808486938477,
+            8.604681968688965,
+            8.604331970214844
+          ]
+        },
+        {
+          "ids": [
+            15786,
+            1395,
+            55433,
+            39924,
+            1934,
+            7566,
+            1307,
+            9161,
+            22405,
+            52412
+          ],
+          "logits": [
+            13.718988418579102,
+            13.474933624267578,
+            13.289926528930664,
+            12.469792366027832,
+            12.102470397949219,
+            11.74996566772461,
+            11.714176177978516,
+            11.597660064697266,
+            11.397436141967773,
+            11.245277404785156
+          ]
+        },
+        {
+          "ids": [
+            1513,
+            1562,
+            1032,
+            1261,
+            4837,
+            2396,
+            1408,
+            1454,
+            3879,
+            2645
+          ],
+          "logits": [
+            18.762653350830078,
+            17.9796085357666,
+            17.332698822021484,
+            15.940207481384277,
+            15.541892051696777,
+            15.496707916259766,
+            14.740642547607422,
+            14.47439956665039,
+            14.192510604858398,
+            14.035898208618164
+          ]
+        },
+        {
+          "ids": [
+            1261,
+            1032,
+            1420,
+            8278,
+            8115,
+            1278,
+            1659,
+            6931,
+            44928,
+            2801
+          ],
+          "logits": [
+            20.030948638916016,
+            19.73769760131836,
+            17.172895431518555,
+            17.07736587524414,
+            15.921431541442871,
+            14.81869125366211,
+            14.514596939086914,
+            14.165182113647461,
+            13.949422836303711,
+            13.846945762634277
+          ]
+        },
+        {
+          "ids": [
+            1054,
+            1049,
+            1056,
+            1050,
+            1051,
+            1053,
+            1055,
+            1057,
+            1052,
+            1048
+          ],
+          "logits": [
+            17.998050689697266,
+            17.49369239807129,
+            17.24843978881836,
+            16.13905906677246,
+            16.02675437927246,
+            16.000194549560547,
+            15.918697357177734,
+            15.873322486877441,
+            15.716581344604492,
+            12.920379638671875
+          ]
+        },
+        {
+          "ids": [
+            1048,
+            1053,
+            1051,
+            1054,
+            1052,
+            1056,
+            4661,
+            1050,
+            1055,
+            1283
+          ],
+          "logits": [
+            21.30055046081543,
+            17.679887771606445,
+            15.783056259155273,
+            15.660611152648926,
+            15.203219413757324,
+            15.145999908447266,
+            15.113073348999023,
+            14.516353607177734,
+            14.005585670471191,
+            13.618424415588379
+          ]
+        },
+        {
+          "ids": [
+            4661,
+            35223,
+            14079,
+            1283,
+            70045,
+            12055,
+            1048,
+            59199,
+            33184,
+            1409
+          ],
+          "logits": [
+            19.00243377685547,
+            16.806493759155273,
+            16.643604278564453,
+            14.607033729553223,
+            14.396102905273438,
+            14.308063507080078,
+            14.1810302734375,
+            13.80648136138916,
+            13.681930541992188,
+            13.640335083007812
+          ]
+        },
+        {
+          "ids": [
+            10383,
+            1651,
+            1723,
+            1047,
+            3826,
+            11,
+            37935,
+            1104,
+            1987,
+            27878
+          ],
+          "logits": [
+            21.946128845214844,
+            16.610748291015625,
+            16.58161163330078,
+            16.39373016357422,
+            13.972831726074219,
+            12.698149681091309,
+            12.633251190185547,
+            12.418889999389648,
+            12.253620147705078,
+            12.23824405670166
+          ]
+        },
+        {
+          "ids": [
+            12271,
+            14400,
+            2667,
+            1032,
+            32157,
+            11,
+            4661,
+            3950,
+            1310,
+            1010
+          ],
+          "logits": [
+            20.929365158081055,
+            15.993385314941406,
+            13.580702781677246,
+            13.516974449157715,
+            12.957328796386719,
+            12.507243156433105,
+            12.115835189819336,
+            12.106916427612305,
+            11.703274726867676,
+            11.675928115844727
+          ]
+        },
+        {
+          "ids": [
+            1046,
+            1321,
+            1044,
+            1394,
+            1408,
+            1562,
+            11,
+            1294,
+            7858,
+            1454
+          ],
+          "logits": [
+            19.48979949951172,
+            17.723913192749023,
+            17.561248779296875,
+            16.671764373779297,
+            15.443143844604492,
+            15.324437141418457,
+            14.38078498840332,
+            14.340813636779785,
+            14.130803108215332,
+            13.979574203491211
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            1278,
+            1261,
+            2295,
+            1420,
+            1925,
+            6420,
+            3300,
+            2269,
+            10693
+          ],
+          "logits": [
+            20.680633544921875,
+            19.201114654541016,
+            18.0524959564209,
+            16.018651962280273,
+            15.940019607543945,
+            15.557923316955566,
+            15.507246971130371,
+            14.383037567138672,
+            14.371282577514648,
+            14.265728950500488
+          ]
+        },
+        {
+          "ids": [
+            1050,
+            1051,
+            1049,
+            1052,
+            1053,
+            1054,
+            1056,
+            1057,
+            1055,
+            1048
+          ],
+          "logits": [
+            20.865001678466797,
+            19.739625930786133,
+            18.901500701904297,
+            18.795578002929688,
+            18.15897560119629,
+            16.174501419067383,
+            15.778672218322754,
+            15.559877395629883,
+            15.478174209594727,
+            15.206314086914062
+          ]
+        },
+        {
+          "ids": [
+            7700,
+            1048,
+            1046,
+            1054,
+            7334,
+            1047,
+            1053,
+            12271,
+            1310,
+            11
+          ],
+          "logits": [
+            19.53973388671875,
+            18.052757263183594,
+            15.666631698608398,
+            13.82944107055664,
+            13.54294204711914,
+            13.523561477661133,
+            13.413236618041992,
+            13.257583618164062,
+            12.76944351196289,
+            12.744088172912598
+          ]
+        },
+        {
+          "ids": [
+            1046,
+            1044,
+            1321,
+            11,
+            11521,
+            1626,
+            1059,
+            2767,
+            1513,
+            3816
+          ],
+          "logits": [
+            20.87749481201172,
+            19.16817855834961,
+            17.99650001525879,
+            15.784477233886719,
+            14.89797592163086,
+            14.542293548583984,
+            14.346644401550293,
+            14.310075759887695,
+            14.002506256103516,
+            13.842595100402832
+          ]
+        },
+        {
+          "ids": [
+            2430,
+            1032,
+            1513,
+            30774,
+            1261,
+            3866,
+            23843,
+            2095,
+            10721,
+            1395
+          ],
+          "logits": [
+            20.752452850341797,
+            18.498022079467773,
+            15.89211654663086,
+            15.878714561462402,
+            15.20295524597168,
+            15.163116455078125,
+            14.80662727355957,
+            14.305412292480469,
+            14.035900115966797,
+            13.770109176635742
+          ]
+        },
+        {
+          "ids": [
+            1513,
+            55433,
+            1032,
+            30774,
+            5266,
+            19877,
+            8455,
+            42488,
+            1394,
+            16360
+          ],
+          "logits": [
+            18.220783233642578,
+            17.028621673583984,
+            16.510107040405273,
+            16.251651763916016,
+            15.855463981628418,
+            15.626755714416504,
+            14.91226577758789,
+            13.956316947937012,
+            13.828287124633789,
+            13.777705192565918
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            1261,
+            11,
+            1420,
+            8115,
+            1278,
+            1010,
+            8278,
+            3866,
+            6420
+          ],
+          "logits": [
+            21.82682228088379,
+            17.813264846801758,
+            15.273866653442383,
+            14.762374877929688,
+            14.533065795898438,
+            13.908851623535156,
+            13.842090606689453,
+            13.558246612548828,
+            12.730466842651367,
+            12.4177885055542
+          ]
+        },
+        {
+          "ids": [
+            1056,
+            1057,
+            1052,
+            1055,
+            1049,
+            1051,
+            1053,
+            1050,
+            1054,
+            11
+          ],
+          "logits": [
+            18.753503799438477,
+            18.422500610351562,
+            18.2835636138916,
+            16.477266311645508,
+            16.003143310546875,
+            15.773943901062012,
+            15.71135425567627,
+            14.688124656677246,
+            12.87951946258545,
+            12.544191360473633
+          ]
+        },
+        {
+          "ids": [
+            1048,
+            1053,
+            1056,
+            1050,
+            4661,
+            1052,
+            11,
+            1054,
+            1055,
+            1057
+          ],
+          "logits": [
+            21.20889663696289,
+            19.773527145385742,
+            16.351947784423828,
+            14.117778778076172,
+            13.437418937683105,
+            13.287813186645508,
+            12.980989456176758,
+            12.226633071899414,
+            11.311893463134766,
+            11.311717987060547
+          ]
+        },
+        {
+          "ids": [
+            4661,
+            11,
+            1409,
+            1010,
+            70045,
+            1048,
+            1283,
+            11182,
+            1032,
+            12055
+          ],
+          "logits": [
+            21.868972778320312,
+            14.809774398803711,
+            14.209803581237793,
+            13.549287796020508,
+            13.443750381469727,
+            12.769918441772461,
+            12.213238716125488,
+            12.062540054321289,
+            11.916434288024902,
+            11.755020141601562
+          ]
+        },
+        {
+          "ids": [
+            1651,
+            10383,
+            11,
+            1047,
+            1569,
+            1010,
+            1987,
+            1723,
+            1032,
+            1394
+          ],
+          "logits": [
+            21.686443328857422,
+            16.164932250976562,
+            14.812872886657715,
+            14.374571800231934,
+            12.90406608581543,
+            12.66496467590332,
+            12.109960556030273,
+            12.063275337219238,
+            11.529269218444824,
+            11.455108642578125
+          ]
+        },
+        {
+          "ids": [
+            12271,
+            11,
+            1032,
+            1010,
+            7700,
+            1420,
+            1310,
+            2667,
+            1267,
+            36041
+          ],
+          "logits": [
+            19.169940948486328,
+            11.807392120361328,
+            11.647388458251953,
+            11.249170303344727,
+            11.126110076904297,
+            10.2691068649292,
+            9.999804496765137,
+            9.988273620605469,
+            9.849040985107422,
+            9.826987266540527
+          ]
+        },
+        {
+          "ids": [
+            1394,
+            11,
+            1046,
+            1010,
+            1032,
+            1044,
+            1317,
+            1319,
+            2790,
+            1267
+          ],
+          "logits": [
+            21.444580078125,
+            15.34748649597168,
+            14.924034118652344,
+            12.641944885253906,
+            12.507905006408691,
+            12.501899719238281,
+            11.246513366699219,
+            11.120732307434082,
+            11.085861206054688,
+            11.038817405700684
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            3866,
+            1278,
+            11,
+            1261,
+            1420,
+            2269,
+            1010,
+            15449,
+            2606
+          ],
+          "logits": [
+            21.938642501831055,
+            19.124927520751953,
+            17.82735252380371,
+            16.844871520996094,
+            15.39712142944336,
+            15.178810119628906,
+            14.254263877868652,
+            13.68165111541748,
+            13.502533912658691,
+            13.491300582885742
+          ]
+        },
+        {
+          "ids": [
+            1050,
+            1052,
+            1053,
+            1049,
+            1051,
+            1054,
+            1055,
+            11,
+            1056,
+            1057
+          ],
+          "logits": [
+            21.239749908447266,
+            19.024456024169922,
+            18.942119598388672,
+            17.71247100830078,
+            16.69631004333496,
+            16.397140502929688,
+            14.668914794921875,
+            14.27611255645752,
+            13.838958740234375,
+            13.270425796508789
+          ]
+        },
+        {
+          "ids": [
+            7700,
+            11,
+            1046,
+            2081,
+            1010,
+            12271,
+            1032,
+            1048,
+            98089,
+            7481
+          ],
+          "logits": [
+            20.41132926940918,
+            16.60736083984375,
+            15.854716300964355,
+            15.241522789001465,
+            13.22703742980957,
+            12.058670997619629,
+            12.001716613769531,
+            11.927070617675781,
+            11.762580871582031,
+            11.399389266967773
+          ]
+        },
+        {
+          "ids": [
+            1046,
+            1044,
+            11,
+            1321,
+            1626,
+            1338,
+            1063,
+            2081,
+            1059,
+            1513
+          ],
+          "logits": [
+            21.80147933959961,
+            17.052833557128906,
+            16.849842071533203,
+            14.783894538879395,
+            14.297765731811523,
+            14.296531677246094,
+            13.63035774230957,
+            13.481454849243164,
+            13.369791030883789,
+            12.949295997619629
+          ]
+        },
+        {
+          "ids": [
+            5675,
+            3075,
+            52745,
+            20776,
+            1531,
+            3367,
+            1032,
+            27923,
+            1349,
+            2157
+          ],
+          "logits": [
+            20.586742401123047,
+            20.046430587768555,
+            17.02341651916504,
+            16.835718154907227,
+            16.676780700683594,
+            16.58763885498047,
+            16.459062576293945,
+            15.748933792114258,
+            15.475272178649902,
+            15.111564636230469
+          ]
+        },
+        {
+          "ids": [
+            4955,
+            3325,
+            3315,
+            2730,
+            11,
+            1010,
+            7720,
+            3120,
+            1653,
+            1395
+          ],
+          "logits": [
+            19.588211059570312,
+            19.481855392456055,
+            18.111616134643555,
+            16.319971084594727,
+            16.170082092285156,
+            14.32187271118164,
+            12.759495735168457,
+            12.72840690612793,
+            12.596039772033691,
+            11.96692943572998
+          ]
+        },
+        {
+          "ids": [
+            3120,
+            2697,
+            1934,
+            1395,
+            2084,
+            11,
+            1319,
+            1044,
+            2168,
+            1294
+          ],
+          "logits": [
+            20.003883361816406,
+            18.676902770996094,
+            17.725017547607422,
+            16.33168601989746,
+            16.076383590698242,
+            15.344806671142578,
+            14.687406539916992,
+            14.536511421203613,
+            14.33877944946289,
+            14.247269630432129
+          ]
+        },
+        {
+          "ids": [
+            1278,
+            1494,
+            11,
+            1010,
+            1261,
+            1032,
+            10018,
+            10601,
+            1593,
+            2744
+          ],
+          "logits": [
+            21.32505989074707,
+            20.268014907836914,
+            17.104686737060547,
+            13.763602256774902,
+            13.483901977539062,
+            12.767314910888672,
+            12.66464900970459,
+            12.597867012023926,
+            12.3746919631958,
+            12.374456405639648
+          ]
+        },
+        {
+          "ids": [
+            10601,
+            11,
+            1974,
+            1010,
+            6432,
+            55433,
+            42608,
+            10018,
+            49227,
+            6920
+          ],
+          "logits": [
+            19.896337509155273,
+            14.88554859161377,
+            14.613296508789062,
+            12.937628746032715,
+            12.916730880737305,
+            12.914042472839355,
+            12.403447151184082,
+            12.202750205993652,
+            11.726641654968262,
+            11.569910049438477
+          ]
+        },
+        {
+          "ids": [
+            1294,
+            11,
+            1063,
+            9551,
+            2634,
+            9698,
+            1044,
+            47307,
+            3788,
+            1010
+          ],
+          "logits": [
+            19.889625549316406,
+            19.100507736206055,
+            18.013641357421875,
+            17.39924430847168,
+            15.914003372192383,
+            15.520101547241211,
+            14.534316062927246,
+            14.383655548095703,
+            14.191837310791016,
+            13.950369834899902
+          ]
+        },
+        {
+          "ids": [
+            3788,
+            1032,
+            1278,
+            4661,
+            70045,
+            1261,
+            1925,
+            2744,
+            11,
+            2576
+          ],
+          "logits": [
+            22.901626586914062,
+            17.645883560180664,
+            17.225238800048828,
+            17.202919006347656,
+            16.612037658691406,
+            16.349536895751953,
+            15.489158630371094,
+            15.07597541809082,
+            14.778873443603516,
+            14.110126495361328
+          ]
+        },
+        {
+          "ids": [
+            1063,
+            9551,
+            11,
+            2634,
+            1044,
+            1010,
+            1319,
+            7786,
+            1321,
+            1294
+          ],
+          "logits": [
+            19.923564910888672,
+            19.72362518310547,
+            19.637229919433594,
+            18.22955894470215,
+            15.757410049438477,
+            14.308619499206543,
+            14.069814682006836,
+            13.933761596679688,
+            12.93028450012207,
+            12.611127853393555
+          ]
+        },
+        {
+          "ids": [
+            11,
+            1032,
+            1319,
+            1256,
+            13980,
+            13516,
+            1060,
+            1349,
+            1531,
+            1362
+          ],
+          "logits": [
+            21.304235458374023,
+            16.49115753173828,
+            15.621386528015137,
+            14.924405097961426,
+            14.206758499145508,
+            13.853111267089844,
+            13.653997421264648,
+            13.312248229980469,
+            13.057058334350586,
+            12.735616683959961
+          ]
+        },
+        {
+          "ids": [
+            1294,
+            1058,
+            1454,
+            11,
+            1278,
+            1435,
+            2505,
+            2342,
+            24207,
+            1536
+          ],
+          "logits": [
+            18.963394165039062,
+            16.59160614013672,
+            15.912147521972656,
+            15.282788276672363,
+            15.25863265991211,
+            14.6007080078125,
+            14.541006088256836,
+            13.869390487670898,
+            13.851940155029297,
+            13.400940895080566
+          ]
+        },
+        {
+          "ids": [
+            70045,
+            4661,
+            1278,
+            9639,
+            1261,
+            14079,
+            33184,
+            1925,
+            79810,
+            6856
+          ],
+          "logits": [
+            16.22443199157715,
+            16.206356048583984,
+            13.981636047363281,
+            13.817211151123047,
+            13.724745750427246,
+            13.394655227661133,
+            13.099283218383789,
+            12.72635269165039,
+            12.581178665161133,
+            12.549935340881348
+          ]
+        },
+        {
+          "ids": [
+            31796,
+            8262,
+            2801,
+            35699,
+            9384,
+            35515,
+            6619,
+            40397,
+            9578,
+            103805
+          ],
+          "logits": [
+            15.589315414428711,
+            14.960823059082031,
+            14.439974784851074,
+            14.293413162231445,
+            14.07784652709961,
+            13.948371887207031,
+            13.74698257446289,
+            13.264876365661621,
+            13.190984725952148,
+            13.143461227416992
+          ]
+        },
+        {
+          "ids": [
+            35699,
+            16897,
+            6896,
+            49057,
+            9578,
+            6619,
+            4832,
+            21166,
+            8352,
+            1044
+          ],
+          "logits": [
+            16.254945755004883,
+            13.602466583251953,
+            13.482521057128906,
+            13.205537796020508,
+            12.806687355041504,
+            12.740032196044922,
+            12.190929412841797,
+            12.080400466918945,
+            11.783445358276367,
+            11.628405570983887
+          ]
+        },
+        {
+          "ids": [
+            1046,
+            1626,
+            11,
+            1338,
+            1058,
+            1044,
+            2342,
+            19486,
+            1321,
+            1454
+          ],
+          "logits": [
+            19.377445220947266,
+            19.198192596435547,
+            17.417577743530273,
+            17.35466194152832,
+            16.595375061035156,
+            16.556800842285156,
+            14.645545959472656,
+            14.336169242858887,
+            14.322250366210938,
+            14.236761093139648
+          ]
+        },
+        {
+          "ids": [
+            11,
+            1032,
+            7610,
+            3450,
+            1319,
+            1531,
+            4848,
+            13980,
+            41661,
+            99478
+          ],
+          "logits": [
+            23.299951553344727,
+            16.02602767944336,
+            15.004941940307617,
+            14.329692840576172,
+            14.169008255004883,
+            14.038677215576172,
+            13.974090576171875,
+            13.610673904418945,
+            13.564125061035156,
+            13.545595169067383
+          ]
+        },
+        {
+          "ids": [
+            1010,
+            11,
+            1267,
+            74045,
+            4688,
+            1032,
+            1561,
+            21366,
+            1626,
+            1058
+          ],
+          "logits": [
+            23.14083480834961,
+            16.575008392333984,
+            13.131784439086914,
+            10.22266674041748,
+            10.167411804199219,
+            9.449217796325684,
+            9.260587692260742,
+            8.74891185760498,
+            8.735448837280273,
+            8.727910995483398
+          ]
+        },
+        {
+          "ids": [
+            11,
+            1058,
+            1010,
+            1561,
+            3318,
+            1267,
+            1065,
+            1050,
+            10107,
+            1046
+          ],
+          "logits": [
+            22.528139114379883,
+            15.284120559692383,
+            13.248136520385742,
+            12.923489570617676,
+            12.332873344421387,
+            12.03610610961914,
+            10.989910125732422,
+            10.48918342590332,
+            10.365410804748535,
+            10.172922134399414
+          ]
+        },
+        {
+          "ids": [
+            11,
+            1010,
+            1561,
+            1058,
+            2077,
+            74045,
+            3648,
+            4468,
+            1143,
+            5966
+          ],
+          "logits": [
+            16.79792022705078,
+            16.416126251220703,
+            12.797028541564941,
+            12.25218391418457,
+            11.909632682800293,
+            10.629855155944824,
+            10.404105186462402,
+            10.216001510620117,
+            10.103239059448242,
+            9.835657119750977
+          ]
+        },
+        {
+          "ids": [
+            1010,
+            1267,
+            11,
+            1032,
+            1044,
+            1317,
+            4019,
+            1058,
+            102897,
+            1626
+          ],
+          "logits": [
+            16.191762924194336,
+            12.161775588989258,
+            11.694047927856445,
+            10.446985244750977,
+            8.229269027709961,
+            7.988151550292969,
+            7.8895087242126465,
+            7.80179500579834,
+            7.792391777038574,
+            7.273131370544434
+          ]
+        },
+        {
+          "ids": [
+            1256,
+            1010,
+            11,
+            59199,
+            1267,
+            1307,
+            1046,
+            1044,
+            1045,
+            1032
+          ],
+          "logits": [
+            13.852739334106445,
+            11.861310958862305,
+            10.96318531036377,
+            9.992303848266602,
+            9.875680923461914,
+            9.794777870178223,
+            9.767965316772461,
+            9.465096473693848,
+            9.431334495544434,
+            9.263469696044922
+          ]
+        },
+        {
+          "ids": [
+            1784,
+            1065,
+            2757,
+            1045,
+            16860,
+            69957,
+            11,
+            5162,
+            1256,
+            1438
+          ],
+          "logits": [
+            18.7115478515625,
+            16.078798294067383,
+            15.883333206176758,
+            14.97307014465332,
+            14.671609878540039,
+            14.463120460510254,
+            14.33251953125,
+            14.038041114807129,
+            13.652743339538574,
+            13.57895278930664
+          ]
+        },
+        {
+          "ids": [
+            1010,
+            11,
+            1046,
+            1058,
+            1561,
+            1044,
+            1032,
+            1626,
+            2077,
+            1531
+          ],
+          "logits": [
+            19.45400047302246,
+            14.699481964111328,
+            14.216059684753418,
+            14.162752151489258,
+            13.322622299194336,
+            12.537961959838867,
+            11.372119903564453,
+            11.197126388549805,
+            11.12630844116211,
+            11.049161911010742
+          ]
+        },
+        {
+          "ids": [
+            1784,
+            2757,
+            10107,
+            5629,
+            1785,
+            4393,
+            1054,
+            1065,
+            1049,
+            16756
+          ],
+          "logits": [
+            23.38046646118164,
+            21.42850112915039,
+            20.03121566772461,
+            18.701786041259766,
+            17.92012596130371,
+            17.437143325805664,
+            16.566184997558594,
+            16.334320068359375,
+            15.804617881774902,
+            15.358318328857422
+          ]
+        },
+        {
+          "ids": [
+            10018,
+            2158,
+            3788,
+            7786,
+            24061,
+            17336,
+            4955,
+            2667,
+            8115,
+            26751
+          ],
+          "logits": [
+            23.903854370117188,
+            19.362228393554688,
+            18.276020050048828,
+            16.502906799316406,
+            13.901607513427734,
+            13.770718574523926,
+            13.203168869018555,
+            12.987226486206055,
+            12.89683723449707,
+            12.756631851196289
+          ]
+        },
+        {
+          "ids": [
+            55433,
+            23843,
+            2158,
+            42608,
+            1395,
+            12481,
+            10601,
+            20183,
+            13875,
+            39924
+          ],
+          "logits": [
+            23.162355422973633,
+            20.073326110839844,
+            18.496845245361328,
+            17.36612319946289,
+            14.965455055236816,
+            14.76121997833252,
+            14.243415832519531,
+            13.979705810546875,
+            13.942638397216797,
+            13.255573272705078
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            2007,
+            1659,
+            1261,
+            1513,
+            1319,
+            1394,
+            1278,
+            1256,
+            1058
+          ],
+          "logits": [
+            21.687381744384766,
+            18.425365447998047,
+            17.96498680114746,
+            17.389915466308594,
+            16.599790573120117,
+            15.914873123168945,
+            15.151437759399414,
+            14.416494369506836,
+            13.69361400604248,
+            13.250200271606445
+          ]
+        },
+        {
+          "ids": [
+            1049,
+            1054,
+            1050,
+            1051,
+            1057,
+            1053,
+            1052,
+            1055,
+            1056,
+            1048
+          ],
+          "logits": [
+            21.115436553955078,
+            19.001205444335938,
+            17.51953887939453,
+            17.002925872802734,
+            15.521316528320312,
+            15.355372428894043,
+            15.19741153717041,
+            13.765548706054688,
+            13.265403747558594,
+            12.731273651123047
+          ]
+        },
+        {
+          "ids": [
+            1056,
+            1050,
+            1053,
+            1057,
+            1054,
+            1052,
+            1055,
+            1048,
+            1051,
+            1046
+          ],
+          "logits": [
+            20.75820541381836,
+            14.977486610412598,
+            14.41641616821289,
+            14.07692813873291,
+            13.847297668457031,
+            13.794403076171875,
+            13.14183521270752,
+            12.965553283691406,
+            12.596616744995117,
+            11.997642517089844
+          ]
+        },
+        {
+          "ids": [
+            1048,
+            1054,
+            1053,
+            4661,
+            1051,
+            1050,
+            1052,
+            1057,
+            1056,
+            1049
+          ],
+          "logits": [
+            25.198585510253906,
+            15.226113319396973,
+            13.958282470703125,
+            13.802873611450195,
+            13.799687385559082,
+            13.693155288696289,
+            13.46488094329834,
+            13.127754211425781,
+            13.040375709533691,
+            12.783729553222656
+          ]
+        },
+        {
+          "ids": [
+            4661,
+            70045,
+            59199,
+            14079,
+            47347,
+            1409,
+            6809,
+            33184,
+            12055,
+            1048
+          ],
+          "logits": [
+            23.08711814880371,
+            19.72332000732422,
+            16.53348159790039,
+            15.234990119934082,
+            14.385699272155762,
+            14.152790069580078,
+            14.147729873657227,
+            14.085233688354492,
+            14.003724098205566,
+            13.044784545898438
+          ]
+        },
+        {
+          "ids": [
+            1294,
+            1513,
+            1278,
+            1046,
+            3184,
+            1394,
+            1319,
+            2453,
+            3016,
+            3788
+          ],
+          "logits": [
+            21.53246307373047,
+            21.030179977416992,
+            17.893022537231445,
+            17.619455337524414,
+            17.554426193237305,
+            17.330175399780273,
+            16.85767936706543,
+            16.448238372802734,
+            15.681107521057129,
+            15.620412826538086
+          ]
+        },
+        {
+          "ids": [
+            1278,
+            3788,
+            1032,
+            2246,
+            3300,
+            12271,
+            2744,
+            1261,
+            2295,
+            3385
+          ],
+          "logits": [
+            23.25773811340332,
+            19.888774871826172,
+            18.654071807861328,
+            16.370933532714844,
+            14.514047622680664,
+            13.531843185424805,
+            12.910478591918945,
+            12.617949485778809,
+            12.461362838745117,
+            12.080873489379883
+          ]
+        },
+        {
+          "ids": [
+            2158,
+            1032,
+            2667,
+            3788,
+            5888,
+            12271,
+            11828,
+            3300,
+            3804,
+            4275
+          ],
+          "logits": [
+            25.58526039123535,
+            16.486177444458008,
+            14.796951293945312,
+            14.49714469909668,
+            14.440821647644043,
+            14.383588790893555,
+            14.306851387023926,
+            13.341954231262207,
+            13.04222297668457,
+            12.93443489074707
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            1805,
+            12271,
+            12158,
+            3300,
+            3823,
+            4279,
+            2295,
+            6420,
+            7575
+          ],
+          "logits": [
+            22.210205078125,
+            21.110321044921875,
+            20.80508804321289,
+            20.0655517578125,
+            18.915451049804688,
+            18.551353454589844,
+            17.89620018005371,
+            17.85308265686035,
+            17.22390365600586,
+            16.568439483642578
+          ]
+        },
+        {
+          "ids": [
+            1051,
+            1050,
+            1049,
+            1052,
+            1054,
+            1053,
+            1057,
+            1048,
+            1056,
+            1055
+          ],
+          "logits": [
+            25.455835342407227,
+            15.435562133789062,
+            13.911426544189453,
+            13.15635871887207,
+            12.870280265808105,
+            12.689987182617188,
+            11.360374450683594,
+            11.110712051391602,
+            10.75589370727539,
+            9.718027114868164
+          ]
+        },
+        {
+          "ids": [
+            7700,
+            59199,
+            36041,
+            109431,
+            12271,
+            98089,
+            7334,
+            26265,
+            1048,
+            1310
+          ],
+          "logits": [
+            25.107410430908203,
+            18.7452392578125,
+            16.20102310180664,
+            15.552546501159668,
+            14.709661483764648,
+            13.94033145904541,
+            12.948223114013672,
+            12.896602630615234,
+            12.893967628479004,
+            12.662151336669922
+          ]
+        },
+        {
+          "ids": [
+            1046,
+            1513,
+            1321,
+            1044,
+            1319,
+            40933,
+            1307,
+            1338,
+            1626,
+            1059
+          ],
+          "logits": [
+            23.171920776367188,
+            21.824691772460938,
+            21.69904327392578,
+            20.187156677246094,
+            19.206972122192383,
+            14.161218643188477,
+            13.452493667602539,
+            13.354328155517578,
+            13.105775833129883,
+            13.092277526855469
+          ]
+        },
+        {
+          "ids": [
+            2157,
+            1256,
+            6830,
+            1656,
+            5417,
+            1531,
+            30416,
+            12153,
+            2898,
+            19966
+          ],
+          "logits": [
+            22.45758056640625,
+            22.339479446411133,
+            21.303190231323242,
+            20.968896865844727,
+            19.157258987426758,
+            18.697063446044922,
+            18.356002807617188,
+            18.159698486328125,
+            18.017253875732422,
+            17.217025756835938
+          ]
+        },
+        {
+          "ids": [
+            55433,
+            2430,
+            23843,
+            26376,
+            19877,
+            12481,
+            4514,
+            28833,
+            10601,
+            34747
+          ],
+          "logits": [
+            22.528154373168945,
+            21.073482513427734,
+            20.75646209716797,
+            18.904674530029297,
+            16.156291961669922,
+            15.888882637023926,
+            14.676929473876953,
+            14.540834426879883,
+            14.498023986816406,
+            14.474592208862305
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            1420,
+            3866,
+            1261,
+            7481,
+            1294,
+            4514,
+            1278,
+            3788,
+            45236
+          ],
+          "logits": [
+            22.832767486572266,
+            22.26384735107422,
+            21.53368377685547,
+            20.602846145629883,
+            16.561445236206055,
+            15.530815124511719,
+            15.334270477294922,
+            15.081859588623047,
+            14.00461196899414,
+            13.667318344116211
+          ]
+        },
+        {
+          "ids": [
+            1056,
+            1049,
+            1050,
+            1052,
+            1054,
+            1057,
+            1053,
+            1051,
+            1055,
+            1048
+          ],
+          "logits": [
+            24.33572769165039,
+            16.97089385986328,
+            16.873950958251953,
+            16.191509246826172,
+            15.397224426269531,
+            15.190736770629883,
+            14.314958572387695,
+            14.25385570526123,
+            14.045084953308105,
+            13.059247970581055
+          ]
+        },
+        {
+          "ids": [
+            1048,
+            1056,
+            1052,
+            1050,
+            1053,
+            1054,
+            4661,
+            1049,
+            1057,
+            1051
+          ],
+          "logits": [
+            26.062664031982422,
+            13.379941940307617,
+            13.093267440795898,
+            12.4989013671875,
+            12.446392059326172,
+            11.63497543334961,
+            10.688495635986328,
+            10.121532440185547,
+            9.82424545288086,
+            9.479860305786133
+          ]
+        },
+        {
+          "ids": [
+            4661,
+            2081,
+            11182,
+            70045,
+            7481,
+            59199,
+            1048,
+            1409,
+            12055,
+            1010
+          ],
+          "logits": [
+            27.035152435302734,
+            18.6541805267334,
+            16.4370059967041,
+            16.132471084594727,
+            15.587690353393555,
+            15.190763473510742,
+            14.762994766235352,
+            14.439220428466797,
+            13.94180679321289,
+            13.316447257995605
+          ]
+        },
+        {
+          "ids": [
+            1294,
+            2081,
+            3184,
+            4514,
+            1394,
+            1278,
+            2136,
+            7481,
+            1513,
+            2453
+          ],
+          "logits": [
+            24.932086944580078,
+            18.107763290405273,
+            17.862407684326172,
+            15.888043403625488,
+            15.862626075744629,
+            15.196284294128418,
+            14.968881607055664,
+            14.936720848083496,
+            14.789403915405273,
+            14.705526351928711
+          ]
+        },
+        {
+          "ids": [
+            1278,
+            1032,
+            3788,
+            13827,
+            2246,
+            1261,
+            11,
+            3385,
+            3866,
+            7481
+          ],
+          "logits": [
+            25.560165405273438,
+            13.661087036132812,
+            12.75112533569336,
+            12.113115310668945,
+            11.99748706817627,
+            11.44218635559082,
+            11.398303985595703,
+            11.191794395446777,
+            11.043441772460938,
+            11.038975715637207
+          ]
+        },
+        {
+          "ids": [
+            4275,
+            2667,
+            3629,
+            3804,
+            11829,
+            13827,
+            1032,
+            2778,
+            12207,
+            7481
+          ],
+          "logits": [
+            25.15696144104004,
+            22.267887115478516,
+            19.072538375854492,
+            18.165531158447266,
+            17.501270294189453,
+            17.167617797851562,
+            16.648944854736328,
+            15.145044326782227,
+            14.832536697387695,
+            14.230327606201172
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            2295,
+            12271,
+            1046,
+            11,
+            1010,
+            4279,
+            7700,
+            6420,
+            8580
+          ],
+          "logits": [
+            26.869319915771484,
+            17.592330932617188,
+            15.909915924072266,
+            12.95890998840332,
+            12.951549530029297,
+            12.932157516479492,
+            12.306026458740234,
+            12.102420806884766,
+            11.428692817687988,
+            11.014403343200684
+          ]
+        },
+        {
+          "ids": [
+            1050,
+            1052,
+            1051,
+            1053,
+            1049,
+            1032,
+            1056,
+            1054,
+            1057,
+            1048
+          ],
+          "logits": [
+            25.993263244628906,
+            14.378158569335938,
+            12.782341003417969,
+            12.581087112426758,
+            11.839790344238281,
+            11.478015899658203,
+            11.083837509155273,
+            10.960814476013184,
+            9.712846755981445,
+            9.41771125793457
+          ]
+        },
+        {
+          "ids": [
+            7700,
+            59199,
+            1046,
+            1010,
+            11,
+            1044,
+            98089,
+            12271,
+            1048,
+            7334
+          ],
+          "logits": [
+            25.714134216308594,
+            16.042709350585938,
+            15.340639114379883,
+            13.854990005493164,
+            13.756101608276367,
+            13.29308032989502,
+            13.078701972961426,
+            12.955063819885254,
+            12.788678169250488,
+            12.733147621154785
+          ]
+        },
+        {
+          "ids": [
+            1046,
+            1044,
+            1338,
+            1394,
+            1321,
+            1626,
+            1059,
+            3788,
+            11,
+            40933
+          ],
+          "logits": [
+            24.11835479736328,
+            22.467416763305664,
+            16.915771484375,
+            16.046707153320312,
+            15.37175178527832,
+            14.705765724182129,
+            14.299384117126465,
+            13.182497024536133,
+            12.957754135131836,
+            12.914459228515625
+          ]
+        },
+        {
+          "ids": [
+            1656,
+            1531,
+            11,
+            1256,
+            12153,
+            37168,
+            4493,
+            30416,
+            18374,
+            9144
+          ],
+          "logits": [
+            21.165979385375977,
+            20.889122009277344,
+            20.524276733398438,
+            20.43427848815918,
+            19.784822463989258,
+            18.869613647460938,
+            18.780563354492188,
+            18.48080825805664,
+            18.229816436767578,
+            16.741416931152344
+          ]
+        },
+        {
+          "ids": [
+            3788,
+            15384,
+            1032,
+            2295,
+            1747,
+            1278,
+            14948,
+            17793,
+            3988,
+            1603
+          ],
+          "logits": [
+            26.81050682067871,
+            15.516220092773438,
+            15.210902214050293,
+            14.740837097167969,
+            14.673922538757324,
+            14.535709381103516,
+            14.251566886901855,
+            13.501667976379395,
+            13.450115203857422,
+            13.267457008361816
+          ]
+        },
+        {
+          "ids": [
+            1044,
+            1494,
+            1278,
+            2127,
+            2165,
+            1520,
+            1032,
+            11,
+            1058,
+            2246
+          ],
+          "logits": [
+            25.03501319885254,
+            20.84453582763672,
+            17.136306762695312,
+            12.311075210571289,
+            12.232044219970703,
+            12.033119201660156,
+            11.892687797546387,
+            11.442411422729492,
+            11.42363166809082,
+            11.361557960510254
+          ]
+        },
+        {
+          "ids": [
+            1494,
+            1278,
+            1032,
+            2127,
+            2246,
+            2165,
+            1603,
+            2136,
+            2156,
+            2157
+          ],
+          "logits": [
+            24.589847564697266,
+            23.272192001342773,
+            16.5828800201416,
+            14.647066116333008,
+            13.501453399658203,
+            13.44632339477539,
+            13.129142761230469,
+            12.158576965332031,
+            11.99344253540039,
+            11.929974555969238
+          ]
+        },
+        {
+          "ids": [
+            55433,
+            23843,
+            12481,
+            1934,
+            20183,
+            42608,
+            13875,
+            10492,
+            10601,
+            1395
+          ],
+          "logits": [
+            23.51354217529297,
+            23.156219482421875,
+            19.053972244262695,
+            18.074325561523438,
+            17.9710693359375,
+            16.35973358154297,
+            14.991870880126953,
+            14.77487850189209,
+            14.487089157104492,
+            14.45069694519043
+          ]
+        },
+        {
+          "ids": [
+            1032,
+            1603,
+            1261,
+            2314,
+            1659,
+            1046,
+            2007,
+            1256,
+            11267,
+            59199
+          ],
+          "logits": [
+            23.719650268554688,
+            18.628585815429688,
+            15.60753059387207,
+            15.496126174926758,
+            14.200735092163086,
+            13.77424430847168,
+            13.447513580322266,
+            13.43975830078125,
+            13.269184112548828,
+            13.058284759521484
+          ]
+        },
+        {
+          "ids": [
+            1050,
+            1049,
+            1051,
+            1054,
+            1056,
+            1052,
+            1057,
+            1053,
+            1055,
+            11
+          ],
+          "logits": [
+            23.61111068725586,
+            18.732919692993164,
+            15.251373291015625,
+            13.382762908935547,
+            13.28509521484375,
+            13.261068344116211,
+            12.580164909362793,
+            11.744119644165039,
+            11.565025329589844,
+            10.981614112854004
+          ]
+        },
+        {
+          "ids": [
+            1054,
+            1056,
+            1048,
+            1052,
+            1050,
+            1055,
+            1053,
+            1049,
+            1051,
+            1057
+          ],
+          "logits": [
+            23.723369598388672,
+            15.763980865478516,
+            13.489770889282227,
+            13.146669387817383,
+            12.13022232055664,
+            12.00890064239502,
+            11.595870018005371,
+            10.186415672302246,
+            10.14352798461914,
+            9.926311492919922
+          ]
+        },
+        {
+          "ids": [
+            1048,
+            1050,
+            1052,
+            1054,
+            4661,
+            1053,
+            1056,
+            1049,
+            1051,
+            1055
+          ],
+          "logits": [
+            28.200902938842773,
+            16.90988540649414,
+            15.675503730773926,
+            14.698070526123047,
+            14.533246994018555,
+            14.279333114624023,
+            13.830814361572266,
+            13.709646224975586,
+            12.746675491333008,
+            12.099483489990234
+          ]
+        },
+        {
+          "ids": [
+            4661,
+            70045,
+            59199,
+            47347,
+            11182,
+            14079,
+            33184,
+            6809,
+            12055,
+            1409
+          ],
+          "logits": [
+            26.155405044555664,
+            21.558975219726562,
+            15.55181884765625,
+            15.248098373413086,
+            14.997930526733398,
+            14.65893268585205,
+            14.617194175720215,
+            14.586509704589844,
+            14.340814590454102,
+            13.906365394592285
+          ]
+        },
+        {
+          "ids": [
+            1046,
+            1294,
+            2136,
+            5669,
+            1394,
+            11,
+            1338,
+            9698,
+            3184,
+            1319
+          ],
+          "logits": [
+            24.026390075683594,
+            17.759231567382812,
+            17.62282943725586,
+            16.98834228515625,
+            16.05618667602539,
+            15.427934646606445,
+            15.249024391174316,
+            15.15807819366455,
+            15.003401756286621,
+            14.842180252075195
+          ]
+        },
+        {
+          "ids": [
+            11,
+            1531,
+            1256,
+            2409,
+            1319,
+            4493,
+            1032,
+            2157,
+            4634,
+            3797
+          ],
+          "logits": [
+            23.419178009033203,
+            16.349206924438477,
+            15.460006713867188,
+            15.210387229919434,
+            14.885421752929688,
+            14.042284965515137,
+            13.739992141723633,
+            13.123586654663086,
+            13.114391326904297,
+            12.907018661499023
+          ]
+        }
+      ],
+      "token_text": [
+        "user",
+        "\n",
+        "A",
+        " train",
+        " travels",
+        " at",
+        " ",
+        "6",
+        "0",
+        " km",
+        " per",
+        " hour",
+        " for",
+        " ",
+        "3",
+        " hours",
+        " and",
+        " then",
+        " at",
+        " ",
+        "4",
+        "0",
+        " km",
+        " per",
+        " hour",
+        " for",
+        " ",
+        "2",
+        " hours",
+        ".",
+        " How",
+        " far",
+        " does",
+        " it",
+        " travel",
+        " in",
+        " total",
+        "?",
+        " Answer",
+        " in",
+        " two",
+        " short",
+        " sentences",
+        ".",
+        "<|im_end|>",
+        "\n",
+        "<|im_start|>",
+        "ass",
+        "istant",
+        "\n",
+        "<think>",
+        "</think>",
+        "The",
+        " train",
+        " travels",
+        " ",
+        "1",
+        "8",
+        "0",
+        " km",
+        " in",
+        " the",
+        " first",
+        " ",
+        "3",
+        " hours",
+        ".",
+        " It",
+        " travels",
+        " ",
+        "8",
+        "0",
+        " km",
+        " in",
+        " the",
+        " next",
+        " ",
+        "2",
+        " hours",
+        ".",
+        " In",
+        " total",
+        ",",
+        " it",
+        " travels",
+        " ",
+        "2",
+        "6",
+        "0",
+        " km",
+        ".",
+        "<|im_end|>"
+      ],
+      "forced": false,
+      "prefill_steps": 52,
+      "generated_tokens": 40,
+      "method": "every layer as the fixtures compute it (Mamba's polynomial single-token step from the carried state, attention's decode row over every earlier key), fp32, on the circuit student's own hidden states for the prompt's earlier positions and the chain's for the tokens fed after them (the rest of the prompt, teacher-forced, then its own top-1)"
+    },
+    "stock": {
+      "tokens": [
+        1784,
+        10018,
+        55433,
+        1032,
+        1049,
+        1056,
+        1048,
+        4661,
+        1513,
+        1032,
+        1054,
+        1048,
+        4661,
+        10383,
+        1394,
+        1032,
+        1051,
+        7700,
+        1046,
+        2157,
+        2430,
+        55433,
+        1032,
+        1056,
+        1048,
+        4661,
+        1513,
+        1032,
+        1052,
+        1048,
+        4661,
+        10383,
+        1394,
+        1032,
+        1050,
+        7700,
+        1046,
+        1656,
+        3788,
+        1044,
+        1494,
+        23843,
+        1032,
+        1050,
+        1054,
+        1048,
+        4661,
+        1046,
+        11
+      ],
+      "text": "The train travels 180 km at 60 km/h for 3 hours. It then travels 80 km at 40 km/h for 2 hours. In total, it covers 260 km.<|im_end|>",
+      "method": "HF generate, greedy, the trained weights with exact ops"
+    },
+    "circuit_student": {
+      "tokens": [
+        1784,
+        10018,
+        55433,
+        1032,
+        1049,
+        1056,
+        1048,
+        4661,
+        1294,
+        1278,
+        2158,
+        1032,
+        1051,
+        7700,
+        1046,
+        2157,
+        55433,
+        1032,
+        1056,
+        1048,
+        4661,
+        1294,
+        1278,
+        4275,
+        1032,
+        1050,
+        7700,
+        1046,
+        1656,
+        3788,
+        1044,
+        1494,
+        55433,
+        1032,
+        1050,
+        1054,
+        1048,
+        4661,
+        1046,
+        11
+      ],
+      "text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+      "method": "HF generate, greedy, the P3 circuit student (prefill scan, cached decode)"
+    }
+  }
+}
