@@ -37,8 +37,6 @@ B1_RUNS = {
     "overnight_8x_h100": ("receipt_cheddar_overnight_8xh100_42l_pf.json",
                           "overnight: BootReal, batched encode, peers encode ahead, GPU 0 out of the giant steps, "
                           "8 H100s"),
-    "overnight_8x_h100_split_cts": ("receipt_cheddar_overnight_8xh100_42l_split.json",
-                                    "overnight_8x_h100 plus each bootstrap's CoeffToSlot split over the GPUs"),
 }
 BATCH_RUNS = {
     "turbo_8x_h100_b8": ("receipt_cheddar_turbo_8xh100_b8.json", "Turbo, 8 H100s, 8 users (incomplete)"),

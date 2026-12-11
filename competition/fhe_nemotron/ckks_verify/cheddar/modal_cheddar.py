@@ -153,21 +153,23 @@ def bench(params: str = DEFAULT_PARAMS, reps: int = 20, boot_reps: int = 10,
 
 
 @app.function(gpu="H100!", timeout=900)
-def run_obench(params: str, reps: int) -> dict:
-    """overnight_bench.cpp on one H100: bootstrap stages, real-only and sparse-slot bootstraps, batched encoding."""
+def run_obench(params: str, reps: int, only: str = "") -> dict:
+    """overnight_bench.cpp on one H100: bootstrap stages, real-only and sparse-slot bootstraps, batched encoding, the
+    CtS split (``only`` picks parts by name)."""
     t0 = time.time()
     proc = subprocess.run(["/cheddar/build/ws5/cheddar/overnight_bench", "--params", params, "--out", "/tmp/obench.json",
-                           "--reps", str(reps)], capture_output=True, text=True, env={**os.environ, **ENV})
+                           "--reps", str(reps), *(["--only", only] if only else [])],
+                          capture_output=True, text=True, env={**os.environ, **ENV})
     out = Path("/tmp/obench.json")
     return {"report": out.read_text() if out.exists() else "", "nvidia_smi": _smi(),
             "log": f"exit={proc.returncode} ({time.time() - t0:.0f} s)\n{proc.stderr[-12000:]}"}
 
 
 @app.local_entrypoint()
-def obench(params: str = "bootparam_40_l18_stc_first_h192.json", reps: int = 10,
+def obench(params: str = "bootparam_40_l18_stc_first_h192.json", reps: int = 10, only: str = "",
            out: str = str(_PKG / "results" / "ckks" / "overnight_bench_h100.json")) -> None:
     t0 = time.time()
-    r = run_obench.remote(params, reps)
+    r = run_obench.remote(params, reps, only)
     print(r["log"])
     print(f"[ledger] overnight bench: 1x H100 container {time.time() - t0:.0f} s")
     if r["report"]:

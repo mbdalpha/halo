@@ -14,7 +14,7 @@ index c5a68c5..74a0768 100644
    void INTT(DvView<word> &dst, const NPInfo &np, const DvConstView<word> &src,
              bool montgomery_conversion = true) const;
 diff --git a/include/extension/BootContext.h b/include/extension/BootContext.h
-index b69e93c..4619b6d 100644
+index b69e93c..9fb547c 100644
 --- a/include/extension/BootContext.h
 +++ b/include/extension/BootContext.h
 @@ -55,6 +55,9 @@ class BootContext : public Context<word>,
@@ -27,18 +27,21 @@ index b69e93c..4619b6d 100644
    int GetBootEnabledNumSlots(int num_slots) const;
    double GetCtSConst() const;
    double GetStCConst(BootVariant variant = BootVariant::kNormal) const;
-@@ -68,7 +71,9 @@ class BootContext : public Context<word>,
+@@ -68,7 +71,12 @@ class BootContext : public Context<word>,
    ContextPtr<word> GetContext();
    ConstContextPtr<word> GetContext() const;
  
 - public:
 +  const Constant<word> &ScaleUpConst() const { return scaleup_const_; }
++  const EvalSpecialFFT<word> &SpecialFFT(int num_slots) const {
++    return eval_fft_.at(num_slots);
++  }
 +  double EvalModStartScale() const { return eval_mod_->start_scale_; }
 +
    const BootParameter boot_param_;
  
    /**
-@@ -140,6 +145,17 @@ class BootContext : public Context<word>,
+@@ -140,6 +148,17 @@ class BootContext : public Context<word>,
    void Boot(Ct &res, const Ct &input, const EvkMap<word> &evk_map,
              bool min_ks = false) const;
  
@@ -56,6 +59,55 @@ index b69e93c..4619b6d 100644
    // Other functions...
  
    /**
+diff --git a/include/extension/EvalSpecialFFT.h b/include/extension/EvalSpecialFFT.h
+index a71c21c..39610f0 100644
+--- a/include/extension/EvalSpecialFFT.h
++++ b/include/extension/EvalSpecialFFT.h
+@@ -57,6 +57,11 @@ class EvalSpecialFFT {
+                    const EvkMap<word> &evk_map, bool min_ks = false) const;
+   void EvaluateStC(ConstContextPtr<word> context, Ct &res, const Ct &input,
+                    const EvkMap<word> &evk_map, bool min_ks = false) const;
++
++  // ws5 overnight patch: the CtS phases, for timing them one by one.
++  const std::vector<LinearTransform<word>> &CtSPhases() const {
++    return cts_phases_;
++  }
+ };
+ 
+ }  // namespace cheddar
+\ No newline at end of file
+diff --git a/include/extension/Hoist.h b/include/extension/Hoist.h
+index 0bc94d6..0c93d26 100644
+--- a/include/extension/Hoist.h
++++ b/include/extension/Hoist.h
+@@ -116,6 +116,12 @@ class HoistHandler {
+                          const std::map<int, Ct> &bs,
+                          const EvkMap<word> &evk_map,
+                          bool min_ks = false) const;
++
++  // ws5 overnight patch: a phase's shape, for timing it.
++  int NumGiantSteps() const { return static_cast<int>(hoist_pt_map_.size()); }
++  bool CanFuse(const Parameter<word> &param, const NPInfo &input_np) const {
++    return CanFuseBSGS(param, input_np);
++  }
+ };
+ 
+ }  // namespace cheddar
+diff --git a/include/extension/LinearTransform.h b/include/extension/LinearTransform.h
+index f5711a3..137b6b5 100644
+--- a/include/extension/LinearTransform.h
++++ b/include/extension/LinearTransform.h
+@@ -54,6 +54,9 @@ class LinearTransform {
+ 
+   void Evaluate(ConstContextPtr<word> context, Ct &res, const Ct &input,
+                 const EvkMap<word> &evk_map, bool min_ks = false) const;
++
++  // ws5 overnight patch.
++  const HoistHandler<word> &Hoist() const { return hoist_; }
+ };
+ 
+ }  // namespace cheddar
+\ No newline at end of file
 diff --git a/src/core/NTT.cu b/src/core/NTT.cu
 index 871649c..ab7a6d7 100644
 --- a/src/core/NTT.cu

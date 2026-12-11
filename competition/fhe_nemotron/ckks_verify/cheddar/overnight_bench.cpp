@@ -5,6 +5,7 @@
 // - bootstrap: Boot and BootReal (cheddar/patches/overnight.patch), eagerly and as a CUDA Graph, their errors on a real
 //   probe, and Boot's stages (StC, scale-up, ModUpToMax, CtS, the conjugate add, one EvalMod) one by one;
 // - sparse bootstrap: Boot and BootReal of an n-periodic probe as an n-slot ciphertext, n = 4096, 8192, 16384;
+// - CoeffToSlot: each phase's shape and time (bench_cts);
 // - encoding: a giant step's diagonals (32 and 64 at two levels) through the JIT path's pieces: scatter, the FFT one
 //   message at a time or as one batched plan, residues, and Cheddar's NTT one polynomial at a time or as one NTTBatch;
 //   the batched words against the one-at-a-time words, and PAccum of the batch with as many ciphertexts.
@@ -282,6 +283,44 @@ json bench_overlap(heongpu::detail::Backend& b, int lvl, int reps)
     return r;
 }
 
+// bench_cts: each CoeffToSlot phase of a full-slot bootstrap on its own (Hoist::Evaluate): its level, giant and baby
+// steps, whether Cheddar fuses its BSGS, and its time. Whether splitting CtS over GPUs could pay: a device would take
+// some giant steps but still form every baby step.
+json bench_cts(heongpu::detail::Backend& b, int reps)
+{
+    json out = json::array();
+    auto& ctx = *b.ctx;
+    const auto& evk = b.ui->GetEvkMap();
+    const int n = b.slots;
+    Vec probe(n);
+    for (int i = 0; i < n; i++)
+        probe[i] = 0.8 * std::sin(0.37 * i);
+    auto c_in = b.at(b.encrypt(probe), b.in_level);
+    Ct s_stc, s_up, x;
+    ctx.SlotToCoeff(s_stc, n, *c_in, evk, false);
+    ctx.MultUnsafe(s_up, s_stc, ctx.ScaleUpConst(), -1);
+    ctx.ModUpToMax(x, s_up, evk);
+    const auto& phases = ctx.SpecialFFT(n).CtSPhases();
+    auto cctx = ctx.GetContext();
+    for (size_t i = 0; i < phases.size(); i++)
+    {
+        const auto& h = phases[i].Hoist();
+        json r;
+        r["phase"] = i;
+        r["level"] = b.level(x);
+        r["giant_steps"] = h.NumGiantSteps();
+        r["bs"] = phases[i].GetBS();
+        r["gs"] = phases[i].GetGS();
+        r["fused"] = h.CanFuse(*b.param, x.GetNP());
+        Ct whole;
+        r["whole_ms"] = median_ms(reps, [&] { h.Evaluate(cctx, whole, x, evk, false); });
+        std::cerr << "[cts] " << r.dump() << std::endl;
+        out.push_back(r);
+        x = std::move(whole);
+    }
+    return out;
+}
+
 json bench_encode(heongpu::detail::Backend& b, int reps)
 {
     json out = json::array();
@@ -426,13 +465,17 @@ int main(int argc, char* argv[])
     report["setup_ms"] = now_ms() - t0;
     auto& b = *owner;
     report["levels"] = {{"bootstrap_input", b.in_level}, {"bootstrap_output", b.out_level}};
-    for (const std::string part : {"encode", "overlap", "boot"})
+    const std::string only = args.count("--only") ? args["--only"] : "";
+    for (const std::string part : {"cts", "encode", "overlap", "boot"})
     {
+        if (!only.empty() && only.find(part) == std::string::npos)
+            continue;
         try
         {
-            report[part] = part == "encode"    ? bench_encode(b, reps)
-                           : part == "overlap" ? bench_overlap(b, b.in_level + 8, reps)
-                                               : bench_boot(b, reps);
+            report[part] = part == "encode"      ? bench_encode(b, reps)
+                           : part == "overlap"   ? bench_overlap(b, b.in_level + 8, reps)
+                           : part == "cts"       ? bench_cts(b, reps)
+                                                 : bench_boot(b, reps);
         }
         catch (const std::exception& e)
         {
