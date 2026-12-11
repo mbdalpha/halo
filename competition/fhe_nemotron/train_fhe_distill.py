@@ -38,7 +38,7 @@ from datasets import load_dataset
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from competition.fhe_nemotron.gate_eval import arc_prompt, gsm8k_prompt, wikitext_windows
-from competition.fhe_nemotron.patch_student import FHECircuitController, install_fhe_circuit
+from competition.fhe_nemotron.patch_student import FHECircuitController, install_fhe_circuit, unwrap_fhe_circuit
 from competition.fhe_nemotron.schema import (
     DEFAULT_BASE_MODEL,
     DEFAULT_BASE_REVISION,
@@ -164,7 +164,8 @@ class Circuit:
         if args.calibrate:
             self.spec = CalibrationSpec.parse(args.calibrate)
             self.rows = calibration_rows(tokenizer, corpus=args.corpus, corpus_rows=args.calib_rows)
-            self._use(self._calibrate("init"))
+            # a tapered norm starts the ramp at alpha 0, and calibrates there
+            self._use(self._calibrate("init", 0.0 if args.homotopy_frac > 0 else 1.0))
         else:
             fhe_cfg = FHECircuitConfig.load(args.fhe_config)
             if args.exact_ops:
@@ -178,8 +179,9 @@ class Circuit:
         for mod in self.tapered:
             mod.rms_anchor = True
 
-    def _calibrate(self, tag: str) -> FHECircuitController:
-        ctrl, sites = calibrate_circuit(self.student, self.spec, *self.rows)
+    def _calibrate(self, tag: str, taper_alpha: float) -> FHECircuitController:
+        ctrl, sites = calibrate_circuit(self.student, self.spec, *self.rows,
+                                        site_alpha={site: taper_alpha for site in self.args.taper_norms})
         ctrl.set_train_safety_clamp(self.args.train_clamp)
         ctrl.config.save(self.out_dir / f"fhe_circuit_config_{tag}.json")
         (self.out_dir / f"calibration_sites_{tag}.json").write_text(
@@ -187,11 +189,18 @@ class Circuit:
         print(json.dumps({"calibrated": tag, **ctrl.config.summary.to_dict()}), flush=True)
         return ctrl
 
-    def recalibrate(self, tag: str) -> None:
+    def recalibrate(self, tag: str, taper_alpha: float) -> None:
         """Refit every op downstream of itself on the student's current weights (they share the parameters, so the
-        optimizer is unaffected)."""
+        optimizer is unaffected), with the tapered norms at ``taper_alpha``. A refit that meets non-finite values
+        keeps the previous circuit."""
+        cfg = self.ctrl.config
         self.ctrl.unwrap_fhe_circuit()
-        self._use(self._calibrate(tag))
+        try:
+            self._use(self._calibrate(tag, taper_alpha))
+        except (RuntimeError, ValueError) as exc:
+            unwrap_fhe_circuit(self.student)
+            print(json.dumps({"recalibration_failed": tag, "error": repr(exc)[:300]}), flush=True)
+            self._use(install_fhe_circuit(self.student, cfg, train_safety_clamp=self.args.train_clamp))
 
 
 def save(ctrl: FHECircuitController, tokenizer, ckpt: Path) -> None:
@@ -265,7 +274,7 @@ def pilot(args: argparse.Namespace) -> None:
     with log_path.open("w") as log:
         for step in range(steps):
             if step in recal_steps:
-                circuit.recalibrate(recal_steps[step])
+                circuit.recalibrate(recal_steps[step], schedule.alpha(step))
             ctrl = circuit.ctrl
             alpha = schedule.alpha(step)
             lr = _lr(step, steps, args.lr, args.warmup_frac)
@@ -328,7 +337,7 @@ def pilot(args: argparse.Namespace) -> None:
                 # Training moved the activations past the circuit's domains: refit it on the current weights.
                 auto_recals += 1
                 bad_steps = 0
-                circuit.recalibrate(f"auto{step}")
+                circuit.recalibrate(f"auto{step}", alpha)
             if bad_steps >= 5 or not math.isfinite(means.get("kl_plain", 0.0)):
                 raise RuntimeError(f"circuit non-finite on every row for {bad_steps} steps, or stock ops: {record}")
             total_skipped += skipped

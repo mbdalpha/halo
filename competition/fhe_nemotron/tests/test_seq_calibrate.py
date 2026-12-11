@@ -336,6 +336,19 @@ class TestNormDesigns(unittest.TestCase):
         with self.assertRaises(ValueError):
             CalibrationSpec.parse("static:mlp+bogus")
 
+    def test_site_alpha_fits_a_tapered_norm_but_runs_it_at_its_own_alpha(self) -> None:
+        """A norm mid-ramp is fitted (static: degree 0) while the calibration forward runs it at its own alpha, so
+        the ops downstream calibrate on what the ramp feeds them; every other norm runs at alpha 1."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        ids, mask = _rows()
+        spec = CalibrationSpec.parse("norm:soft,norm_deg:7,static:mlp,exact:attn")
+        ctrl, sites = calibrate_circuit(model, spec, ids, mask, site_alpha={"mlp": 0.0})
+        norms = ctrl.norm_sites()
+        self.assertTrue(norms["mlp"])
+        self.assertEqual({(m.deg, m.alpha) for m in norms["mlp"]}, {(0, 0.0)})
+        self.assertEqual({m.alpha for m in norms["mamba"] + norms["group"]}, {1.0})
+        self.assertEqual(sum(rec.get("site") == "mlp" for rec in sites.values()), len(norms["mlp"]))
+
     def test_rms_anchor_pulls_token_rms_toward_the_static_scale(self) -> None:
         """L_rms is the mean of (sqrt(v) c - 1)^2 over encrypted tokens: zero for a token at rms 1/c, and its gradient
         shrinks a token above 1/c and grows one below."""

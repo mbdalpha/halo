@@ -740,14 +740,21 @@ def write_back(ctrl: FHECircuitController) -> FHECircuitConfig:
 
 
 def calibrate_circuit(
-    model: nn.Module, spec: CalibrationSpec, input_ids: torch.Tensor, attention_mask: torch.Tensor
+    model: nn.Module, spec: CalibrationSpec, input_ids: torch.Tensor, attention_mask: torch.Tensor,
+    *, site_alpha: dict[str, float] | None = None,
 ) -> tuple[FHECircuitController, dict]:
     """Install a static-decay circuit on ``model`` (alpha=1, ``spec.exact`` held exact), calibrate it on the rows,
-    and return its controller and the per-site calibration record. The config is ``ctrl.config``."""
+    and return its controller and the per-site calibration record. The config is ``ctrl.config``. ``site_alpha``
+    runs the norms of those sites (``schema.NORM_SITES``) at their own alpha in the calibration forward (a tapered
+    norm mid-ramp); they are still fitted."""
     cfg = build_default_fhe_config(model, preset="medium", mamba_decay_mode="static")
     cfg.plaintext_prefix_tokens = spec.prefix
     cfg.exact_ops = sorted(spec.exact)
     ctrl = install_fhe_circuit(model, cfg, train_safety_clamp=False)
+    norms = ctrl.norm_sites()
+    for site, alpha in (site_alpha or {}).items():
+        for mod in norms[site]:
+            mod.alpha = alpha
     was_training = model.training
     model.eval()
     sites = Calibration(ctrl, spec).run(input_ids, attention_mask)
