@@ -110,7 +110,8 @@ def main(run_dir: Path, calib_report: Path, budget_path: Path) -> int:
             "variants": {
                 name: {k: v.get(k) for k in ("ppl", "nonfinite_positions", "kl_mean", "kl_p99", "kl_nonfinite", "oor",
                                              "calib_s", "spec", "ckks", "error")}
-                | {"mamba_decay_sites": v.get("sites", {}).get("mamba_decay")}
+                | {"mamba_decay_sites": {k: x for k, x in (v.get("sites", {}).get("mamba_decay") or {}).items()
+                                         if k != "by_layer"}}
                 for name, v in calib["variants"].items()
             },
             "p3_on_file_diag_st2": {"ppl": 13.797270449356338, "nonfinite_positions": 0, "kl_mean": 0.05342131108045578},
