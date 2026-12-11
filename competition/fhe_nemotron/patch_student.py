@@ -34,7 +34,13 @@ from competition.fhe_nemotron.poly_ops import (
     PolySiLU,
     _torch_dt,
 )
-from competition.fhe_nemotron.schema import OP_FAMILIES, FHECircuitConfig, LayerPolyConfig, _infer_block_type
+from competition.fhe_nemotron.schema import (
+    NORM_SITES,
+    OP_FAMILIES,
+    FHECircuitConfig,
+    LayerPolyConfig,
+    _infer_block_type,
+)
 
 _ACTIVE_CONTROLLERS: weakref.WeakKeyDictionary[nn.Module, FHECircuitController] = weakref.WeakKeyDictionary()
 
@@ -171,6 +177,17 @@ class FHECircuitController:
     def is_active(self) -> bool:
         return not self._unwrapped
 
+    def norm_sites(self) -> dict[str, list[PolyRMSNorm]]:
+        """Every norm by its ``NORM_SITES`` entry: each block's pre-norm under its block type, the Mamba-2 gated group
+        norms under ``group`` and the final norm under ``final``."""
+        sites: dict[str, list[PolyRMSNorm]] = {site: [] for site in NORM_SITES}
+        sites["final"].append(self._final_norm_wrapper)
+        for key, wrappers in self._layer_wrappers.items():
+            sites[self.config.layers[key].block_type].append(wrappers["norm"])
+            if isinstance(wrappers["mixer"], FHEMamba2Mixer):
+                sites["group"].append(wrappers["mixer"].norm)
+        return sites
+
     def set_alpha(self, alpha: float, *, exact_ops: Collection[str] | None = None) -> None:
         """Blend every op at ``alpha``, except the families in ``exact_ops`` (see ``OP_FAMILIES``), held exact;
         ``None`` takes the circuit's own ``exact_ops``."""
@@ -233,7 +250,7 @@ class FHECircuitController:
         """Aggregate differentiable aux losses and detached telemetry across all patched modules.
 
         Returns ``(aux_losses, telemetry)`` where:
-        - ``aux_losses`` has keys ``"var_loss"``, ``"range_loss"``, ``"stab_loss"`` (differentiable
+        - ``aux_losses`` has keys ``"var_loss"``, ``"range_loss"``, ``"stab_loss"``, ``"rms_loss"`` (differentiable
           scalar tensors averaged over participating modules).
         - ``telemetry`` has keys ``"out_of_range_norm_frac"``, ``"out_of_range_act_frac"``,
           ``"median_var_ratio"``, ``"p99_var_ratio"`` (detached Python floats matching Section 4.2).
@@ -241,6 +258,8 @@ class FHECircuitController:
         var_terms: list[torch.Tensor] = []
         range_terms: list[torch.Tensor] = []
         stab_terms: list[torch.Tensor] = []
+        rms_terms: list[torch.Tensor] = []
+        h_tel: dict[str, list[float]] = {"h_p01": [], "h_p99": [], "h_max": []}
 
         norm_oor_vals: list[float] = []
         act_oor_vals: list[float] = []
@@ -254,6 +273,11 @@ class FHECircuitController:
                 range_terms.append(losses["range_loss"])
             if "stab_loss" in losses:
                 stab_terms.append(losses["stab_loss"])
+            if "rms_loss" in losses:
+                rms_terms.append(losses["rms_loss"])
+            for key, vals in h_tel.items():
+                if key in tel:
+                    vals.append(float(tel[key]))
 
             if "out_of_range_norm_frac" in tel:
                 norm_oor_vals.append(float(tel["out_of_range_norm_frac"]))
@@ -277,6 +301,7 @@ class FHECircuitController:
             "var_loss": torch.stack(var_terms).mean() if var_terms else zero,
             "range_loss": torch.stack(range_terms).mean() if range_terms else zero,
             "stab_loss": torch.stack(stab_terms).mean() if stab_terms else zero,
+            "rms_loss": torch.stack(rms_terms).mean() if rms_terms else zero,
         }
 
         if var_ratios:
@@ -293,6 +318,9 @@ class FHECircuitController:
             "median_var_ratio": median_vr,
             "p99_var_ratio": p99_vr,
         }
+        if h_tel["h_max"]:
+            # The anchored norms' normalized amplitudes: the lowest 1st and highest 99th percentile and max over sites.
+            telemetry |= {"h_p01": min(h_tel["h_p01"]), "h_p99": max(h_tel["h_p99"]), "h_max": max(h_tel["h_max"])}
         return aux_losses, telemetry
 
     def sync_config_from_modules(self) -> FHECircuitConfig:

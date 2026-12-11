@@ -41,6 +41,9 @@ VALID_ATTN_SHIFT_MODES = ("static", "first_key")
 VALID_ATTN_NORM_MODES = ("poly_inv", "static_count", "count_inv", "staged")
 # The circuit's op families, each named by the polynomial module that implements it (patch_student.op_family).
 OP_FAMILIES = ("mlp", "norm", "attn", "mamba_silu", "mamba_norm", "mamba_decay")
+# Where an RMSNorm sits: the pre-norm of a block of each type, the Mamba-2 gated group norm, or the final norm
+# (FHECircuitController.norm_sites).
+NORM_SITES = (*VALID_BLOCK_TYPES, "group", "final")
 
 
 @dataclass(frozen=True)

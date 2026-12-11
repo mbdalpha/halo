@@ -310,6 +310,49 @@ class TestNormDesigns(unittest.TestCase):
         self.assertTrue(torch.isfinite(x.grad).all())
         self.assertTrue(torch.isfinite(norm.weight.grad).all())
 
+    def test_static_sites_fold_only_the_named_norms(self) -> None:
+        """static:mlp+group makes the MLP pre-norms and the Mamba group norms degree-0 scales (no level, no Newton
+        step) while every other norm keeps the soft design; the saved config reproduces the calibrated logits."""
+        model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
+        fresh = copy.deepcopy(model)
+        ids, mask = _rows()
+        spec = CalibrationSpec.parse("norm:soft,norm_deg:7,norm_newton:1,static:mlp+group,exact:attn")
+        ctrl, sites = calibrate_circuit(model, spec, ids, mask)
+        self.assertEqual({rec["site"] for rec in sites.values() if "site" in rec},
+                         {"mamba", "mlp", "attention", "group", "final"})
+        with torch.no_grad():
+            logits = model(ids).logits
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = FHECircuitConfig.load(ctrl.config.save(Path(tmp) / "c.json"))
+        install_fhe_circuit(fresh, cfg).set_alpha(1.0)
+        fresh.eval()
+        with torch.no_grad():
+            self.assertLess((fresh(ids).logits - logits).abs().max().item(), 1e-5)
+        budget = compute_ckks_budget(cfg)
+        pre_norm = {layer["block_type"]: layer["norm"] for layer in budget["per_layer"].values()}
+        self.assertEqual(pre_norm, {"mlp": 0, "mamba": 7, "attention": 7})
+        self.assertEqual({layer["group_norm"] for layer in budget["per_layer"].values() if "group_norm" in layer}, {0})
+        self.assertEqual(budget["final_norm_levels"], 7)
+        with self.assertRaises(ValueError):
+            CalibrationSpec.parse("static:mlp+bogus")
+
+    def test_rms_anchor_pulls_token_rms_toward_the_static_scale(self) -> None:
+        """L_rms is the mean of (sqrt(v) c - 1)^2 over encrypted tokens: zero for a token at rms 1/c, and its gradient
+        shrinks a token above 1/c and grows one below."""
+        norm = PolyRMSNorm(_StockNemotronHRMSNorm(16), deg=0, v_min=0.1, v_max=10.0, cheb_coeffs=[0.5])
+        norm.rms_anchor, norm.collect_aux = True, True
+        # token rms 1/c = 2, twice it, and a quarter of it
+        x = torch.stack([torch.full((16,), r) for r in (2.0, 4.0, 0.5)])[None].requires_grad_(True)
+        norm(x)
+        loss = norm.pop_aux_losses()["rms_loss"]
+        eps = norm.variance_epsilon
+        expected = sum((((r * r + eps) ** 0.5) * 0.5 - 1.0) ** 2 for r in (2.0, 4.0, 0.5)) / 3
+        self.assertAlmostEqual(float(loss), expected, places=5)
+        loss.backward()
+        self.assertLess(abs(float(x.grad[0, 0].sum())), 1e-4)
+        self.assertGreater(float(x.grad[0, 1].sum()), 0.0)  # descent shrinks the loud token
+        self.assertLess(float(x.grad[0, 2].sum()), 0.0)  # and grows the quiet one
+
     def test_newton_steps_approach_rsqrt_near_the_median(self) -> None:
         samples = torch.exp(torch.randn(10_000)) * 3.0
         med = float(samples.median())

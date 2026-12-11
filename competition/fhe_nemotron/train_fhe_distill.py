@@ -14,6 +14,10 @@ unless ``--train-clamp`` asks for them, so a polynomial that blows up does so in
 holds the published weights near the base model). The checkpoint is saved with stock ``NemotronHForCausalLM`` keys next
 to its ``fhe_circuit_config.json``.
 
+``--taper-norms mlp+attention`` (``schema.NORM_SITES``) ramps alpha on those norms only, TaperNorm-style, while every
+other op holds alpha 1 from step 0; ``--rms-weight`` adds ``L_rms``, the squared distance of each of those norms'
+normalized amplitudes ``sqrt(v) p(v)`` from 1, so a static norm's token rms collapses toward its ``1/c``.
+
 ``--corpus repo@revision`` trains on WS3's distillation corpus (its ``train`` split, one conversation per row) and
 calibrates on rows of its ``calib`` split instead of the pilot's mix of public train splits.
 """
@@ -35,7 +39,13 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from competition.fhe_nemotron.gate_eval import arc_prompt, gsm8k_prompt, wikitext_windows
 from competition.fhe_nemotron.patch_student import FHECircuitController, install_fhe_circuit
-from competition.fhe_nemotron.schema import DEFAULT_BASE_MODEL, DEFAULT_BASE_REVISION, OP_FAMILIES, FHECircuitConfig
+from competition.fhe_nemotron.schema import (
+    DEFAULT_BASE_MODEL,
+    DEFAULT_BASE_REVISION,
+    NORM_SITES,
+    OP_FAMILIES,
+    FHECircuitConfig,
+)
 from competition.fhe_nemotron.seq_calibrate import CalibrationSpec, calibrate_circuit, calibration_rows, corpus_chats
 from halo.optimizers.adamw_bf16 import AdamWBF16
 
@@ -49,6 +59,7 @@ class FHELossWeights:
     var: float = 0.05
     range: float = 0.02
     stab: float = 0.10
+    rms: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -70,7 +81,8 @@ def fhe_aux_loss(ctrl: FHECircuitController, weights: FHELossWeights) -> tuple[t
     """The weighted circuit losses the student's last forward recorded, and their detached values and telemetry."""
     by_family = ctrl.out_of_range_by_family()
     aux, telemetry = ctrl.collect_and_reset_aux()
-    loss = weights.var * aux["var_loss"] + weights.range * aux["range_loss"] + weights.stab * aux["stab_loss"]
+    loss = (weights.var * aux["var_loss"] + weights.range * aux["range_loss"] + weights.stab * aux["stab_loss"]
+            + weights.rms * aux["rms_loss"])
     return loss, {**{k: float(v.detach()) for k, v in aux.items()}, **telemetry, **by_family}
 
 
@@ -143,19 +155,28 @@ def forward_kl(student_logits: torch.Tensor, teacher_logits: torch.Tensor) -> to
 
 class Circuit:
     """The student's circuit: ``--fhe-config`` installed as is, or calibrated on the student (``--calibrate``) and
-    recalibrated on its current weights by ``recalibrate``."""
+    recalibrated on its current weights by ``recalibrate``. ``tapered`` are the ``--taper-norms`` norms of the current
+    circuit, each recording ``L_rms``."""
 
     def __init__(self, args: argparse.Namespace, student, tokenizer, out_dir: Path) -> None:
         self.args, self.student, self.out_dir = args, student, out_dir
+        self.tapered: list = []
         if args.calibrate:
             self.spec = CalibrationSpec.parse(args.calibrate)
             self.rows = calibration_rows(tokenizer, corpus=args.corpus, corpus_rows=args.calib_rows)
-            self.ctrl = self._calibrate("init")
+            self._use(self._calibrate("init"))
         else:
             fhe_cfg = FHECircuitConfig.load(args.fhe_config)
             if args.exact_ops:
                 fhe_cfg.exact_ops = sorted(args.exact_ops)
-            self.ctrl = install_fhe_circuit(student, fhe_cfg, train_safety_clamp=args.train_clamp)
+            self._use(install_fhe_circuit(student, fhe_cfg, train_safety_clamp=args.train_clamp))
+
+    def _use(self, ctrl: FHECircuitController) -> None:
+        self.ctrl = ctrl
+        sites = ctrl.norm_sites()
+        self.tapered = [mod for site in self.args.taper_norms for mod in sites[site]]
+        for mod in self.tapered:
+            mod.rms_anchor = True
 
     def _calibrate(self, tag: str) -> FHECircuitController:
         ctrl, sites = calibrate_circuit(self.student, self.spec, *self.rows)
@@ -170,7 +191,7 @@ class Circuit:
         """Refit every op downstream of itself on the student's current weights (they share the parameters, so the
         optimizer is unaffected)."""
         self.ctrl.unwrap_fhe_circuit()
-        self.ctrl = self._calibrate(tag)
+        self._use(self._calibrate(tag))
 
 
 def save(ctrl: FHECircuitController, tokenizer, ckpt: Path) -> None:
@@ -192,6 +213,10 @@ def pilot(args: argparse.Namespace) -> None:
         raise SystemExit("--recalibrate-at needs --calibrate")
     if args.anchor_every and args.circuit_every:
         raise SystemExit("pass at most one of --anchor-every and --circuit-every")
+    args.taper_norms = [site for site in args.taper_norms.split("+") if site]
+    unknown = set(args.taper_norms) - set(NORM_SITES)
+    if unknown:
+        raise SystemExit(f"--taper-norms {sorted(unknown)} not in {NORM_SITES}")
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     tokenizer = AutoTokenizer.from_pretrained(args.model, revision=args.revision)
@@ -228,7 +253,7 @@ def pilot(args: argparse.Namespace) -> None:
     )
     schedule = HomotopySchedule(steps, args.homotopy_frac)
     recal_steps = {round(f * steps): f"step{round(f * steps)}" for f in args.recalibrate_at}
-    weights = FHELossWeights(args.var_weight, args.range_weight, args.stab_weight)
+    weights = FHELossWeights(args.var_weight, args.range_weight, args.stab_weight, args.rms_weight)
     log_path = out_dir / "train_log.jsonl"
     start = time.time()
     meta = {"args": vars(args), "steps_planned": steps, "rows": len(rows), "tokens_per_step": tokens_per_step,
@@ -263,7 +288,12 @@ def pilot(args: argparse.Namespace) -> None:
                     (args.anchor_weight * kl / args.grad_accum).backward()
                     values = {"kl_plain": float(kl.detach())}
                 else:
-                    ctrl.set_alpha(alpha)
+                    if circuit.tapered:
+                        ctrl.set_alpha(1.0)
+                        for mod in circuit.tapered:
+                            mod.alpha = alpha
+                    else:
+                        ctrl.set_alpha(alpha)
                     ctrl.set_collect_aux(True)
                     s_logits = student(input_ids=ids, use_cache=False).logits
                     ctrl.set_collect_aux(False)
@@ -357,6 +387,10 @@ def main() -> None:
     p.add_argument("--var-weight", type=float, default=FHELossWeights.var)
     p.add_argument("--range-weight", type=float, default=FHELossWeights.range)
     p.add_argument("--stab-weight", type=float, default=FHELossWeights.stab)
+    p.add_argument("--rms-weight", type=float, default=FHELossWeights.rms,
+                   help="weight of L_rms on the --taper-norms norms")
+    p.add_argument("--taper-norms", default="",
+                   help="+-joined norm sites (schema.NORM_SITES) whose alpha alone follows the homotopy ramp")
     p.add_argument("--gradient-checkpointing", action="store_true")
     p.add_argument("--log-every", type=int, default=10)
     p.add_argument("--seed", type=int, default=0)

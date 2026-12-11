@@ -223,9 +223,12 @@ class FHEPolyModule(nn.Module):
         var_loss: torch.Tensor | None = None,
         range_loss: torch.Tensor | None = None,
         stab_loss: torch.Tensor | None = None,
+        rms_loss: torch.Tensor | None = None,
         telemetry: dict[str, float] | None = None,
     ) -> None:
         self._aux_losses = {}
+        if rms_loss is not None:
+            self._aux_losses["rms_loss"] = rms_loss
         if var_loss is not None:
             self._aux_losses["var_loss"] = var_loss
         if range_loss is not None:
@@ -389,6 +392,9 @@ class PolyRMSNorm(FHEPolyModule):
         self.newton_steps: int = int(newton_steps)
         self.learnable: bool = bool(learnable)
         self.gamma_span: float = float(gamma_span)
+        # Training: also record L_rms, pulling each normalized amplitude sqrt(v) p(v) toward 1 (for a static norm,
+        # each token's rms toward 1/c), so a norm can become a constant scale.
+        self.rms_anchor: bool = False
 
         resolved_group_size = group_size if group_size is not None else getattr(orig_norm, "group_size", None)
         self.group_size: int | None = int(resolved_group_size) if resolved_group_size is not None else None
@@ -496,10 +502,14 @@ class PolyRMSNorm(FHEPolyModule):
         v_enc = v if plain is None else v[~plain[..., 0].expand(v.shape[:-1])]
         if self.collect_aux and v_enc.numel() > 0:
             var_loss, oor, var_ratio = self._compute_var_loss(v_enc.squeeze(-1) if self.group_size is None else v_enc)
-            self._record_aux(
-                var_loss=var_loss,
-                telemetry={"out_of_range_frac": oor, "out_of_range_norm_frac": oor, "var_ratio": var_ratio},
-            )
+            telemetry = {"out_of_range_frac": oor, "out_of_range_norm_frac": oor, "var_ratio": var_ratio}
+            rms_loss = None
+            if self.rms_anchor:
+                h = v_enc.sqrt() * self._poly_inv_rms(v_enc)
+                rms_loss = (h - 1.0).square().mean()
+                q = torch.quantile(h.detach().flatten(), torch.tensor([0.01, 0.99], device=h.device))
+                telemetry |= {"h_p01": float(q[0]), "h_p99": float(q[1]), "h_max": float(h.detach().max())}
+            self._record_aux(var_loss=var_loss, rms_loss=rms_loss, telemetry=telemetry)
         guard = self.training and self.train_safety_clamp
         exact = torch.rsqrt(v) if (self.alpha < 1.0 or plain is not None or guard) else None
         if self.alpha <= 0.0:
