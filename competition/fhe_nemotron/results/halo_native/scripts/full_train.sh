@@ -28,6 +28,7 @@ df -h /tmp | tail -1
 python -c "import json, halo, huggingface_hub, torch, transformers; print(json.dumps({'halo_path': halo.__file__, \
 'torch': torch.__version__, 'transformers': transformers.__version__, 'huggingface_hub': huggingface_hub.__version__}))"
 python "$S/hub_push.py" prepare | tee "$OUT/hub_prepare.json"
+sync_out  # an early check that the bucket mount takes writes
 
 # Background: copy progress out every 10 minutes; commit checkpoint-1000 once its trainer state is written (the last
 # file a save writes).
