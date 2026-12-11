@@ -27,6 +27,9 @@
 
 // The session's Operators add a plaintext (add_plain); HEonGPU's own session API does not.
 #define WS5_SESSION_ADD_PLAIN 1
+// The session's Encoder also encodes into Cheddar's stream-ordered pool (encode_transient), for plaintexts a decode
+// step drops: an exact allocation's cudaFree synchronizes the device.
+#define WS5_SESSION_TRANSIENT_ENCODE 1
 
 #include <cuda_runtime.h>
 
@@ -834,6 +837,11 @@ template <Scheme S> class HESession
             const int lvl = b->out_level - depth;
             return {b->encode(v, lvl, true), lvl};
         }
+        Plaintext<S> encode_transient(const std::vector<double>& v, int depth) const
+        {
+            const int lvl = b->out_level - depth;
+            return {b->encode(v, lvl, false), lvl};
+        }
     };
 
     struct Operators
@@ -929,7 +937,8 @@ template <Scheme S> nlohmann::json backend_details(const HESession<S>& session, 
                                    " for N = 2^16 (the HE standard's 128-bit bound, 1772, assumes a uniform ternary "
                                    "secret); secret weight " + std::to_string(P.GetDenseHammingWeight()) +
                                    ", sparse secret encapsulation weight " + std::to_string(P.GetSparseHammingWeight()) +
-                                   " for bootstrapping; not run through the lattice estimator"},
+                                   " for bootstrapping; lattice-estimator results for the key and the encapsulation "
+                                   "key per parameter file: results/ckks/security_estimate_<params>*.json"},
             {"rotation_sign", b.rot_sign},
             {"gpu_encoder_max_abs_error", b.encoder_max_abs_error},
             {"gpu_decoder_max_abs_error", b.decoder_max_abs_error},

@@ -80,6 +80,11 @@ double now_ms()
 
 // setup_log prints a setup phase to stderr at once, with the seconds since the first call, so a setup that stalls
 // shows where and when.
+double unix_s()
+{
+    return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 void setup_log(const std::string& what)
 {
     static const double start = now_ms();
@@ -646,6 +651,10 @@ struct Const
     std::shared_ptr<const Vec> values;
     double value = 0;
     std::uint64_t id = 0;
+    // transient: rebuilt every decode step (a staged attention constant that depends on the key count), so its encoded
+    // plaintexts come from the backend's stream-ordered pool where it has one (WS5_SESSION_TRANSIENT_ENCODE) instead of
+    // exact allocations, whose cudaFree at every step synchronized the device.
+    bool transient = false;
 
     Const() = default;
     explicit Const(Vec v)
@@ -663,6 +672,12 @@ struct Const
     {
         Const c;
         c.value = x;
+        return c;
+    }
+    static Const transient_of(Vec v)
+    {
+        Const c(std::move(v));
+        c.transient = true;
         return c;
     }
     bool is_uniform() const { return !values; }
@@ -684,12 +699,12 @@ struct ChebSeries
     std::shared_ptr<const ChebNode> root;
 
     // of splits per-slot coefficient vectors (coeffs[k] holds T_k's coefficient for every slot); scalar splits one
-    // coefficient per T_k, the same in every slot.
-    static ChebSeries of(const std::vector<Vec>& coeffs)
+    // coefficient per T_k, the same in every slot. transient marks every coefficient Const transient.
+    static ChebSeries of(const std::vector<Vec>& coeffs, bool transient = false)
     {
         if (coeffs.size() < 2)
             throw std::runtime_error("cheb needs degree >= 1");
-        return {static_cast<int>(coeffs.size()) - 1, split(coeffs)};
+        return {static_cast<int>(coeffs.size()) - 1, split(coeffs, transient)};
     }
     static ChebSeries scalar(const Vec& coeffs)
     {
@@ -699,17 +714,35 @@ struct ChebSeries
         return of(c);
     }
 
-  private:
-    static Const constant(Vec v) { return v.size() == 1 ? Const::uniform(v[0]) : Const(std::move(v)); }
+    // depth is the levels Ops::cheb_node takes: T_m holds log2 m products, a leaf or a top coefficient one more, and the
+    // product of T_m with a subtree one more than the deeper of the two (at most cheb_depth(deg)).
+    int depth() const { return node_depth(*root); }
+    static int node_depth(const ChebNode& n)
+    {
+        if (!n.m)
+            return 1;
+        int lm = 0;
+        while ((1 << lm) < n.m)
+            lm++;
+        return std::max(node_depth(*n.q), (n.r ? std::max(lm, node_depth(*n.r)) : lm) + 1);
+    }
 
-    static std::unique_ptr<ChebNode> split(const std::vector<Vec>& c)
+  private:
+    static Const constant(Vec v, bool transient)
+    {
+        if (v.size() == 1)
+            return Const::uniform(v[0]);
+        return transient ? Const::transient_of(std::move(v)) : Const(std::move(v));
+    }
+
+    static std::unique_ptr<ChebNode> split(const std::vector<Vec>& c, bool transient)
     {
         auto node = std::make_unique<ChebNode>();
         const int deg = static_cast<int>(c.size()) - 1;
         if (deg == 1)
         {
-            node->c0 = constant(c[0]);
-            node->c1 = constant(c[1]);
+            node->c0 = constant(c[0], transient);
+            node->c1 = constant(c[1], transient);
             return node;
         }
         int m = 1;
@@ -724,10 +757,10 @@ struct ChebSeries
             }
         node->m = m;
         if (deg == m)
-            node->top = constant(r[0]);
+            node->top = constant(r[0], transient);
         else
-            node->r = split(r);
-        node->q = split(q);
+            node->r = split(r, transient);
+        node->q = split(q, transient);
         return node;
     }
 };
@@ -773,6 +806,26 @@ struct Held
 // peers split them all: GPU 0 is the serial critical path, and peers encode their diagonals ahead (ws5_jit.cu), so its
 // share costs more there than a seventh more on each peer.
 bool primary_giants = true;
+
+// op_sync: timing synchronizes the device around every bootstrap, matvec and phase and after every layer (--op-sync 1,
+// the default: the per-operation breakdown of every receipt). With --op-sync 0 the host waits only where it needs a
+// result (a decryption, a join with another GPU, a carried-state refresh), so it issues the next operations while the
+// device still runs the last ones (a bootstrap takes ~17 ms). Bootstrap, matvec and phase times are then host times
+// and a layer's eval_ms is the time the host took to issue it; a pass's total stays a synchronized wall clock.
+bool op_sync = true;
+
+// drop_early: every ciphertext drops the levels nothing downstream uses before the operations that would carry them
+// (--drop-early 1, the default; 0 keeps them until the refresh that discards them). A matvec, a Chebyshev series or a
+// norm costs about in proportion to its RNS limbs, and a drop is a rescale (exact in the plaintext stand-in).
+bool drop_early = true;
+
+// ssm_head_scales: a Mamba layer whose refresh bounds hold each head's largest state scales its carried state per head
+// (Mamba::head_exp; --ssm-head-scales 1, the default; 0 keeps one range for the layer, the earlier receipts' circuit).
+bool ssm_head_scales = true;
+
+// REFRESH_IN is the most levels a refresh takes from its input before its bootstrap: the pre-scale into the bootstrap
+// range and the slim preset's cubic pre-correction (two).
+constexpr int REFRESH_IN = 3;
 
 // giant_range is rank r's contiguous share [first, end) of n giant steps over `ranks` devices (rank 0's share is empty
 // when !primary_giants and there is another rank).
@@ -963,7 +1016,12 @@ struct Ops
             return &it->second;
         if (constants_full)
             return nullptr;
+#ifdef WS5_SESSION_TRANSIENT_ENCODE
+        Plain p = k.transient ? s.encoder().encode_transient(expand(*k.values), x.depth())
+                              : s.encoder().encode(expand(*k.values), x.depth());
+#else
         Plain p = s.encoder().encode(expand(*k.values), x.depth());
+#endif
         const double bytes = static_cast<double>(p.size()) * sizeof(std::uint64_t);
         if (constant_bytes + bytes > constant_budget)
         {
@@ -1019,7 +1077,11 @@ struct Ops
         const auto key = std::make_pair(k.id, factor);
         auto it = derived.find(key);
         if (it == derived.end())
-            it = derived.emplace(key, Const(scaled(*k.values, factor))).first;
+        {
+            Const c(scaled(*k.values, factor));
+            c.transient = k.transient;
+            it = derived.emplace(key, std::move(c)).first;
+        }
         return it->second;
     }
 
@@ -1060,12 +1122,14 @@ struct Ops
 
     CT timed_bootstrap(const CT& c, double& ms)
     {
+        n.bootstraps++;
+        if (!op_sync)
+            return c.bootstrap();
         s.synchronize();
         double t0 = now_ms();
         CT out = c.bootstrap();
         s.synchronize();
         ms += now_ms() - t0;
-        n.bootstraps++;
         return out;
     }
 
@@ -1324,7 +1388,8 @@ struct Ops
             if (D->num != D0.num || D->baby != D0.baby || D->stride != D0.stride || D->fold_stride != D0.fold_stride ||
                 D->fold_span != D0.fold_span)
                 throw std::runtime_error(D->name + ": one matvec over matrices of different shapes");
-        s.synchronize();
+        if (op_sync)
+            s.synchronize();
         const double t0 = now_ms();
         std::vector<CT> xs;
         for (const CT& x : xs_in)
@@ -1345,7 +1410,8 @@ struct Ops
             track(r);
             out.push_back(r);
         }
-        s.synchronize();
+        if (op_sync)
+            s.synchronize();
         n.matvecs++;
         n.matvec_ms += now_ms() - t0;
         return out;
@@ -1403,13 +1469,18 @@ struct Ops
     // powers T_1, T_2, T_4, ... (see ChebSeries): depth ceil(log2(deg + 1)). On several GPUs a long series splits
     // (cheb_split_depth): every subtree `depth` splits below the root goes to one device, which evaluates it from its
     // copies of the powers it needs, and GPU 0 joins the subtrees' results with the powers above them (cheb_fleet).
-    std::vector<CT> cheb_multi(const CT& t_in, const std::vector<const ChebSeries*>& sets, const std::string& site)
+    // keep >= 0: the results need only that many levels, so the argument drops to the series' depth plus keep first.
+    std::vector<CT> cheb_multi(const CT& t_in, const std::vector<const ChebSeries*>& sets, const std::string& site,
+                               int keep = -1)
     {
         const int deg = sets.at(0)->deg;
         for (const ChebSeries* c : sets)
             if (c->deg != deg)
                 throw std::runtime_error(site + ": series of different degrees");
-        std::map<int, CT> pw{{1, ensure(t_in, cheb_depth(deg), 1.0, site)}};
+        CT t = ensure(t_in, cheb_depth(deg), 1.0, site);
+        if (drop_early && keep >= 0)
+            t = drop_to(t, cheb_depth(deg) + keep);
+        std::map<int, CT> pw{{1, t}};
         auto powers = [&](int up_to) {
             for (int m = 2; m <= up_to; m <<= 1)
                 if (!pw.count(m))
@@ -1484,7 +1555,10 @@ struct Ops
         return cheb_node(*node.q, pw, done) + high;
     }
 
-    CT cheb(const CT& t, const ChebSeries& c, const std::string& site) { return cheb_multi(t, {&c}, site)[0]; }
+    CT cheb(const CT& t, const ChebSeries& c, const std::string& site, int keep = -1)
+    {
+        return cheb_multi(t, {&c}, site, keep)[0];
+    }
 
     Fleet* fleet = nullptr;
     // A peer's own Ops: its Peer and rank (the primary's: none, 0).
@@ -1957,6 +2031,24 @@ Vec coeffs_of(const json& j) { return j.get<Vec>(); }
 // h y. So a step takes 3 levels and the last one with the product 2, where the gain and the product took 1 + 3 + 1.
 int newton_steps(const json& cfg) { return cfg.value("newton_steps", 0); }
 
+// norm_levels_used is the levels normalize takes from its input x (see normalize): x^2 and the series argument (2),
+// the series, and the product with x (1) or the Newton steps (3 each, the last one with the product).
+int norm_levels_used(const json& cfg, const ChebSeries& series)
+{
+    const int steps = newton_steps(cfg);
+    return 2 + series.depth() + (steps ? 3 * steps : 1);
+}
+
+// NormKeep is what a norm's consumer needs of its output (drop_early): `need` levels to go on without a refresh, and
+// `refreshed` when it refreshes anyway. A norm whose output would fall short of need keeps only refreshed; one that
+// reaches need keeps need. The norm's input drops accordingly, so the norm itself carries no level it would lose.
+struct NormKeep
+{
+    int need = -1, refreshed = -1;
+    bool active() const { return drop_early && need >= 0; }
+    int target(int have) const { return have < need ? refreshed : need; }
+};
+
 // normalize returns x times the refined inverse RMS of the series y.
 CT normalize(Ops& o, const CT& x, CT y, const CT& h, int steps)
 {
@@ -1990,7 +2082,7 @@ struct NormParts
 };
 
 NormParts rms_norm_parts(Ops& o, Constants& k, const CT& x_in, double max_abs, int d, int tile_size, const json& cfg,
-                         const std::string& site, double unit)
+                         const std::string& site, double unit, NormKeep keep = {})
 {
     if (max_abs * unit > 300.0)
         throw std::runtime_error("rms_norm input bound " + std::to_string(max_abs * unit) +
@@ -1999,6 +2091,11 @@ NormParts rms_norm_parts(Ops& o, Constants& k, const CT& x_in, double max_abs, i
         return ChebSeries::scalar(scaled(coeffs_of(cfg.at("cheb_coeffs")), 1.0 / unit));
     });
     CT x = o.ensure(x_in, norm_input_levels(cfg, series.deg), max_abs * unit, site + ":norm_input");
+    if (keep.active())
+    {
+        const int used = norm_levels_used(cfg, series);
+        x = o.drop_to(x, std::max(norm_input_levels(cfg, series.deg), keep.target(x.levels_left() - used) + used));
+    }
     double eps = cfg.at("eps"), vmin = cfg.at("v_min"), vmax = cfg.at("v_max");
     double span = vmax - vmin;
     CT sum = o.fold(o.mul(x, x), 1, tile_size);
@@ -2008,9 +2105,9 @@ NormParts rms_norm_parts(Ops& o, Constants& k, const CT& x_in, double max_abs, i
 }
 
 CT rms_norm(Ops& o, Constants& k, const CT& x_in, double max_abs, int d, int tile_size, const json& cfg,
-            const std::string& site, double unit = 1.0)
+            const std::string& site, double unit = 1.0, NormKeep keep = {})
 {
-    NormParts n = rms_norm_parts(o, k, x_in, max_abs, d, tile_size, cfg, site, unit);
+    NormParts n = rms_norm_parts(o, k, x_in, max_abs, d, tile_size, cfg, site, unit, keep);
     return normalize(o, n.x, n.y, n.h, n.steps);
 }
 
@@ -2020,22 +2117,22 @@ double input_unit(double bound) { return std::ldexp(1.0, -log2_range(bound)); }
 // block_norm normalizes a block's input: a stack layer refreshes it (site) into refresh units and normalizes it there;
 // the residual still adds the input as it came.
 CT block_norm(Ops& o, Constants& k, const CT& x, bool refresh, const Fixture& f, int d, int tile,
-              const std::string& site)
+              const std::string& site, NormKeep keep = {})
 {
     const double bound = f.bound("input"), unit = refresh ? input_unit(bound) : 1.0;
     const CT in = refresh ? o.refresh(x, bound, site, unit) : x;
-    return rms_norm(o, k, in, bound, d, tile, f.meta.at("norm"), f.name, unit);
+    return rms_norm(o, k, in, bound, d, tile, f.meta.at("norm"), f.name, unit, keep);
 }
 
 // block_norm_users is block_norm of a batch (o.lanes users), returned per user: user u's normalized vector on its own
 // slots, zero on the others. The batch shares the sum of squares, the series and the Newton steps; each user's mask
 // meets x, which holds more levels than y, so the masks cost no level.
 std::vector<CT> block_norm_users(Ops& o, Constants& k, const CT& x, bool refresh, const Fixture& f, int d, int tile,
-                                 const std::string& site)
+                                 const std::string& site, NormKeep keep = {})
 {
     const double bound = f.bound("input"), unit = refresh ? input_unit(bound) : 1.0;
     const CT in = refresh ? o.refresh(x, bound, site, unit) : x;
-    NormParts n = rms_norm_parts(o, k, in, bound, d, tile, f.meta.at("norm"), f.name, unit);
+    NormParts n = rms_norm_parts(o, k, in, bound, d, tile, f.meta.at("norm"), f.name, unit, keep);
     std::vector<CT> out;
     for (int u = 0; u < o.lanes; u++)
         out.push_back(normalize(o, o.mulk(n.x, o.lane_const(u)), n.y, n.h, n.steps));
@@ -2051,7 +2148,7 @@ std::vector<CT> block_norm_users(Ops& o, Constants& k, const CT& x, bool refresh
 // Keeping y at 1 / sqrt(v) (2^-10 for some groups) and in_scale in out_proj's weights cost the H100 10x output error:
 // CKKS noise is absolute, so every product after the refresh lost in_scale in relative precision.
 CT group_norm(Ops& o, Constants& k, const CT& x_in, const Vec& in_scale, int groups, int group_size, int stride,
-              int span, int copies, const json& cfg, const std::string& site)
+              int span, int copies, const json& cfg, const std::string& site, int keep = -1)
 {
     const int slots = o.slots;
     const double eps = cfg.at("eps");
@@ -2073,6 +2170,8 @@ CT group_norm(Ops& o, Constants& k, const CT& x_in, const Vec& in_scale, int gro
         return ChebSeries::of(coeff);
     });
     CT x = o.ensure(x_in, norm_input_levels(cfg, series.deg), 1.0, site + ":group_norm_input");
+    if (drop_early && keep >= 0)
+        x = o.drop_to(x, std::max(norm_input_levels(cfg, series.deg), keep + norm_levels_used(cfg, series)));
     CT sum = o.fold(o.mul(x, x), stride, span);
     // v = v_per_sum[g] * sum + eps
     auto v_per_sum = [&](int g) { return in_scale[g] * in_scale[g] / (static_cast<double>(group_size) * copies); };
@@ -2134,7 +2233,8 @@ struct PhaseClock
 
     void mark(const std::string& name)
     {
-        o.s.synchronize();
+        if (op_sync)
+            o.s.synchronize();
         const double ms = now_ms() - t;
         const json ops = o.n.minus(c).to_json();
         phases[name + "_ms"] = phases.value(name + "_ms", 0.0) + ms;
@@ -2316,7 +2416,11 @@ struct MLP : Block
         PhaseClock clock{o, phases};
         phases["down_proj_diagonals"] = d_down[0].num * static_cast<int>(d_down.size());
         phases["intermediate_ciphertexts"] = d_up.size();
-        CT normed = block_norm(o, consts, xs[0], refresh_input, f, dm, ph, f.name + ":input");
+        // up_proj's output reaches ReLU^2's refresh with what the norm left less one; short of the series' levels it is
+        // refreshed anyway, and then needs only the refresh's input levels.
+        const int relu_need = cheb_depth(relu2.deg) + OUTPUT_LEVELS + 1;
+        CT normed = block_norm(o, consts, xs[0], refresh_input, f, dm, ph, f.name + ":input",
+                               {1 + relu_need, 1 + REFRESH_IN});
         clock.mark("norm");
         std::vector<Diagonals*> ups;
         std::vector<const Const*> up_biases;
@@ -2327,8 +2431,8 @@ struct MLP : Block
         // A batch's chunks (B = 4, 8) take their ReLU^2 on several GPUs at once.
         auto relu = [&](Ops& uo, const CT& x, size_t c) {
             const std::string site = f.name + ":relu2" + (d_up.size() > 1 ? ":chunk" + std::to_string(c) : "");
-            CT a = uo.ensure(x, cheb_depth(relu2.deg) + OUTPUT_LEVELS + 1, 1.0, site);
-            return uo.drop_to(uo.cheb(a, relu2, site), OUTPUT_LEVELS + 1);
+            CT a = uo.ensure(x, relu_need, 1.0, site);
+            return uo.drop_to(uo.cheb(a, relu2, site, OUTPUT_LEVELS + 1), OUTPUT_LEVELS + 1);
         };
         std::vector<CT> act;
         if (upc.size() > 1 && o.fan_out_users)
@@ -2417,6 +2521,18 @@ struct Mamba : Block
     // that copy c of the rotated-copies layout takes. d_chan and gated_scale are in out_proj's input layout too.
     std::vector<Const> sel, block_mask, decay, bc_mask, out_mask;
     Const d_chan, gated_scale, packing;
+    // Per-head state scales: with refresh_bounds.ssm_state_heads (each head's largest |state|), the carried state holds
+    // h / 2^head_exp[head], each head within 0.8 of one bootstrap range, and ssm_bound is the largest scaled value (else
+    // head_exp is 0 and ssm_bound the layer's largest |state|). Heads differ by up to 8 orders of magnitude and a
+    // refresh's error is a fixed fraction of its range, so one range for the layer lost the small heads' state at every
+    // refresh. 2^-head_exp folds into sel[k] (the inflow dt x B) and 2^head_exp into block_mask[k] (y = sum_n h C): no
+    // level. The client encrypts the scaled state (encrypt_state) and decrypt_states scales it back.
+    std::vector<int> head_exp;
+    double ssm_bound = 0;
+    double head_scale(size_t state_index) const
+    {
+        return std::ldexp(1.0, head_exp[state_index / ds / hd]);
+    }
     std::vector<State> st;
     Diagonals d_in, d_out;
 
@@ -2579,6 +2695,27 @@ struct Mamba : Block
             ext_da = Const(extract_mask(slots, DT, chan_period, chan_scale(k_da)));
         }
 
+        const json& rb = m.at("refresh_bounds");
+        head_exp.assign(nh, 0);
+        ssm_bound = rb.at("ssm_state").get<double>();
+        if (ssm_head_scales && rb.contains("ssm_state_heads"))
+        {
+            // The inflow dt x 2^-head_exp is formed before it meets B, so a head whose state is small next to its
+            // dt x (B near zero for its group) keeps that below 2^DTX_LOG2 (CKKS holds |m| < 2^19 at scale 2^40):
+            // |x| <= 2^k_x, |dt| <= its static value or 2^k_dt.
+            constexpr int DTX_LOG2 = 8;
+            ssm_bound = 0;
+            for (int h = 0; h < nh; h++)
+            {
+                const double b = std::max(rb.at("ssm_state_heads").at(h).get<double>(), 1e-30);
+                const double dt = static_decay ? std::abs(dec.at("static_dt")[h].get<double>()) : std::ldexp(1.0, k_dt);
+                const int floor = static_cast<int>(std::ceil(std::log2(std::max(dt * std::ldexp(1.0, k_x), 1e-30)))) -
+                                  DTX_LOG2;
+                head_exp[h] =
+                    std::clamp(std::max(static_cast<int>(std::ceil(std::log2(1.25 * b))), floor), -40, 20);
+                ssm_bound = std::max(ssm_bound, b * std::ldexp(1.0, -head_exp[h]));
+            }
+        }
         // The gated product y z is refreshed with its own range per group (y z spans about 2^20 across groups, and a
         // refresh's error is a fixed fraction of the range it is scaled by). The group norm takes it in that range
         // (|y z| 2^-kg <= 0.8; see group_norm), and its gain goes into out_proj's columns.
@@ -2591,7 +2728,8 @@ struct Mamba : Block
         for (int k = 0; k < nst; k++)
         {
             sel.emplace_back(per_block(k, [&](int g, int j) {
-                return static_decay ? dec.at("static_dt")[head(g, j)].get<double>() : 1.0;
+                return (static_decay ? dec.at("static_dt")[head(g, j)].get<double>() : 1.0) *
+                       std::ldexp(1.0, -head_exp[head(g, j)]);
             }));
             if (!static_decay)
                 continue;
@@ -2665,7 +2803,8 @@ struct Mamba : Block
         d_chan = Const(per_out([&](int g, int j) { return D[head(g, j)]; }));
         gated_scale = Const(per_out([&](int g, int) { return std::ldexp(1.0, -kg[g]); }));
         for (int k = 0; k < nst; k++)
-            block_mask.emplace_back(per_out([&](int, int j) { return j / cw == k ? 1.0 : 0.0; }));
+            block_mask.emplace_back(
+                per_out([&](int g, int j) { return j / cw == k ? std::ldexp(1.0, head_exp[head(g, j)]) : 0.0; }));
         if (lanes > 1)
             packing = pack_mask(d_out);
     }
@@ -2730,7 +2869,7 @@ struct Mamba : Block
                 conv[u].push_back(tile_vec(v));
             const Vec values = users[u]->tensor("ssm_state");
             ssm[u].assign(nst, Vec(slots, 0.0));
-            each_state_slot([&](int k, int slot, size_t i) { ssm[u][k][slot] = values[i]; });
+            each_state_slot([&](int k, int slot, size_t i) { ssm[u][k][slot] = values[i] / head_scale(i); });
         }
         for (size_t u = 0; u < users.size(); u++)
         {
@@ -2755,7 +2894,7 @@ struct Mamba : Block
     {
         Vec out(static_cast<size_t>(dinner) * ds);
         const std::vector<Vec> dec = o.decrypt_held(cts);
-        each_state_slot([&](int k, int slot, size_t i) { out[i] = dec[k][slot]; });
+        each_state_slot([&](int k, int slot, size_t i) { out[i] = dec[k][slot] * head_scale(i); });
         return out;
     }
 
@@ -2784,7 +2923,7 @@ struct Mamba : Block
         std::vector<Held> all;
         for (const State& u : st)
             all.insert(all.end(), u.ssm_new.begin(), u.ssm_new.end());
-        std::vector<Held> done = o.refresh_held(all, f.bound("ssm_state"), f.name + ":ssm_state");
+        std::vector<Held> done = o.refresh_held(all, ssm_bound, f.name + ":ssm_state");
         for (size_t u = 0, i = 0; u < st.size(); u++)
         {
             st[u].ssm_refreshed.assign(done.begin() + i, done.begin() + i + st[u].ssm_new.size());
@@ -2793,7 +2932,8 @@ struct Mamba : Block
         o.s.synchronize();
         double ms = now_ms() - t0;
         return {{"ms", ms}, {"ciphertexts", st[0].ssm_new.size() * st.size()}, {"users", st.size()},
-                {"log2_range", log2_range(f.bound("ssm_state"))},
+                {"log2_range", log2_range(ssm_bound)},
+                {"per_head_scales", ssm_head_scales && f.meta.at("refresh_bounds").contains("ssm_state_heads")},
                 {"levels_left_before", st[0].ssm_new[0].ct->levels_left()},
                 {"levels_left_after", st[0].ssm_refreshed[0].ct->levels_left()}, {"ops", o.n.minus(c0).to_json()}};
     }
@@ -2873,18 +3013,23 @@ struct Mamba : Block
     {
         const std::string pfx = f.name + ":";
         PhaseClock clock{o, phases};
+        // in_proj's output meets the conv (one level) and the activations' series; short of them it is refreshed
+        // anyway. The series keeps two levels for the scan inputs' bootstrap (see core).
+        const NormKeep keep{2 + cheb_depth(act_a.deg) + 2, 2 + REFRESH_IN};
         if (lanes == 1)
         {
-            CT normed = block_norm(o, consts, xs[0], refresh_input, f, dm, ph, pfx + "input");
+            CT normed = block_norm(o, consts, xs[0], refresh_input, f, dm, ph, pfx + "input", keep);
             CT proj = o.matvec(d_in, normed, &proj_bias);
             clock.mark("norm_in_proj");
-            CT g = core(o, proj, st[0], clock, true);
+            CT g = core(o, proj, st[0], clock, true, xs[0].levels_left() + 1);
             CT branch = o.matvec(d_out, g, nullptr);
             clock.mark("out");
             return {branch + xs[0]};
         }
-        std::vector<CT> normed = block_norm_users(o, consts, xs[0], refresh_input, f, dm, ph, pfx + "input");
+        std::vector<CT> normed = block_norm_users(o, consts, xs[0], refresh_input, f, dm, ph, pfx + "input", keep);
         clock.mark("norm");
+        // out_proj's results meet the packing mask (one level) before the residual.
+        const int out_levels = xs[0].levels_left() + 2;
         Ops::Physical scope(o);
         std::vector<CT> in;
         for (int u = 0; u < lanes; u++)
@@ -2899,14 +3044,14 @@ struct Mamba : Block
             in = o.fan_out(proj, [&](Ops& uo, const CT& x, size_t u) {
                 json scratch = json::object();
                 PhaseClock uc{uo, u == 0 ? mine : scratch};
-                return core(uo, x, st[u], uc, u == 0);
+                return core(uo, x, st[u], uc, u == 0, out_levels);
             });
             clock.mark("users");
             phases["user0"] = mine;
         }
         else
             for (int u = 0; u < lanes; u++)
-                in.push_back(core(o, proj[u], st[u], clock, u == 0));
+                in.push_back(core(o, proj[u], st[u], clock, u == 0, out_levels));
         CT branch = pack_users(o, o.matvec_users(d_out, in, nullptr), d_out, packing);
         clock.mark("out");
         return {branch + xs[0]};
@@ -2914,7 +3059,9 @@ struct Mamba : Block
 
     // core is one user's step from its in_proj output to the group-normalized gated product, out_proj's input, on o's
     // device (the user's state is there). Only the recording user (one per batch) writes the block's shared fields.
-    CT core(Ops& o, const CT& proj, State& s, PhaseClock& clock, bool record)
+    // out_levels is what out_proj's input needs for the block's output to keep the residual's levels: the residual adds
+    // at the lower level of the two, so more is dropped there anyway.
+    CT core(Ops& o, const CT& proj, State& s, PhaseClock& clock, bool record, int out_levels)
     {
         const std::string pfx = f.name + ":";
         if (record)
@@ -2927,7 +3074,8 @@ struct Mamba : Block
         std::vector<const ChebSeries*> sets{&act_a};
         if (!static_decay)
             sets.push_back(&act_b);
-        std::vector<CT> pre = o.cheb_multi(acc, sets, pfx + "act");
+        // The scan inputs' bootstrap needs two levels of the series' results (the cubic pre-correction).
+        std::vector<CT> pre = o.cheb_multi(acc, sets, pfx + "act", 2);
         if (record)
             phases["pre_refresh_min_levels_left"] = o.min_levels_left;
 
@@ -3017,7 +3165,7 @@ struct Mamba : Block
             gated_levels_left = gated.levels_left();
         Ops::Refreshed rg = o.boot(gated, pfx + "gated", kg);
         CT normed_g = group_norm(o, consts, o.scale(rg, 1.0), gated_in_scale, ng, gsize, ngp, out_span,
-                                 out_span / chan_period, f.meta.at("group_norm"), f.name);
+                                 out_span / chan_period, f.meta.at("group_norm"), f.name, out_levels);
         clock.mark("out");
         return normed_g;
     }
@@ -3075,6 +3223,17 @@ struct Attention : Block
     ChebSeries g_series;
     std::vector<ChebSeries> y_series;
     json staged_info;
+    // Staged is the staged circuit's coefficients, parsed from the fixture once, with each head's gmax (the largest
+    // |g_h| on its domain): staged_constants rebuilds only what depends on the key count from them.
+    struct Staged
+    {
+        int g_deg = 0;
+        Vec g_lo, g_hi, shift, z_int, z_slope, gmax;
+        std::vector<Vec> g;                    // [head][k]
+        std::vector<Vec> stage_lo, stage_hi;   // [stage][head]
+        std::vector<std::vector<Vec>> stage_c; // [stage][head][k]
+    };
+    std::unique_ptr<Staged> coeffs;
 
     Attention(const Fixture& fx, int slots, std::vector<const Fixture*> batch)
         : f(fx), users(std::move(batch)), lanes(static_cast<int>(users.size())), slot_count(slots)
@@ -3156,12 +3315,17 @@ struct Attention : Block
 
     Vec pack(const Vec& kv, size_t row, int slots) const { return tile(head_tile(kv, row), pa, slots); }
 
-    // staged_constants reads the staged circuit's coefficients for the decode row (n_keys = seq_len keys) and lays
-    // them out per slot. With c_h = 1 / (a_h + b_h n) and gmax_h = max |g_h| on its domain, the first weights are
-    // T0 = sigma_h t (sigma_h = T0_MAX / (gmax_h c_h)), so stage 0 sums kappa_h = sigma_h^2 times the circuit's z; every
-    // later stage carries t / 2 (the last Newton step halves y), so kappa = 1/4. The series argument maps kappa z back
-    // to the circuit's domain and the coefficients take 1 / kappa, so y approximates 1 / (kappa z) with the circuit's
-    // relative error, and t^2 y is the circuit's t^2 / z (over 2).
+    // staged_constants lays out the staged circuit's coefficients per slot for the decode row (n_keys = seq_len keys).
+    // With c_h = 1 / (a_h + b_h n) and gmax_h = max |g_h| on its domain, the first weights are T0 = sigma_h t (sigma_h
+    // = T0_MAX / (gmax_h c_h)), so stage 0 sums kappa_h = sigma_h^2 times the circuit's z; every later stage carries
+    // t / 2 (the last Newton step halves y), so kappa = 1/4. The series argument maps kappa z back to the circuit's
+    // domain and the coefficients take 1 / kappa, so y approximates 1 / (kappa z) with the circuit's relative error,
+    // and t^2 y is the circuit's t^2 / z (over 2).
+    //
+    // The first call parses the coefficients and builds what does not depend on the key count (head_two, the extract
+    // masks, the stages after the first). Every call builds the rest for n_keys: the valid key slots, the score scales
+    // and offset, g, half_valid, the stages' argument maps and stage 0's series (kappa_h), as transient constants (a
+    // decode step rebuilds them, see advance).
     void staged_constants(int slots)
     {
         const json& a = f.meta.at("attn");
@@ -3176,99 +3340,119 @@ struct Attention : Block
         kw = next_pow2(groups);
         if (2 * kw > dpad)
             throw std::runtime_error(f.name + ": " + std::to_string(n_keys) + " keys need more than half a head block");
-        score_scale.clear();
-        z_scale.clear();
-        z_off.clear();
-        zh_off.clear();
-        y_series.clear();
-        stages = a.at("squarings");
-        newton = a.at("inv_newton");
-        inv_deg = static_cast<int>(a.at("stage_coeffs")[0][0].size()) - 1;
-        const int g_deg = static_cast<int>(a.at("g_coeffs")[0].size()) - 1;
-        Vec gmax(nh), kappa0(nh);
+        // A slot's head block h (owner: h, or head 0 for the padding heads), key group j and base b.
+        auto owner = [&](int s) { const int h = (s % pa) / dpad; return h < nh ? h : 0; };
+        auto key_of = [&](int s) { return (s % pa) % dpad * nb + s / pa; };
+        auto real_head = [&](int s) { return (s % pa) / dpad < nh; };
+        auto group_of = [&](int s) { return (s % pa) % dpad; };
+        if (!coeffs)
+        {
+            auto c = std::make_unique<Staged>();
+            stages = a.at("squarings");
+            newton = a.at("inv_newton");
+            inv_deg = static_cast<int>(a.at("stage_coeffs")[0][0].size()) - 1;
+            c->g_deg = static_cast<int>(a.at("g_coeffs")[0].size()) - 1;
+            c->g_lo = a.at("g_lo").get<Vec>();
+            c->g_hi = a.at("g_hi").get<Vec>();
+            c->shift = a.at("shift_m").get<Vec>();
+            c->z_int = a.at("z_intercept").get<Vec>();
+            c->z_slope = a.at("z_slope").get<Vec>();
+            c->g = a.at("g_coeffs").get<std::vector<Vec>>();
+            c->stage_lo = a.at("stage_lo").get<std::vector<Vec>>();
+            c->stage_hi = a.at("stage_hi").get<std::vector<Vec>>();
+            c->stage_c = a.at("stage_coeffs").get<std::vector<std::vector<Vec>>>();
+            c->gmax.assign(nh, 0.0);
+            for (int h = 0; h < nh; h++)
+                for (int i = 0; i <= 4000; i++)
+                {
+                    const double t = -1.0 + i / 2000.0;
+                    double tk0 = 1, tk1 = t, sum = c->g[h][0] + (c->g_deg >= 1 ? c->g[h][1] * t : 0.0);
+                    for (int k = 2; k <= c->g_deg; k++)
+                    {
+                        const double tk = 2 * t * tk1 - tk0;
+                        sum += c->g[h][k] * tk;
+                        tk0 = tk1;
+                        tk1 = tk;
+                    }
+                    c->gmax[h] = std::max(c->gmax[h], std::abs(sum));
+                }
+            Vec head_two_v(slots, 0.0);
+            std::vector<std::vector<Vec>> y_sets(stages, std::vector<Vec>(inv_deg + 1, Vec(slots, 0.0)));
+            for (int s = 0; s < slots; s++)
+            {
+                if (real_head(s) && group_of(s) == 0)
+                    head_two_v[s] = 2.0;
+                for (int st = 1; st < stages; st++)
+                    for (int k = 0; k <= inv_deg; k++)
+                        y_sets[st][k][s] = c->stage_c[st][owner(s)][k] / 0.25 * (newton ? 1.0 : 0.5);
+            }
+            head_two = Const(head_two_v);
+            ext_q = Const(extract_mask(slots, 0, pa, Vec(pa, std::ldexp(1.0, k_q))));
+            base_k = Const(extract_mask(slots, 1, pa, Vec(pa, std::ldexp(1.0, k_k))));
+            base_v = Const(extract_mask(slots, 2, pa, Vec(pa, std::ldexp(1.0, k_v))));
+            y_series.assign(stages, ChebSeries{});
+            for (int st = 1; st < stages; st++)
+                y_series[st] = ChebSeries::of(y_sets[st]);
+            coeffs = std::move(c);
+        }
+        const Staged& c = *coeffs;
+        const int g_deg = c.g_deg;
+        Vec kappa0(nh);
         for (int h = 0; h < nh; h++)
         {
-            const Vec c = a.at("g_coeffs")[h].get<Vec>();
-            for (int i = 0; i <= 4000; i++)
-            {
-                const double t = -1.0 + i / 2000.0;
-                double tk0 = 1, tk1 = t, s = c[0] + (g_deg >= 1 ? c[1] * t : 0.0);
-                for (int k = 2; k <= g_deg; k++)
-                {
-                    const double tk = 2 * t * tk1 - tk0;
-                    s += c[k] * tk;
-                    tk0 = tk1;
-                    tk1 = tk;
-                }
-                gmax[h] = std::max(gmax[h], std::abs(s));
-            }
-            const double c_h = 1.0 / (a.at("z_intercept")[h].get<double>() + a.at("z_slope")[h].get<double>() * n_keys);
-            const double sigma = T0_MAX / (gmax[h] * c_h);
+            const double c_h = 1.0 / (c.z_int[h] + c.z_slope[h] * n_keys);
+            const double sigma = T0_MAX / (c.gmax[h] * c_h);
             kappa0[h] = sigma * sigma;
         }
-        auto kappa = [&](int s, int h) { return s == 0 ? kappa0[h] : 0.25; };
-        // Per slot: head block h (owner: h, or head 0 for the padding heads), key group j, base b.
-        struct Slot
-        {
-            int h, owner, j, b;
-            bool valid, first;
-        };
-        std::vector<Slot> sl(slots);
-        for (int s = 0; s < slots; s++)
-        {
-            const int b = s / pa, r = s % pa, h = r / dpad, j = r % dpad;
-            sl[s] = {h, h < nh ? h : 0, j, b, h < nh && j < groups && j * nb + b < n_keys, h < nh && j == 0};
-        }
+        auto kappa = [&](int st, int h) { return st == 0 ? kappa0[h] : 0.25; };
         std::vector<Vec> score_scale_v(groups, Vec(slots, 0.0)), g_sets(g_deg + 1, Vec(slots, 0.0)),
-            z_scale_v(stages, Vec(slots, 0.0)), z_off_v(stages, Vec(slots, 0.0)), zh_off_v(stages, Vec(slots, 0.0));
-        Vec score_off_v(slots, 0.0), half_valid_v(slots, 0.0), head_two_v(slots, 0.0);
-        std::vector<std::vector<Vec>> y_sets(stages, std::vector<Vec>(inv_deg + 1, Vec(slots, 0.0)));
+            z_scale_v(stages, Vec(slots, 0.0)), z_off_v(stages, Vec(slots, 0.0)), zh_off_v(stages, Vec(slots, 0.0)),
+            y0(inv_deg + 1, Vec(slots, 0.0));
+        Vec score_off_v(slots, 0.0), half_valid_v(slots, 0.0);
         for (int s = 0; s < slots; s++)
         {
-            const Slot& x = sl[s];
-            const int h = x.owner;
-            const double lo = a.at("g_lo")[h], hi = a.at("g_hi")[h];
-            if (x.first)
-            {
-                head_two_v[s] = 2.0;
+            const int h = owner(s), j = group_of(s), b = s / pa;
+            const bool valid = real_head(s) && j < groups && key_of(s) < n_keys;
+            const double lo = c.g_lo[h], hi = c.g_hi[h];
+            if (real_head(s) && j == 0)
                 for (int g = 0; g < groups; g++)
-                    if (g * nb + x.b < n_keys)
+                    if (g * nb + b < n_keys)
                         score_scale_v[g][s] = 2.0 / (hi - lo);
-            }
-            if (x.valid)
+            if (valid)
             {
-                score_off_v[s] = (-2.0 * a.at("shift_m")[h].get<double>() - hi - lo) / (hi - lo);
+                score_off_v[s] = (-2.0 * c.shift[h] - hi - lo) / (hi - lo);
                 for (int k = 0; k <= g_deg; k++)
-                    g_sets[k][s] = a.at("g_coeffs")[h][k].get<double>() * T0_MAX / gmax[h];
+                    g_sets[k][s] = c.g[h][k] * T0_MAX / c.gmax[h];
                 half_valid_v[s] = 0.5;
             }
             for (int st = 0; st < stages; st++)
             {
-                const double zlo = a.at("stage_lo")[st][h], zhi = a.at("stage_hi")[st][h], kp = kappa(st, h);
-                z_scale_v[st][s] = x.valid ? 2.0 / (kp * (zhi - zlo)) : 0.0;
-                z_off_v[st][s] = ((x.valid ? 0.0 : 2.0) - zhi - zlo) / (zhi - zlo);
-                zh_off_v[st][s] = x.valid ? 0.0 : 0.5 * kp;
-                for (int k = 0; k <= inv_deg; k++)
-                    y_sets[st][k][s] = a.at("stage_coeffs")[st][h][k].get<double>() / kp * (newton ? 1.0 : 0.5);
+                const double zlo = c.stage_lo[st][h], zhi = c.stage_hi[st][h], kp = kappa(st, h);
+                z_scale_v[st][s] = valid ? 2.0 / (kp * (zhi - zlo)) : 0.0;
+                z_off_v[st][s] = ((valid ? 0.0 : 2.0) - zhi - zlo) / (zhi - zlo);
+                zh_off_v[st][s] = valid ? 0.0 : 0.5 * kp;
             }
+            for (int k = 0; k <= inv_deg; k++)
+                y0[k][s] = c.stage_c[0][h][k] / kappa0[h] * (newton ? 1.0 : 0.5);
         }
+        score_scale.clear();
+        z_scale.clear();
+        z_off.clear();
+        zh_off.clear();
         for (int g = 0; g < groups; g++)
-            score_scale.emplace_back(score_scale_v[g]);
+            score_scale.push_back(Const::transient_of(score_scale_v[g]));
         for (int st = 0; st < stages; st++)
         {
-            z_scale.emplace_back(z_scale_v[st]);
-            z_off.emplace_back(z_off_v[st]);
-            zh_off.emplace_back(zh_off_v[st]);
-            y_series.push_back(ChebSeries::of(y_sets[st]));
+            z_scale.push_back(Const::transient_of(z_scale_v[st]));
+            z_off.push_back(Const::transient_of(z_off_v[st]));
+            zh_off.push_back(Const::transient_of(zh_off_v[st]));
         }
-        score_off = Const(score_off_v);
-        half_valid = Const(half_valid_v);
-        head_two = Const(head_two_v);
-        g_series = ChebSeries::of(g_sets);
-        ext_q = Const(extract_mask(slots, 0, pa, Vec(pa, std::ldexp(1.0, k_q))));
-        base_k = Const(extract_mask(slots, 1, pa, Vec(pa, std::ldexp(1.0, k_k))));
-        base_v = Const(extract_mask(slots, 2, pa, Vec(pa, std::ldexp(1.0, k_v))));
-        double gmax_lo = *std::min_element(gmax.begin(), gmax.end()), gmax_hi = *std::max_element(gmax.begin(), gmax.end());
+        y_series[0] = ChebSeries::of(y0, true);
+        score_off = Const::transient_of(score_off_v);
+        half_valid = Const::transient_of(half_valid_v);
+        g_series = ChebSeries::of(g_sets, true);
+        const double gmax_lo = *std::min_element(c.gmax.begin(), c.gmax.end()),
+                     gmax_hi = *std::max_element(c.gmax.begin(), c.gmax.end());
         staged_info = {{"keys", n_keys}, {"bases", nb}, {"key_groups", groups}, {"key_slots_per_head_block", kw},
                        {"stages", stages}, {"newton_steps", newton}, {"stage_series_degree", inv_deg},
                        {"g_degree", g_deg}, {"g_max_on_domain", {gmax_lo, gmax_hi}}, {"t0_max", T0_MAX}};
@@ -3339,15 +3523,15 @@ struct Attention : Block
     bool fans_out(const Ops& o) const { return lanes > 1 && o.fan_out_users && o.fleet_size() > 1; }
 
     // advance: the last eval appended its token's key and value to the encrypted cache, so the next row has one more
-    // key. The staged constants depend on the key count (the valid key slots, kappa through 1 / (a + b n)): they are
-    // rebuilt for it, and every device drops the old ones' plaintexts.
+    // key. The constants that depend on the key count (the valid key slots, kappa through 1 / (a + b n)) are rebuilt
+    // for it (staged_constants), and every device drops the old ones' plaintexts; the others keep theirs.
     void advance(Ops& o) override
     {
         if (!staged || !decode)
             throw std::runtime_error(f.name + ": decode steps run staged decode attention");
         std::set<std::uint64_t> old;
         auto add = [&](const Const& c) {
-            if (!c.is_uniform())
+            if (!c.is_uniform() && c.transient)
                 old.insert(c.id);
         };
         std::function<void(const ChebNode*)> walk = [&](const ChebNode* n) {
@@ -3361,11 +3545,10 @@ struct Attention : Block
         for (const auto* v : {&score_scale, &z_scale, &z_off, &zh_off})
             for (const Const& c : *v)
                 add(c);
-        for (const Const* c : {&score_off, &half_valid, &head_two, &ext_q, &base_k, &base_v})
+        for (const Const* c : {&score_off, &half_valid})
             add(*c);
         walk(g_series.root.get());
-        for (const ChebSeries& s : y_series)
-            walk(s.root.get());
+        walk(y_series.at(0).root.get());
         seq++;
         staged_constants(slot_count);
         o.forget(old);
@@ -3377,9 +3560,12 @@ struct Attention : Block
     }
 
     // project normalizes one token and refreshes its q | k | v tiles in one bootstrap.
+    // QKV_KEEP: q | k | v is always refreshed right after its matvec (one level), with no pre-scale (two levels).
+    static constexpr NormKeep QKV_KEEP{1 << 20, 3};
+
     Ops::Refreshed project(Ops& o, const CT& x, bool refresh_input, const std::string& t)
     {
-        CT normed = block_norm(o, consts, x, refresh_input, f, dm, ph, t + "input");
+        CT normed = block_norm(o, consts, x, refresh_input, f, dm, ph, t + "input", QKV_KEEP);
         CT qkv = o.matvec(d_qkv, normed, nullptr);
         return o.boot(qkv, t + "q|k|v", json::array({k_q, k_k, k_v}));
     }
@@ -3409,7 +3595,8 @@ struct Attention : Block
             clock.mark("finalize");
             return {branch + xs[0]};
         }
-        std::vector<CT> normed = block_norm_users(o, consts, xs[0], refresh_input, f, dm, ph, pfx + "token0:input");
+        std::vector<CT> normed =
+            block_norm_users(o, consts, xs[0], refresh_input, f, dm, ph, pfx + "token0:input", QKV_KEEP);
         clock.mark("norm");
         Ops::Physical scope(o);
         std::vector<CT> in;
@@ -3467,7 +3654,13 @@ struct Attention : Block
         clock.mark("project");
 
         // Scores less the first key's: group g's nb keys in one product, folded over the head block, scaled into g's
-        // domain and moved to key slot g.
+        // domain and moved to key slot g. They take two levels and the series g; when the weights then hold fewer than
+        // the first stage needs, it refreshes them, needing two (its cubic pre-correction), and q drops the rest first
+        // (so does the key cache, kept at q's level).
+        const int stage_levels = 3 + cheb_depth(inv_deg) + 2 * newton;
+        const int score_levels = 2 + g_series.depth();
+        if (drop_early && q.levels_left() - score_levels < stage_levels)
+            q = o.drop_to(q, score_levels + 2);
         if (record)
             k_level = q.levels_left();
         std::unique_ptr<CT> packed;
@@ -3482,7 +3675,6 @@ struct Attention : Block
 
         // Stages: t = t^2, z = its row sum, y ~ 1 / z (series, then Newton y (2 - z y) as 2 y (1 - (z / 2) y), the last
         // one undoubled), t = t^2 y.
-        const int stage_levels = 3 + cheb_depth(inv_deg) + 2 * newton;
         json stage_levels_left = json::array();
         for (int st_i = 0; st_i < stages; st_i++)
         {
@@ -4056,7 +4248,11 @@ struct PassResult
 {
     std::vector<std::vector<CT>> outs;
     json layers = json::array();
+    // Without op_sync, the pass's just-in-time timing (drained once at its end).
+    json jit;
     double total_ms = 0, encrypt_state_ms = 0;
+    // The timed interval in Unix seconds, so concurrent processes' passes can be lined up (run_throughput_64u.py).
+    double start_unix = 0, end_unix = 0;
     size_t pool_peak = 0;
 };
 
@@ -4089,6 +4285,7 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
     o.pool_peak = 0;
     o.sample_memory();
     const double start = now_ms();
+    r.start_unix = unix_s();
     for (size_t i = 0; i < blocks.size(); i++)
     {
         blocks[i]->phases = json::object();
@@ -4099,10 +4296,12 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
         const std::vector<CT>& xs = stack && i > 0 ? r.outs.back() : inputs[stack ? 0 : i];
         const double t0 = now_ms();
         r.outs.push_back(blocks[i]->eval(o, xs, stack && i > 0));
-        session.synchronize();
+        if (op_sync)
+            session.synchronize();
         const double ms = now_ms() - t0;
         json ranks;
-        const ws5::Timing jt = drain_ranks(o, c0, p0, ranks);
+        // Draining the just-in-time timing waits for its events, so without op_sync it waits for the pass's end.
+        const ws5::Timing jt = op_sync ? drain_ranks(o, c0, p0, ranks) : ws5::Timing{};
         o.sample_memory();
         json refs(o.refreshes.begin() + r0, o.refreshes.end());
         r.layers.push_back({{"block_name", fx[i]->name}, {"block_type", fx[i]->type}, {"mode", blocks[i]->mode()},
@@ -4120,7 +4319,16 @@ PassResult run_pass(Ops& o, Session& session, std::vector<std::unique_ptr<Block>
                   << " ms, mac " << jt.mac_ms << " ms, prefetched " << jt.prefetch_hits << "/"
                   << jt.prefetch_hits + jt.prefetch_misses << ", pool peak " << gib(o.pool_peak) << " GiB" << std::endl;
     }
+    if (!op_sync)
+    {
+        session.synchronize();
+        json ranks;
+        const ws5::Timing jt = drain_ranks(o, o.n, peer_folded(o), ranks);
+        r.jit = {{"encode_ms", jt.encode_ms}, {"mac_ms", jt.mac_ms}, {"batches", jt.batches},
+                 {"prefetch_hits", jt.prefetch_hits}, {"prefetch_misses", jt.prefetch_misses}};
+    }
     r.total_ms = now_ms() - start;
+    r.end_unix = unix_s();
     r.pool_peak = o.pool_peak;
     return r;
 }
@@ -4161,8 +4369,9 @@ Vec read_f64(const std::string& path)
 // <dir>/stepNN.output.f64, and announced as "[decode] step N <path>"; the client answers "next <path>" (the next
 // token's layer-0 input: hidden_size float64, encrypted here as the client would) or "stop". A step that leaves a
 // Mamba state no level for the next one refreshes every state before it ends, inside its own time.
+// refresh_every > 0 also refreshes after every refresh_every-th step (a short run's check of the refreshed state).
 json decode(Ops& o, Session& session, std::vector<std::unique_ptr<Block>>& blocks, const std::vector<const Fixture*>& fx,
-            const std::vector<CT>& first, const std::string& dir, int steps)
+            const std::vector<CT>& first, const std::string& dir, int steps, int refresh_every)
 {
     std::filesystem::create_directories(dir);
     const int d = fx.back()->meta.at("hidden_size");
@@ -4176,7 +4385,7 @@ json decode(Ops& o, Session& session, std::vector<std::unique_ptr<Block>>& block
         for (const auto& b : blocks)
             if (b->state_levels_left() >= 0)
                 levels = std::min(levels, b->state_levels_left());
-        const bool refresh = levels <= 0;
+        const bool refresh = levels <= 0 || (refresh_every > 0 && (t + 1) % refresh_every == 0);
         const double tr = now_ms();
         if (refresh)
             refresh_states(o, blocks, pass);
@@ -4507,6 +4716,16 @@ int main(int argc, char* argv[])
     // --split-baby 0 keeps every matvec's single-device baby step on several GPUs (choose_baby_split's A/B).
     const bool split_baby = !args.count("--split-baby") || args["--split-baby"] != "0";
     primary_giants = !args.count("--primary-giants") || args["--primary-giants"] != "0";
+    // --op-sync and --drop-early (or WS5_OP_SYNC, WS5_DROP_EARLY: an A/B's variants), default 1.
+    auto flag = [&](const char* arg, const char* env) {
+        if (args.count(arg))
+            return args[arg] != "0";
+        const char* e = std::getenv(env);
+        return !(e && std::string(e) == "0");
+    };
+    op_sync = flag("--op-sync", "WS5_OP_SYNC");
+    drop_early = flag("--drop-early", "WS5_DROP_EARLY");
+    ssm_head_scales = flag("--ssm-head-scales", "WS5_SSM_HEAD_SCALES");
     // --fan-out-users 0 runs a batch's per-user circuits one after another on several GPUs, each spread over them,
     // instead of each user's on its own GPU at once (Ops::fan_out).
     const bool fan_out_users = !args.count("--fan-out-users") || args["--fan-out-users"] != "0";
@@ -4517,6 +4736,8 @@ int main(int argc, char* argv[])
     // --decode-steps N: a stack generates up to N tokens with the client on stdin/stdout (see decode) in place of the
     // online repeats; --decode-dir holds the decrypted last-layer outputs (default <decrypted-dir>/decode).
     const int decode_steps = args.count("--decode-steps") ? std::stoi(args["--decode-steps"]) : 0;
+    // --decode-refresh-every N also refreshes the carried state after every N-th step (a short run's refresh check).
+    const int decode_refresh_every = args.count("--decode-refresh-every") ? std::stoi(args["--decode-refresh-every"]) : 0;
     const std::string decode_dir = args.count("--decode-dir") ? args["--decode-dir"] : ddir + "/decode";
     std::vector<std::string> paths;
     {
@@ -4600,6 +4821,9 @@ int main(int argc, char* argv[])
                              {"log_scale", std::log2(preset.scale)},
                              {"usable_levels", lv.usable_levels()},
                              {"corrected_sites", policies[0].spec},
+                             {"op_sync", op_sync},
+                             {"drop_early", drop_early},
+                             {"ssm_head_scales", ssm_head_scales},
                              {"bootstrap_input_level", lv.input_level},
                              {"bootstrap_output_level", lv.output_level},
                              {"security", std::string(WS5_LIBRARY) + " " + preset_name +
@@ -4797,7 +5021,7 @@ int main(int argc, char* argv[])
             if (decode_steps > 0)
             {
                 setup_log("decode starting");
-                rec["decode"] = decode(o, session, blocks, fx, real.at(0), decode_dir, decode_steps);
+                rec["decode"] = decode(o, session, blocks, fx, real.at(0), decode_dir, decode_steps, decode_refresh_every);
                 rec["constants"] = constants_status(o, blocks);
                 rec["memory_after_decode"] = memory_status();
                 rec["blocks"] = json::array();
@@ -4827,6 +5051,7 @@ int main(int argc, char* argv[])
                     times.push_back({{"block_name", l["block_name"]}, {"eval_ms", l["eval_ms"]}, {"state_refresh_ms", refresh_ms}});
                 }
                 rec["online_repeats"].push_back({{"total_ms", online.total_ms}, {"encrypt_state_ms", online.encrypt_state_ms},
+                                                 {"start_unix", online.start_unix}, {"end_unix", online.end_unix},
                                                  {"pool_peak_gib", gib(online.pool_peak)},
                                                  {"constants", !const_cache ? "encoded at use" : cold ? "cold" : "warm"},
                                                  {"constant_encodes", used.constant_encodes},

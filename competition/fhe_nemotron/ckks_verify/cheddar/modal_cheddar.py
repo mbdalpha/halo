@@ -297,7 +297,8 @@ def _watch(child: subprocess.Popen, log: Path, t0: float, timeout_s: float | Non
 @app.function(gpu="H100", cpu=8, memory=98304, timeout=3600, volumes={"/fix": fixtures})
 def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str, str]:
     """Several runs one after another in this container, so they share its GPUs and host. A step is {"kind": "verify"
-    (verify_ckks_blocks.py) or "batched" (batched_verify.py), "args": its arguments (with --tag), "binary": "current"
+    (verify_ckks_blocks.py), "batched" (batched_verify.py) or "multitoken" (multitoken.py drive, its arguments with
+    --fixtures-dir and --tag), "args": its arguments (with --tag), "binary": "current"
     or "base", "env": extra environment}; "batched" steps name users by count ("users": B takes STACK_USERS[:B]).
     "timeout_s" stops a step that runs longer, and "skip_after_s" skips a step that would start later than that into
     the container, so one slow step cannot cost the receipts of the others. "first_layer_s" is a setup watchdog: the
@@ -321,6 +322,8 @@ def run_suite(steps: list[dict], params: str, expect_gpu: str = "") -> dict[str,
         if step["kind"] == "verify":
             cmd = ["python", f"{_REMOTE_PKG}/verify_ckks_blocks.py", "--backend", "heongpu", "--gpu-binary", binary,
                    "--work-dir", "/tmp/ckks_work", "--out-dir", str(out_dir), *args]
+        elif step["kind"] == "multitoken":
+            cmd = ["python", MT_SCRIPT, "drive", "--binary", binary, "--out-dir", str(out_dir), *args]
         else:
             cmd = ["python", f"{_REMOTE_PKG}/ckks_verify/batched_verify.py", "--gpu-binary", binary, "--work-dir",
                    "/tmp/ckks_work", "--out-dir", str(out_dir), *args,
@@ -463,17 +466,119 @@ def run_mt_cpu(stage: str, args: str) -> dict[str, str]:
     return files
 
 
+@app.function(image=mt_image, cpu=16, memory=65536, timeout=7200, volumes={"/hf": hf_cache, "/fix": fixtures_rw})
+def run_mt_plan(plan: list[dict]) -> dict[str, str]:
+    """multitoken.py stages one after another in one CPU container (one model download, one container): each step is
+    {"stage": probe | calibrate | export | select, "args": its arguments, "timeout_s": seconds}. select picks the
+    first --candidates entry whose probe line (from the step before) meets the demo's rule (P3's greedy answer ends
+    with <|im_end|>, has --min..--max tokens and contains the expected answer) and exports it with --export-args. Files
+    named in a step's "collect" come back."""
+    env = {**os.environ, **ENV, "HF_HOME": "/hf", "PYTHONPATH": "/repo", "OMP_NUM_THREADS": "16"}
+    logs, files, probe_out = [], {}, ""
+    for step in plan:
+        t0 = time.time()
+        if step["stage"] == "select":
+            sel = json.loads(step["args"])
+            lines = [json.loads(line) for line in probe_out.splitlines() if line.startswith("{\"prompt\"")]
+            chosen = None
+            for cand in sel["candidates"]:
+                hit = next((p for p in lines if p["prompt"] == cand["prompt"]), None)
+                ok = hit and hit["p3_ends"] and sel["min"] <= hit["p3_tokens"] <= sel["max"] and cand["answer"] in hit["p3"]
+                logs.append(f"[select] {cand['prompt'][:60]!r}: {'chosen' if ok and not chosen else ('meets' if ok else 'no')}"
+                            f" ({hit and hit['p3_tokens']} tokens, P3 {hit and hit['p3']!r})")
+                if ok and not chosen:
+                    chosen = cand
+            files["selected.json"] = json.dumps({"chosen": chosen, "rule": {k: sel[k] for k in ("min", "max")}}, indent=1)
+            if not chosen:
+                logs.append("[select] no candidate meets the rule; stopping")
+                break
+            cmd = ["python", MT_SCRIPT, "export", "--prompt", chosen["prompt"], *shlex.split(sel["export_args"])]
+        else:
+            cmd = ["python", MT_SCRIPT, step["stage"], *shlex.split(step["args"])]
+        try:
+            proc = subprocess.run(cmd, cwd="/repo", capture_output=True, text=True, env=env,
+                                  timeout=step.get("timeout_s"))
+            out, err, code = proc.stdout, proc.stderr, proc.returncode
+        except subprocess.TimeoutExpired as e:
+            out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
+            err, code = f"timed out after {step.get('timeout_s')} s", -1
+        if step["stage"] == "probe":
+            probe_out = out
+        logs.append(f"$ {shlex.join(cmd)}\nexit={code} ({time.time() - t0:.0f} s)\n--- stdout ---\n{out[-12000:]}\n"
+                    f"--- stderr ---\n{err[-6000:]}")
+        for path in step.get("collect", []):
+            if Path(path).exists():
+                files[Path(path).name] = Path(path).read_text()
+        fixtures_rw.commit()
+        if code != 0:
+            break
+    files["modal_multitoken.log"] = "\n".join(logs)
+    return files
+
+
+def _build_plaintext() -> str:
+    src = f"{_REMOTE_PKG}/ckks_verify/gpu"
+    build = subprocess.run(["g++", "-O2", "-fopenmp", "-std=c++17", "-I", f"{src}/plaintext", "-I", "/ws5json",
+                            f"{src}/ws5_gpu_verify.cpp", f"{src}/plaintext/ws5_jit.cpp", "-o", "/tmp/ws5_plaintext"],
+                           capture_output=True, text=True)
+    return "" if build.returncode == 0 else build.stderr[-6000:]
+
+
+@app.function(image=mt_image, cpu=16, memory=65536, timeout=3600, volumes={"/fix": fixtures})
+def run_standin_ab(records: str, variants: str) -> dict[str, str]:
+    """One 42-layer single-token stack through the plaintext stand-in (exact arithmetic) per variant (name:flags;...),
+    then every layer's output against the first variant's: --op-sync and --drop-early must not change a value."""
+    import numpy as np  # noqa: PLC0415
+
+    err = _build_plaintext()
+    if err:
+        return {"standin_ab.json": json.dumps({"build_error": err})}
+    fx = [r["fixture"] for r in json.loads(Path(records).read_text())]
+    fx = [f if Path(f).exists() else str(Path(records).parent / Path(f).name) for f in fx]
+    runs, logs = [], []
+    for v in [v for v in variants.split(";") if v.strip()]:
+        name, _, flags = v.partition(":")
+        out = Path(f"/tmp/ab_{name}")
+        out.mkdir(parents=True, exist_ok=True)
+        cmd = ["/tmp/ws5_plaintext", "--mode", "stack", "--fixtures", ",".join(fx), "--out", str(out / "report.json"),
+               "--decrypted-dir", str(out), "--preset", "slim", "--correct-sites", "gated,cubic", "--cache-gb", "0",
+               *shlex.split(flags)]
+        t0 = time.time()
+        proc = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "OMP_NUM_THREADS": "16"})
+        logs.append(f"$ {shlex.join(cmd)}\nexit={proc.returncode} ({time.time() - t0:.0f} s)\n{proc.stderr[-3000:]}")
+        report = json.loads((out / "report.json").read_text()) if (out / "report.json").exists() else {}
+        layers = report["runs"][0].get("online", {}).get("layers", []) if report.get("runs") else []
+        runs.append({"name": name, "flags": flags, "exit": proc.returncode, "dir": out, "wall_s": time.time() - t0,
+                     "levels": [{"block": layer.get("block_name"), "min_levels_left": layer.get("min_levels_left"),
+                                 "output_levels_left": layer.get("output_levels_left"),
+                                 "refreshes": [(x["site"].split(":")[-1], x["levels_left_before"])
+                                               for x in layer.get("refreshes", [])]}
+                                for layer in layers]})
+    base = runs[0]
+    for r in runs[1:]:
+        diffs = []
+        for a in sorted(base["dir"].glob("*.f64")):
+            b = r["dir"] / a.name
+            if b.exists():
+                x, y = np.fromfile(a, "<f8"), np.fromfile(b, "<f8")
+                diffs.append({"file": a.name, "max_abs_diff": float(np.max(np.abs(x - y))),
+                              "rel_l2_diff": float(np.linalg.norm(x - y) / max(np.linalg.norm(x), 1e-300))})
+        r["vs_" + base["name"]] = {"layers": len(diffs), "max_abs_diff": max((d["max_abs_diff"] for d in diffs), default=None),
+                                   "max_rel_l2_diff": max((d["rel_l2_diff"] for d in diffs), default=None),
+                                   "per_layer": diffs}
+    for r in runs:
+        r["dir"] = str(r["dir"])
+    return {"standin_ab.json": json.dumps(runs, indent=1), "standin_ab.log": "\n".join(logs)}
+
+
 @app.function(image=mt_image, cpu=16, memory=65536, timeout=7200, volumes={"/fix": fixtures})
 def run_mt_plaintext(fixtures_dir: str, steps: int, noise: str = "") -> dict[str, str]:
     """The decode through ws5_gpu_verify built against the plaintext stand-in (exact arithmetic, or the CKKS noise model
     with noise), then step 0 against the stand-in's single-token stack run on the same fixtures (the path every earlier
     receipt took): the decode mode must not change a single-token pass."""
-    src = f"{_REMOTE_PKG}/ckks_verify/gpu"
-    build = subprocess.run(["g++", "-O2", "-fopenmp", "-std=c++17", "-I", f"{src}/plaintext", "-I", "/ws5json",
-                            f"{src}/ws5_gpu_verify.cpp", f"{src}/plaintext/ws5_jit.cpp", "-o", "/tmp/ws5_plaintext"],
-                           capture_output=True, text=True)
-    if build.returncode != 0:
-        return {"modal_multitoken.log": f"build failed\n{build.stderr[-6000:]}"}
+    err = _build_plaintext()
+    if err:
+        return {"modal_multitoken.log": f"build failed\n{err}"}
     out = Path("/tmp/mt_out")
     env = {"PYTHONPATH": "/repo", "OMP_NUM_THREADS": "16", **({"WS5_PLAINTEXT_NOISE": noise} if noise else {})}
     tag = "plaintext_multitoken" + ("_noise" if noise else "")
@@ -502,17 +607,17 @@ def run_mt_plaintext(fixtures_dir: str, steps: int, noise: str = "") -> dict[str
 
 
 @app.function(image=mt_image, gpu="H100!:8", cpu=24, memory=98304, timeout=540, volumes={"/fix": fixtures})
-def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str) -> dict[str, str]:
-    """The decode on 8 H100s on the 129.7-bit chain; stops before any work unless the node has 8 H100s."""
+def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str, gpus: int = 8) -> dict[str, str]:
+    """The decode on ``gpus`` H100s on the 129.7-bit chain; stops before any work unless the node has them."""
     smi = _smi()
-    if not smi.startswith("8x ") or "H100" not in smi:
-        raise RuntimeError(f"asked for 8 H100s, got {smi}")
+    if (gpus > 1 and not smi.startswith(f"{gpus}x ")) or "H100" not in smi:
+        raise RuntimeError(f"asked for {gpus} H100s, got {smi}")
     out = Path("/tmp/mt_out")
     out.mkdir(parents=True, exist_ok=True)
     stop = threading.Event()
     threading.Thread(target=_tail_progress, args=(out, stop), daemon=True).start()
     files = _mt_run(["python", MT_SCRIPT, "drive", "--binary", BINARIES["current"], "--fixtures-dir", fixtures_dir,
-                     "--out-dir", str(out), "--tag", tag, "--steps", str(steps), "--gpus", "8",
+                     "--out-dir", str(out), "--tag", tag, "--steps", str(steps), "--gpus", str(gpus),
                      "--verifier-args", verifier_args],
                     {**ENV, "PYTHONPATH": "/repo", "CHEDDAR_PARAMS": D8_PARAMS}, out)
     stop.set()
@@ -523,27 +628,39 @@ def run_mt_gpu(fixtures_dir: str, steps: int, tag: str, verifier_args: str) -> d
 @app.local_entrypoint()
 def multitoken(stage: str, args: str = "", fixtures_dir: str = "", steps: int = 24, noise: str = "",
                tag: str = "cheddar_multitoken_8xh100_d8", verifier_args: str = "--primary-giants 0",
-               dest: str = str(_PKG / "results" / "ckks"), logs: str = "/tmp/ws5mt/logs") -> None:
-    """stage: probe or export (``args`` for multitoken.py), plaintext (the stand-in's decode on ``fixtures_dir``), or
-    gpu (the decode on 8 H100s). Receipts of the gpu stage go to ``dest``, everything else to ``logs``."""
+               dest: str = str(_PKG / "results" / "ckks"), logs: str = "/tmp/ws5mt/logs", gpus: int = 8,
+               timeout: int = 540) -> None:
+    """stage: probe, export or calibrate (``args`` for multitoken.py), plan (``args``: a JSON file of run_mt_plan
+    steps), standin_ab (``args``: "<records.json> <name:flags;...>"), plaintext (the stand-in's decode on
+    ``fixtures_dir``; ``steps`` 0: the reference chain's length), or gpu (the decode on ``gpus`` H100s within
+    ``timeout`` seconds; a 90-step decode needs ~1800). Receipts of the gpu stage go to ``dest``, everything else to
+    ``logs``."""
     t0 = time.time()
-    if stage in ("probe", "export"):
+    if stage in ("probe", "export", "calibrate"):
         files = run_mt_cpu.remote(stage, args)
+    elif stage == "plan":
+        files = run_mt_plan.remote(json.loads(Path(args).read_text()))
+    elif stage == "standin_ab":
+        records, _, variants = args.partition(" ")
+        files = run_standin_ab.remote(records, variants)
     elif stage == "plaintext":
         files = run_mt_plaintext.remote(fixtures_dir, steps, noise)
     elif stage == "gpu":
-        files = run_mt_gpu.remote(fixtures_dir, steps, tag, verifier_args)
+        fn = run_mt_gpu.with_options(gpu=f"H100!:{gpus}" if gpus > 1 else "H100!", cpu=24 if gpus > 1 else 8,
+                                     timeout=timeout)
+        files = fn.remote(fixtures_dir, steps, tag, verifier_args, gpus)
     else:
-        raise SystemExit("stage is probe, export, plaintext or gpu")
-    print(f"[ledger] multitoken {stage}: {'8x H100' if stage == 'gpu' else 'cpu'} container {time.time() - t0:.0f} s")
+        raise SystemExit("stage is probe, export, calibrate, plan, standin_ab, plaintext or gpu")
+    print(f"[ledger] multitoken {stage}: {f'{gpus}x H100' if stage == 'gpu' else 'cpu'} container "
+          f"{time.time() - t0:.0f} s")
     smi = files.pop("nvidia_smi", "no GPU")
     Path(logs).mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
         if name.startswith("receipt_") and stage == "gpu":
             receipt = json.loads(text)
-            receipt["host"]["runner"] = f"Modal container gpu=H100!:8 ({smi}), cpu=24"
+            receipt["host"]["runner"] = f"Modal container gpu=H100!:{gpus} ({smi}), cpu={24 if gpus > 1 else 8}"
             (Path(dest) / name).write_text(json.dumps(receipt, indent=2) + "\n")
             print(f"wrote {Path(dest) / name}")
         else:
             (Path(logs) / name).write_text(text)
-    print(files["modal_multitoken.log"][-8000:])
+    print(files.get("modal_multitoken.log", files.get("standin_ab.log", ""))[-8000:])

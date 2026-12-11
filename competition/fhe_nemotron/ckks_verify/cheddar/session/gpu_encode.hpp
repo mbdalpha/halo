@@ -28,6 +28,10 @@ class GpuEncoder
                             cudaStream_t stream, bool batched_fft = false);
     // Off, every residue takes the 64-bit integer remainder (the same words, slower); for A/B checks.
     void set_double_residues(bool on);
+    // check_overflow throws if any encode so far had a coefficient of magnitude >= 2^63 (or not finite), which no
+    // 64-bit residue path can represent. Encodes are asynchronous, so it sees those complete on the device; slots()
+    // calls it after its synchronize, so every decryption reports an earlier overflow.
+    void check_overflow() const;
     // The inverse: from coefficients src[j * N + k] mod primes[j] (normal form, not NTT), exactly reconstructed from the
     // first min(3, primes) primes (|coefficient| < their product / 2), the N / 2 real slot values divided by scale.
     std::vector<double> slots(const word* src, double scale, const std::vector<word>& primes, cudaStream_t stream);

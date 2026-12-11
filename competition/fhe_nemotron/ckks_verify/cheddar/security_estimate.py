@@ -9,8 +9,16 @@ parameter file, as key switching uses them; passed as an exact integer), ternary
 and the dual hybrid, core-SVP cost), next to two references in the same model: the HE standard's 128-bit point
 (uniform ternary, log Q 1772) and Lattigo's 128-bit h = 192 bootstrapping set (log QP 1546). targeted runs uSVP, BDD,
 the primal hybrid (no meet in the middle), the dual and the dual hybrid one by one with the default MATZOV cost model,
-keeping what finishes within each instance's time limit; full is LWE.estimate (every attack). The bootstrapping key
-encapsulation's sparse secret (sparse_hamming_weight) is not estimated here.
+keeping what finishes within each instance's time limit; full is LWE.estimate (every attack).
+
+    modal run competition/fhe_nemotron/ckks_verify/cheddar/security_estimate.py --key encapsulation [--mode targeted]
+
+estimates the bootstrapping key encapsulation instead: Cheddar's dense-to-sparse switching key is an RLWE sample under
+the sparse secret (sparse_hamming_weight) modulo the short base Q'P' (UserInterface::GetNPForEvk(-1): the level-0
+configuration's primes less additional_base, and as many auxiliary primes), so the instance is n = 2^log_degree, that
+modulus, and a ternary secret of weight sparse_hamming_weight. The targeted mode then also runs the primal hybrid with
+meet in the middle, which is cheap at this modulus. The sparse-to-dense key is under the dense secret at the full PQ,
+the instance of the default key.
 """
 
 from __future__ import annotations
@@ -39,6 +47,7 @@ import sys, json, math
 sys.path.insert(0, "/est")
 from estimator import *
 n, q, h, mode = int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+extra = sys.argv[5] if len(sys.argv) > 5 else ""
 # h = 0: a uniform ternary secret (the HE standard's tables).
 Xs = ND.UniformMod(3) if h == 0 else ND.SparseTernary(n=n, p=h // 2, m=h - h // 2)
 params = LWE.Parameters(n=n, q=q, Xs=Xs, Xe=ND.DiscreteGaussian(3.2))
@@ -54,6 +63,11 @@ if mode == "targeted":
                "bdd_hybrid": lambda: LWE.primal_hybrid(params, mitm=False, babai=False, red_cost_model=RC.MATZOV),
                "dual": lambda: LWE.dual(params, red_cost_model=RC.MATZOV),
                "dual_hybrid": lambda: LWE.dual_hybrid(params, red_cost_model=RC.MATZOV)}
+    if extra == "mitm":
+        attacks["bdd_mitm_hybrid"] = lambda: LWE.primal_hybrid(params, mitm=True, babai=True, red_cost_model=RC.MATZOV)
+        # LWE.dual_hybrid is MATZOV's dual; the dual hybrid with meet in the middle is [EspJouKha20]'s.
+        from estimator.lwe_dual import dual_hybrid as dual_hybrid_ejk
+        attacks["dual_mitm_hybrid"] = lambda: dual_hybrid_ejk(params, mitm_optimization=True, red_cost_model=RC.MATZOV)
     for k, f in attacks.items():
         try:
             out[k] = summary(f())
@@ -76,7 +90,8 @@ def estimate(instances: list[dict]) -> list[dict]:
     Path("/tmp/est.sage.py").write_text(SAGE)
     head = subprocess.run(["git", "-C", "/est", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
     def one(inst: dict) -> dict:
-        cmd = ["sage", "-python", "/tmp/est.sage.py", str(inst["n"]), inst["q"], str(inst["h"]), inst["mode"]]
+        cmd = ["sage", "-python", "/tmp/est.sage.py", str(inst["n"]), inst["q"], str(inst["h"]), inst["mode"],
+               inst.get("extra", "")]
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=inst.get("timeout_s"))
             stdout, log, timed_out = proc.stdout, proc.stdout[-3000:] + proc.stderr[-3000:], False
@@ -101,8 +116,47 @@ def _bits(primes: list[int]) -> float:
     return sum(math.log2(p) for p in primes)
 
 
+def short_base(j: dict) -> list[int]:
+    """The primes of Cheddar's short base, the modulus of the dense-to-sparse key: Parameter's short_base_np_ (level 0's
+    main and terminal primes less additional_base) and as many auxiliary primes (UserInterface::GetNPForEvk(-1)). Q's
+    primes are the terminal primes reversed, then the main ones; a level takes the last num_ter terminal primes of that
+    order (Parameter::GetPrimeVector), which are terminal_primes[:num_ter]."""
+    (main, ter), (add_main, add_ter) = j["level_config"][0], j.get("additional_base", [0, 0])
+    num_main, num_ter = main - add_main, ter - add_ter
+    return j["terminal_primes"][:num_ter] + j["main_primes"][:num_main] + j["auxiliary_primes"][:num_main + num_ter]
+
+
+def encapsulation(params: str, mode: str) -> None:
+    j = json.loads((_HERE / "params" / params).read_text())
+    n, h = 1 << j["log_degree"], j["sparse_hamming_weight"]
+    primes = short_base(j)
+    inst = {"n": n, "log_q": _bits(primes), "q": str(math.prod(primes)), "h": h, "primes": primes}
+    instances = [{"what": f"bootstrapping key encapsulation: dense-to-sparse key, sparse secret h = {h} ({mode})",
+                  **inst, "mode": mode, "extra": "mitm" if mode == "targeted" else "", "timeout_s": 2400}]
+    if mode == "targeted":
+        instances.append({"what": f"bootstrapping key encapsulation: dense-to-sparse key, sparse secret h = {h} (rough)",
+                          **inst, "mode": "rough", "timeout_s": 1200})
+    results = estimate.remote(instances)
+    lam = {r["what"]: min((a["rop_log2"] for a in (r["attacks"] or {}).values() if "rop_log2" in a), default=None)
+           for r in results}
+    report = {"params": params, "key": "encapsulation (dense-to-sparse switching key)", "n": n,
+              "short_base_primes": primes, "log_q_short_base": _bits(primes),
+              "sparse_hamming_weight": h, "dense_hamming_weight": j["dense_hamming_weight"], "error_sigma": 3.2,
+              "source": "Cheddar ddca3f3c UserInterface::PrepareEvk(kDenseToSparseKeyIndex, GetNPForEvk(-1), "
+                        "sparse_secret_, main_secret_)",
+              "results": results, "lambda_log2_min_over_attacks": lam}
+    path = _RESULTS / f"security_estimate_{params.removesuffix('.json')}_encapsulation_{mode}.json"
+    path.write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(lam, indent=2))
+    print(f"wrote {path}")
+
+
 @app.local_entrypoint()
-def main(params: str = "bootparam_40_l18_stc_first_h192.json", mode: str = "rough", weights: str = "") -> None:
+def main(params: str = "bootparam_40_l18_stc_first_h192.json", mode: str = "rough", weights: str = "",
+         key: str = "main") -> None:
+    if key == "encapsulation":
+        encapsulation(params, mode)
+        return
     j = json.loads((_HERE / "params" / params).read_text())
     n = 1 << j["log_degree"]
     log_q = _bits(j["main_primes"]) + _bits(j["terminal_primes"])

@@ -488,6 +488,11 @@ Timing Jit::drain_timing()
     return t;
 }
 
+// HEonGPU has no prefetch (Cheddar's, cheddar/session/ws5_jit.cu), so pass marks and idle hints do nothing.
+void Jit::begin_pass() {}
+
+void Jit::idle() {}
+
 std::size_t Jit::scratch_bytes() const
 {
     const Impl& I = *impl_;
