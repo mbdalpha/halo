@@ -1,0 +1,31 @@
+{
+ "probed_utc": "2026-12-11T11:12Z",
+ "keys": "BASETEN_API_KEY and DAYTONA_API_KEY from halo-private/.env, passed to curl through 0600 header files and to the SDKs in-process; never printed",
+ "baseten": {
+  "verdict": "not usable for training",
+  "checks": [
+   {"call": "GET api.baseten.co/v1/models", "status": 200, "result": "key valid, no models"},
+   {"call": "GET api.baseten.co/v1/training_projects", "status": 200, "result": "empty list"},
+   {"call": "GET api.baseten.co/v1/instance_types", "status": 200,
+    "result": "22 types; GPUs offered: T4, L4, H100 (1/2/4), H100-40GB MIG, RTX-PRO-6000 (1-8); no H200 or A100"},
+   {"call": "truss 0.18.47 `truss train push` (1x H100, Halo hopper-1.3.1 image, nvidia-smi + matmul + HF probe job)",
+    "status": 403, "result": "Client error: You are not authorized for Baseten training. (POST /v1/teams/<team>/training_projects)"}
+  ],
+  "left_running": "nothing: training_projects and models both empty after the probe"
+ },
+ "daytona": {
+  "verdict": "not usable: no GPU credits",
+  "checks": [
+   {"call": "GET app.daytona.io/api/sandbox", "status": 200, "result": "key valid, no sandboxes"},
+   {"call": "GET app.daytona.io/api/organizations", "status": 401, "result": "key is not allowed to list organizations"},
+   {"call": "GET app.daytona.io/api/snapshots", "status": 200,
+    "result": "shared snapshot daytona-gpu: 1x H100, 16 CPU, 100 GiB, torch 2.11 cu130, transformers 5.9"},
+   {"call": "SDK daytona v0 create(snapshot=daytona-gpu, target=us)", "status": 400,
+    "result": "Organization doesn't have GPU credits. Add more by visiting the Wallet page"},
+   {"call": "create in us-west-4 / eu", "status": 400, "result": "Snapshot daytona-gpu is not available in region"}
+  ],
+  "left_running": "nothing: sandbox list empty after the probe (no sandbox was ever created)"
+ },
+ "fallback": "Modal, one GPU container at a time, $12 cap",
+ "probe_wall_min": 5
+}
