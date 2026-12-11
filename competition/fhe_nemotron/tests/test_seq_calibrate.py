@@ -99,6 +99,30 @@ class TestSequentialCalibration(unittest.TestCase):
         mamba = [layer for layer in compute_ckks_budget(cfg)["per_layer"].values() if layer["block_type"] == "mamba"]
         self.assertEqual({(layer["mamba_decay"], layer["ssm_recurrence"]) for layer in mamba}, {(3, 3)})
 
+    def test_stable_selective_decay_never_amplifies_inside_its_domain(self) -> None:
+        """decay_stable:1 keeps |P_h| <= 1 over each head's whole domain, where a plain degree-3 fit overshoots (u spans
+        the sharp step from dA ~ 1 to dA ~ 0)."""
+        for stable in (0, 1):
+            model = _stock_nemotron_h(torch.linspace(-4.0, 4.0, 8))
+            with torch.no_grad():
+                for layer in model.model.layers:
+                    if layer.block_type == "linear_attention":
+                        layer.mixer.in_proj.weight[-layer.mixer.num_heads :] *= 50.0
+            ids, mask = _rows()
+            calibrate_circuit(model, CalibrationSpec.parse(
+                f"decay:poly_selective,decay_deg:3,decay_margin:2,decay_stable:{stable},prefix:2,exact:attn+mlp+norm"), ids, mask)
+            peaks = []
+            for mod in model.modules():
+                if isinstance(mod, poly_ops.PolyMamba2Decay):
+                    span = mod.u_min + (mod.u_max - mod.u_min) * torch.linspace(0.0, 1.0, 2049)[:, None]
+                    peaks.append(eval_chebyshev_torch(span, mod.u_min, mod.u_max, mod.dA_cheb_coeffs,
+                                                      cast_back=False).abs().max().item())
+            with self.subTest(stable=stable):
+                if stable:
+                    self.assertLessEqual(max(peaks), 1.0 + 1e-6)
+                else:
+                    self.assertGreater(max(peaks), 1.0)
+
     def test_exact_families_are_left_uncalibrated_and_exact(self) -> None:
         model = _stock_nemotron_h(torch.linspace(0.0, 2.0, 8))
         stock = copy.deepcopy(model)

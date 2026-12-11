@@ -140,6 +140,9 @@ class CalibrationSpec:
     decay_deg: int = 7
     # poly_selective: each head's u domain is its observed range widened by this share of its width at each end
     decay_margin: float = 0.25
+    # poly_selective: 1 divides each head's dA polynomial by its largest |value| on the domain when that exceeds 1, so
+    # the recurrence cannot amplify its state inside the domain
+    decay_stable: int = 0
     exact: tuple[str, ...] = ()
     prefix: int = 5
 
@@ -353,7 +356,11 @@ class Calibration:
         self.valid = attention_mask.bool()
         with torch.no_grad():
             # The backbone alone: every op sits in it, and the LM head over a large calibration batch costs tens of GiB.
-            model.base_model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
+            try:
+                model.base_model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False)
+            except Exception as exc:
+                exc.calibration_sites = self.sites  # the sites fitted before the failure, for diag's report
+                raise
         missed = [self.names[i] for i in self.handles]
         for handle in self.handles.values():
             handle.remove()
@@ -450,14 +457,27 @@ class Calibration:
         _set(mod, "u_max", hi)
         _set(mod, "dt_cheb_coeffs", dt_c)
         _set(mod, "dA_cheb_coeffs", dA_c)
+        span = mod.u_min + (mod.u_max - mod.u_min) * torch.linspace(0.0, 1.0, 4097, device=seen.device)[:, None]
+        scale = torch.ones_like(mod.u_min)
+        if self.spec.decay_stable:
+            peak = eval_chebyshev_torch(span, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False).abs().amax(0)
+            scale = peak.clamp_min(1.0)
+            _set(mod, "dA_cheb_coeffs", (mod.dA_cheb_coeffs / scale[:, None]).tolist())
         rows = torch.randperm(seen.shape[0], device=seen.device, generator=self.generator)[: LSQ_SAMPLES // seen.shape[1]]
         u = seen[rows]
         a = -torch.exp(A_log.float())
         dt, dA = _torch_dt(u, limit), torch.exp(a * _torch_dt(u, limit))
         dt_p = eval_chebyshev_torch(u, mod.u_min, mod.u_max, mod.dt_cheb_coeffs, cast_back=False)
         dA_p = eval_chebyshev_torch(u, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False)
-        span = mod.u_min + (mod.u_max - mod.u_min) * torch.linspace(0.0, 1.0, 4097, device=u.device)[:, None]
         dA_span = eval_chebyshev_torch(span, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False)
+        # The recurrence's largest amplification over any run of encrypted positions in a row: max over t of
+        # sum_{s<k<=t} log|P_h(u_k)|, from the full [B, T, H] u (other positions contribute log 1).
+        u_all = dt_raw.float() + dt_bias.float()
+        log_p = eval_chebyshev_torch(u_all, mod.u_min, mod.u_max, mod.dA_cheb_coeffs, cast_back=False).abs().log()
+        log_p = torch.where(self.encrypted(mod)[..., None], log_p, torch.zeros_like(log_p))
+        csum = log_p.cumsum(1)
+        csum = torch.cat([torch.zeros_like(csum[:, :1]), csum], 1)
+        growth = (csum - csum.cummin(1).values).amax((0, 1))  # [H]
         self._done(mod, {
             "family": op_family(mod), "deg": mod.deg, "u_lo_hi": torch.stack([lo_o, hi_o], -1).tolist(),
             "dA_max_abs_err": float((dA_p - dA).abs().max()),
@@ -467,6 +487,11 @@ class Calibration:
             # where the scan's former clamp to [1e-4, 0.99999] would have changed P_h
             "dA_seen_frac_outside_old_clamp": float(((dA_p < 1e-4) | (dA_p > 0.99999)).float().mean()),
             "dA_domain_min_max": [float(dA_span.min()), float(dA_span.max())],
+            "dA_seen_max": float(dA_p.max()),
+            "stable_scale_max": float(scale.max()),
+            "dA_domain_max_by_head": dA_span.amax(0).tolist(),
+            "log_growth_max": float(growth.max()),
+            "log_growth_by_head": growth.tolist(),
         })
 
     def _attn(self, mod: FHEAttention, args: tuple, kwargs: dict) -> None:
@@ -954,7 +979,8 @@ def diag(args: argparse.Namespace) -> None:
         try:
             ctrl, sites = calibrate_circuit(model, spec, calib_ids, calib_mask)
         except Exception as exc:  # a design that cannot be fitted is a result, not a crash
-            report["variants"][name] = {"spec": dataclasses.asdict(spec), "error": repr(exc)}
+            report["variants"][name] = {"spec": dataclasses.asdict(spec), "error": repr(exc),
+                                        "sites": _site_summary(getattr(exc, "calibration_sites", {}))}
             print(json.dumps({name: repr(exc)}), flush=True)
             save()
             unwrap_fhe_circuit(model)
@@ -986,11 +1012,11 @@ def _site_summary(sites: dict[str, dict]) -> dict:
                 k: rec[k] for k in ("abs_max", "bound", "deg", "rms_x", "rms_y", "rms_err", "abs_q999_q9999")}
         if "dA_max_abs_err" in rec:
             for key in ("dA_max_abs_err", "dt_max_rel_err", "dA_seen_frac_negative", "dA_seen_frac_above_1",
-                        "dA_seen_frac_outside_old_clamp"):
+                        "dA_seen_frac_outside_old_clamp", "dA_seen_max", "log_growth_max"):
                 fam[f"max_{key}"] = max(fam.get(f"max_{key}", 0.0), rec[key])
             fam["dA_domain_min"] = min(fam.get("dA_domain_min", math.inf), rec["dA_domain_min_max"][0])
             fam["dA_domain_max"] = max(fam.get("dA_domain_max", -math.inf), rec["dA_domain_min_max"][1])
-            fam.setdefault("by_layer", {})[name.split(".")[2]] = {k: v for k, v in rec.items() if k != "u_lo_hi"}
+            fam.setdefault("by_layer", {})[name.split(".")[2]] = rec
         if "min_s_minus_m" in rec:
             fam["min_s_minus_m"] = min(fam.get("min_s_minus_m", 0.0), min(rec["min_s_minus_m"]))
             if rec["zeta_q001_q50_q999"]:
