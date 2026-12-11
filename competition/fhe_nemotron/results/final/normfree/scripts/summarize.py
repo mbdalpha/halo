@@ -2,7 +2,7 @@
 
     python summarize.py
 
-Reads results/final/normfree/: compute_probe.json, sweep/report.json (seq_calibrate diag), train/<run>/train_log.jsonl
+Reads results/final/normfree/: compute_probe.json, sweep/ and isolate/report.json (seq_calibrate diag), train/<run>/train_log.jsonl
 (+ calibration_sites_*.json), eval/<run>/<arm dir>/<arm>.json and .responses.jsonl.gz (p3_exact_ops.py), and the
 locked checkpoint's P3 and stock arms from ablation_p3_exact_ops_raw/ (same items), and models bootstraps from the
 8x H100 receipt.
@@ -106,9 +106,9 @@ def _judged(eval_dir: Path) -> dict:
 def main() -> None:
     result = {"compute_probe": json.loads((NORMFREE / "compute_probe.json").read_text()),
               "bootstrap_model": bootstrap_model(json.loads(RECEIPT.read_text()))}
-    sweep = NORMFREE / "sweep" / "report.json"
-    if sweep.exists():
-        result["zero_shot"] = _sweep(json.loads(sweep.read_text()))
+    # sweep: P3 with one static family; isolate: the same families with every other op exact, and in P1
+    result["zero_shot"] = {name: _sweep(json.loads((NORMFREE / name / "report.json").read_text()))
+                           for name in ("sweep", "isolate") if (NORMFREE / name / "report.json").exists()}
     train = NORMFREE / "train"
     if train.exists():
         result["training"] = {run.name: _curve(run) for run in sorted(train.iterdir()) if run.is_dir()}
