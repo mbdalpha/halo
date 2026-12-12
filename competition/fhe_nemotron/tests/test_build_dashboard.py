@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -14,11 +17,20 @@ TEMPLATE = (build_dashboard.PACKAGE_DIR / "writeup" / "template.html").read_text
 
 
 def _copy_receipts(tmp_path: Path) -> Path:
-    for rel in [*build_dashboard.RECEIPTS.values(), build_dashboard.MODAL_LEDGER]:
+    for rel in build_dashboard.RECEIPTS.values():
         dest = tmp_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(build_dashboard.PACKAGE_DIR / rel, dest)
     return tmp_path
+
+
+def _rewrite(package_dir: Path, key: str, mutate: Callable[[dict[str, Any]], None]) -> None:
+    path = package_dir / build_dashboard.RECEIPTS[key]
+    gz = path.suffix == ".gz"
+    data = json.loads(gzip.decompress(path.read_bytes()) if gz else path.read_bytes())
+    mutate(data)
+    raw = json.dumps(data).encode()
+    path.write_bytes(gzip.compress(raw) if gz else raw)
 
 
 def _build(package_dir: Path) -> tuple[str, dict]:
@@ -27,38 +39,78 @@ def _build(package_dir: Path) -> tuple[str, dict]:
     return build_dashboard.build_page(TEMPLATE, data, pins, sources)
 
 
-def test_an_updated_eval_summary_changes_the_page(tmp_path: Path) -> None:
+def test_an_updated_eval_changes_the_page(tmp_path: Path) -> None:
     package_dir = _copy_receipts(tmp_path)
-    summary_path = package_dir / build_dashboard.RECEIPTS["summary"]
-    summary = json.loads(summary_path.read_text(encoding="utf-8"))
-    summary["arms"]["trained_p2"]["mean"]["composite_fhe_accuracy"] = 12.34
-    summary["arms"]["trained_p2"]["std"]["composite_fhe_accuracy"] = 0.56
-    summary["halo_check_4"]["ifeval_strict_acc"].update(mean_delta=-1.5, std_delta=0.5, passes_3pt=True)
-    summary_path.write_text(json.dumps(summary), encoding="utf-8")
 
+    def mutate(evaluation: dict[str, Any]) -> None:
+        evaluation["arms"]["halo_p3"]["mean"]["composite_fhe_accuracy"] = 12.34
+        evaluation["arms"]["halo_p3"]["std"]["composite_fhe_accuracy"] = 0.56
+        evaluation["halo_check_4"]["ifeval_strict_acc"].update(mean_delta=-1.5, std_delta=0.5, passes_3pt=True)
+
+    _rewrite(package_dir, "eval", mutate)
     page, bundle = _build(package_dir)
 
     assert "12.3 ± 0.6" in page
-    graded = sum(v.get("passes_3pt") is not None for v in summary["halo_check_4"].values())
-    assert f"{graded} of {graded} benchmarks" in page
-    assert not any(c.startswith("Halo check #4 fails") for c in bundle["caveats"])
+    assert "4 of 4 tasks" in page
+    assert "badge good" in page
 
 
-def test_latency_rows_follow_the_gpu_summaries() -> None:
-    page, bundle = _build(build_dashboard.PACKAGE_DIR)
+def test_latency_rows_follow_the_receipts(tmp_path: Path) -> None:
+    package_dir = _copy_receipts(tmp_path)
+    _rewrite(
+        package_dir,
+        "ckks",
+        lambda d: d["single_token_8x_h100"].update(warm_s_per_token=4.321, warm_s_per_token_with_refresh=4.5),
+    )
+    page, bundle = _build(package_dir)
     rows = {r["key"]: r for r in bundle["latency"]}
-    heongpu = json.loads((build_dashboard.PACKAGE_DIR / build_dashboard.RECEIPTS["heongpu"]).read_text())
-    first = heongpu["progression"][0]
-    assert rows[first["label"]]["speedup"] == 1.0
-    run = json.loads((build_dashboard.PACKAGE_DIR / build_dashboard.RECEIPTS["run42"]).read_text())["stack"]
-    assert rows["measured_42_layer"]["online_s"] == run["online_total_s"]
-    assert rows["measured_42_layer"]["s"] > run["online_total_s"]
-    assert len(bundle["layers"]) == len(run["layers"])
+
+    assert rows["day1"]["speedup"] == 1.0
+    assert rows["halo_8x"]["online_s"] == 4.321
+    assert rows["halo_8x"]["speedup"] == pytest.approx(rows["day1"]["s"] / 4.5)
+    assert "4.32 s/token" in page
+
+
+def test_a_receipt_read_through_its_stack_amortizes_the_refresh_at_the_measured_cadence() -> None:
+    page, bundle = _build(build_dashboard.PACKAGE_DIR)
+    data, _ = build_dashboard.load_receipts(build_dashboard.PACKAGE_DIR)
+    stack = data["l3_1x"]["stack"]
+    cadence = data["demo"]["summary"]["state_refresh_after_steps"]
+    row = next(r for r in bundle["latency"] if r["key"] == "l3_1x")
+
+    assert row["s"] == pytest.approx(
+        stack["online_total_s"] + stack["state_refresh"]["total_s"] / (cadence[1] - cadence[0])
+    )
+
+
+def test_the_demo_shows_each_decrypted_token_and_flags_a_mismatch(tmp_path: Path) -> None:
+    package_dir = _copy_receipts(tmp_path)
+    page, _ = _build(package_dir)
+    assert '<span class="bad">' not in page
+
+    def mutate(demo: dict[str, Any]) -> None:
+        demo["steps"][-1]["top1_agree"] = False
+
+    _rewrite(package_dir, "demo", mutate)
+    page, _ = _build(package_dir)
+    assert page.count('<span class="bad">') == 1
+
+
+def test_disclosures_carry_the_security_estimate_from_the_estimator_receipts() -> None:
+    _, bundle = _build(build_dashboard.PACKAGE_DIR)
+    assert bundle["disclosures"][0] == (
+        "Security: estimated ≤129.7 bits (lattice-estimator, MATZOV; MITM hybrids not run on main key; h=32 encapsulation "
+        "key estimated 166.0 bits; Cheddar test-only randomness; secret key in-process for verification)."
+    )
+
+
+def test_the_page_is_self_contained() -> None:
+    page, _ = _build(build_dashboard.PACKAGE_DIR)
     assert "{{" not in page and "http://" not in page and "https://" not in page
 
 
 def test_a_missing_receipt_fails_the_build(tmp_path: Path) -> None:
     package_dir = _copy_receipts(tmp_path)
     (package_dir / build_dashboard.RECEIPTS["run42"]).unlink()
-    with pytest.raises(FileNotFoundError, match="receipt_final-p2-42layer-gpu.json"):
+    with pytest.raises(FileNotFoundError, match="receipt_cheddar_halo_8xh100_42l_d8.json.gz"):
         build_dashboard.load_receipts(package_dir)

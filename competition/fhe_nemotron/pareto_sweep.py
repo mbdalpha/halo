@@ -1,8 +1,8 @@
 """Accuracy versus CKKS cost: the base model and ours under every preset's circuit, plus both with stock ops.
 
 Each model loads once per sweep; per seed it scores the stock ops, then each preset's circuit. Every cell is an
-eval_fhe report in ``--reports-dir`` and is skipped when already there, so a stopped sweep resumes. The join,
-``pareto_frontier.json``, is what writeup/build_dashboard.py reads.
+eval_fhe report in ``--reports-dir`` and is skipped when already there, so a stopped sweep resumes. The join
+is ``pareto_frontier.json``.
 """
 
 from __future__ import annotations

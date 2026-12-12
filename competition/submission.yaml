@@ -28,13 +28,13 @@ track: "ft-nemotron"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: ["modal", "nebius", "openrouter", "lovable"]
+partner_tracks: ["modal", "nebius"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Nemotron-3-Nano-4B post-trained in Halo to run fully encrypted under CKKS: every op polynomial, 92/92 tokens match on 8x H100"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "CKKS homomorphic encryption evaluates only additions and multiplications, so a model runs encrypted only if every nonlinear op is a fixed polynomial; swapping Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention softmaxes for polynomials halves the base model's accuracy. We post-trained it inside Halo 1.3.1: competition/fhe_nemotron/halo_fhe_distill.py subclasses Halo's DistributedTeacherDistillationTrainer, distills the frozen base model into a student that runs its polynomial circuit exactly as judged (no clamps) on half the micro-batches and stock ops on the other half, and recalibrates the circuit during training (configs/halo_fhe_nemotron4b.yaml). Under P3, the circuit with all 42 layers polynomial and no exact op, the trained model scores composite 67.49 over 3 seeds against the base model's 39.6; with stock ops it stays at 70.65 against 72.70. The same weights then run encrypted end to end on GPUs (Cheddar CKKS, estimated <=129.7-bit chain): 6.495 s per token through all 42 layers on 8x H100, and a 92-step encrypted prefill-and-generate run whose decrypted tokens match the plaintext circuit 92/92 in top-1 and top-5. Code, eval, CKKS verifier and receipts are under competition/fhe_nemotron/."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -55,11 +55,11 @@ base_commit: "f46dfdbb0bd1217101ed308fd449485d0602d01e"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
-  gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  command: "FHE_FUSED_CHEBYSHEV=1 python competition/fhe_nemotron/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-fhe --revision 3d9fb7e8e820020c27c9c151d4630aab616914b6 --seed 0 --mode fhe --fhe-config \"$(python -c \"from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='3d9fb7e8e820020c27c9c151d4630aab616914b6'))\")\" --out /tmp/fhe_nemotron_eval/halo_p3_s0.json"  # ONE command that reproduces your result
+  config: ""  # path of the configuration it uses, if any
+  gpus: 1  # GPUs it needs, 1 to 8, on one node
+  hardware: "H200"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: 8.3  # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -69,18 +69,18 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "composite accuracy under the all-polynomial P3 CKKS circuit: mean of GSM8K, ARC-Challenge, IFEval strict and fresh_eval_v1"  # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "%"
+  baseline: 39.6  # headline number WITHOUT your change (base commit, or the base model)
+  value: 67.49  # the same WITH it
+  repeats: 3  # how many times you measured each side. At least 3.
+  seed: 0
+  conditions: "eval_fhe.py judged (alpha 1, no clamp), greedy, reasoning off, FHE_FUSED_CHEBYSHEV=1, bf16, batch 64; per seed GSM8K 200, ARC-Challenge 250 and IFEval 100 items drawn by the seed, the fixed fresh_eval_v1 (250 graded items) and 64 WikiText-103 windows of 1024 tokens. Trained model: seeds 0,1,2 on 1x H200 (HF Jobs), circuits/p3.json (sha256 381d9933). Base under P3: seed 0 only, with the earlier 028bf61e P3 circuit of the same recipe (sha256 3d3fbc63); base under P1/P2 and stock ops: seeds 0,1,2. result.seed is the training seed. Values on our side are rounded down and base values rounded up."  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points: [{"label": "P3 composite: all 42 layers polynomial, 1191 CKKS levels (base: seed 0 only)", "baseline": 39.6, "value": 67.49}, {"label": "P2 composite: attention exact, 955 levels", "baseline": 40.48, "value": 67.17}, {"label": "P1 composite: norms and Mamba decays polynomial, 689 levels", "baseline": 39.92, "value": 67.3}, {"label": "stock-ops composite (Halo check #4)", "baseline": 72.7, "value": 70.65}, {"label": "stock-ops GSM8K", "baseline": 90.17, "value": 88.66}, {"label": "stock-ops ARC-Challenge", "baseline": 84.0, "value": 83.06}, {"label": "stock-ops IFEval strict (check #4 fails: -5.3 +/- 3.8, p = 0.017)", "baseline": 87.0, "value": 81.66}, {"label": "stock-ops fresh_eval_v1", "baseline": 29.6, "value": 29.2}, {"label": "stock-ops WikiText-103 ppl (lower is better)", "baseline": 13.52, "value": 13.89}, {"label": "P3 GSM8K", "baseline": 57.0, "value": 85.16}, {"label": "P3 ARC-Challenge", "baseline": 50.8, "value": 79.46}, {"label": "P3 IFEval strict", "baseline": 33.0, "value": 79.33}, {"label": "P3 fresh_eval_v1", "baseline": 17.6, "value": 26.0}, {"label": "encrypted s/token, 42 layers, refresh amortized: Day 1 (P1c circuit, 1x H100) vs Halo-native P3 (8x H100)", "baseline": 129.31, "value": 6.495}]  # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -103,16 +103,16 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/mbdalpha/nemotron-3-nano-4b-fhe"  # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  recipe: "competition/fhe_nemotron/configs/halo_fhe_nemotron4b.yaml"  # path of the Halo config you trained with
+  command: "python -m competition.fhe_nemotron.halo_fhe_distill competition/fhe_nemotron/configs/halo_fhe_nemotron4b.yaml"  # the training command you ran. Its seed goes in result.seed.
+  dataset: "https://huggingface.co/datasets/mbdalpha/nemotron-4b-fhe-distill"  # where your FULL training dataset is, on HuggingFace
+  dataset_code: "competition/fhe_nemotron/generate_data.py"  # path of the code that generated it
+  generated_with: ["nebius: openai/gpt-oss-120b", "nebius: nvidia/nemotron-3-super-120b-a12b", "nebius: nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B", "nebius: Qwen/Qwen3-30B-A3B-Instruct-2507"]  # models that generated the data, each as "<service>: <model>"
+  eval_command: "FHE_FUSED_CHEBYSHEV=1 python competition/fhe_nemotron/eval_fhe.py --model \"$MODEL\" --revision \"$REVISION\" --seed \"$SEED\" --mode both --fhe-config \"$(python -c \"from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='3d9fb7e8e820020c27c9c151d4630aab616914b6'))\")\" --out \"/tmp/fhe_nemotron_eval/s$SEED.json\""  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "competition/fhe_nemotron/eval_data_prereg/ (fresh_eval_v1, sha256-pinned) plus the public test splits eval_fhe.py pins by revision: openai/gsm8k, allenai/ai2_arc ARC-Challenge, IFEval, Salesforce/wikitext wikitext-103"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  post: "TBD: X post at final publish"  # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -121,8 +121,8 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
+  used: "Modal: the gate experiments, the first full training run, every 3-seed eval of the earlier weights and the base model, ablations, and every encrypted CKKS receipt on 1x and 8x H100 (Halo-native 8x H100 receipts and Demo v2: $13.78). Nebius Token Factory: 54,479 requests for the distillation corpus's teacher answers and prompts, $39.39. Itemized in the writeup's Platforms used section."  # which partner platforms you used, and for what
+  url: "TBD: dashboard URL at final publish"  # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -150,16 +150,16 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+builds_on: ["Cheddar CKKS GPU library, https://github.com/scale-snu/cheddar-fhe @ ddca3f3c (MIT), with our verifier adapter and patches", "HEonGPU, https://github.com/Alisah-Ozcan/HEonGPU @ 62fa9b92", "lattice-estimator, https://github.com/malb/lattice-estimator @ 67e4e7d7"]  # anyone else's published work you reused. You only get credit for what you add on top.
+writeup: "TBD: HF Space or Lovable URL at final publish"  # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+artifacts: ["https://huggingface.co/mbdalpha/nemotron-3-nano-4b-fhe", "https://huggingface.co/datasets/mbdalpha/nemotron-4b-fhe-distill", "competition/fhe_nemotron/results/halo_native/", "competition/fhe_nemotron/results/ckks/", "competition/fhe_nemotron/results/final/", "competition/fhe_nemotron/writeup/index.html"]  # paths with logs, traces or profiles
+agents: [{"name": "Claude Code", "model": "claude-opus-5-5"}, {"name": "Antigravity (T3 Code)", "model": "gemini-4-neon"}]  # coding agents used: - {name: "Claude Code", model: "..."}
+notes: "Model and dataset repos stay private until the final publish. Model main: weights promoted at 3d9fb7e8e820020c27c9c151d4630aab616914b6 (identical to branch halo-native @ 261af3bc); the earlier custom-loop weights are tag v1-custom-loop. For eval_command set MODEL=mbdalpha/nemotron-3-nano-4b-fhe REVISION=3d9fb7e8e820020c27c9c151d4630aab616914b6, or MODEL=nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 REVISION=dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f, and SEED in 0 1 2; both models run the same Halo-native P3 circuit file. run.minutes is the measured eval wall time on H200 (495 s) with the model already downloaded. The encrypted receipts (results/ckks/) need Modal and 8x H100 and are not part of run.command."  # free form: anything else the judges should know
+limitations: "Halo check #4 fails on IFEval: stock ops -5.3 +/- 3.8 pts vs base over seeds 0-2 (p = 0.017); -2.5 (p = 0.07) over all 510 gradable items. IFEval is a reimplementation without language detection. Base under P3 was scored at seed 0 only. Under P2 and P3, 1 of 64 WikiText windows at seed 2 is non-finite. Encrypted security is estimated <=129.7 bits (lattice-estimator, MATZOV; MITM hybrids not run on main key; h=32 encapsulation key estimated 166.0 bits; Cheddar test-only randomness; secret key in-process for verification). The client handles the 5-token public chat-template prefix, embedding, final norm and lm_head, and weights are plaintext to the server. Encrypted receipts cover one prompt per run; one encrypted token takes 6.5 s on 8x H100."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

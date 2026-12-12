@@ -9,34 +9,65 @@ update this file in the same commit as the manifest, and state no number here th
 - Model: nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16
 - Category (optimization tracks): n/a
 - Reference row (optimization tracks): n/a
-- Best-use tracks: white-circle, modal, nebius, openrouter, lovable
+- Best-use tracks: modal, nebius
 - Team lead: @mbdalpha
 - Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+CKKS homomorphic encryption evaluates only additions and multiplications, so a model runs encrypted only if every
+nonlinear op is a fixed polynomial. Swapping Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention
+softmaxes for polynomials costs the base model about half its accuracy. We post-trained the model inside Halo 1.3.1:
+`competition/fhe_nemotron/halo_fhe_distill.py` subclasses Halo's `DistributedTeacherDistillationTrainer`, distills the
+frozen base model into a student that runs its polynomial circuit exactly as judged (no clamps) on half the
+micro-batches and stock ops on the other half, and recalibrates the circuit during training. The recipe is
+`competition/fhe_nemotron/configs/halo_fhe_nemotron4b.yaml`. The same weights then run encrypted end to end on GPUs:
+all 42 layers on 8× H100, with a 92-step encrypted prefill-and-generate run whose decrypted tokens match the plaintext
+circuit 92/92.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+Composite accuracy (mean of GSM8K, ARC-Challenge, IFEval strict and fresh_eval_v1) under P3, the circuit with all 42
+layers polynomial: **39.6 for the base model → 67.49 trained**, in %. Trained model over 3 seeds (0, 1, 2), base under
+P3 at seed 0 only. `eval_fhe.py` judged (alpha 1, no clamp), greedy, reasoning off; 1× H200; training seed 0.
+
+| Point | Base | Trained |
+| :-- | --: | --: |
+| P3 composite (1191 CKKS levels) | 39.6 | 67.49 |
+| P2 composite (attention exact, 955 levels) | 40.48 | 67.17 |
+| P1 composite (689 levels) | 39.92 | 67.30 |
+| Stock-ops composite (Halo check #4) | 72.70 | 70.65 |
+| Stock-ops GSM8K / ARC-Challenge | 90.17 / 84.0 | 88.66 / 83.06 |
+| Stock-ops IFEval strict (slowdown, check #4 fails) | 87.0 | 81.66 |
+| Stock-ops fresh_eval_v1 | 29.6 | 29.2 |
+| Stock-ops WikiText-103 ppl (lower is better) | 13.52 | 13.89 |
+| P3 GSM8K / ARC-Challenge / IFEval / fresh_eval_v1 | 57.0 / 50.8 / 33.0 / 17.6 | 85.16 / 79.46 / 79.33 / 26.0 |
+| Encrypted s/token, 42 layers (Day 1 on 1× H100 vs Halo-native P3 on 8× H100) | 129.31 | 6.495 |
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+FHE_FUSED_CHEBYSHEV=1 python competition/fhe_nemotron/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-fhe --revision 3d9fb7e8e820020c27c9c151d4630aab616914b6 --seed 0 --mode fhe --fhe-config "$(python -c "from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='3d9fb7e8e820020c27c9c151d4630aab616914b6'))")" --out /tmp/fhe_nemotron_eval/halo_p3_s0.json
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+1 GPU, measured on H200: 8.3 minutes of eval with the model already downloaded. `eval_command` in the manifest scores
+the base model or ours at any seed with the same P3 circuit.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+- Cheddar CKKS GPU library, https://github.com/scale-snu/cheddar-fhe @ ddca3f3c (MIT), with our verifier adapter and patches
+- HEonGPU, https://github.com/Alisah-Ozcan/HEonGPU @ 62fa9b92
+- lattice-estimator, https://github.com/malb/lattice-estimator @ 67e4e7d7
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+- Halo check #4 fails on IFEval: stock ops −5.3 ± 3.8 points against base over seeds 0-2 (p = 0.017), and −2.5
+  (p = 0.07) over all 510 gradable items. IFEval is a reimplementation without language detection.
+- The base model under P3 was scored at seed 0 only. Under P2 and P3, 1 of 64 WikiText windows at seed 2 is non-finite.
+- Encrypted security is estimated ≤129.7 bits (lattice-estimator, MATZOV; MITM hybrids not run on main key; h=32
+  encapsulation key estimated 166.0 bits; Cheddar test-only randomness; secret key in-process for verification).
+- The client handles the 5-token public chat-template prefix, embedding, final norm and `lm_head`; weights are
+  plaintext to the server. Each encrypted receipt covers one prompt.
 
 ## Acknowledgment
 

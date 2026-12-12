@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nemotron Under CKKS</title>
-<meta name="description" content="Measured results for {{MODEL_ID}}: accuracy under CKKS polynomial circuits, encrypted H100 latency, per-layer encrypted error, and data provenance.">
+<meta name="description" content="Measured results for {{MODEL_ID}}: accuracy under CKKS polynomial circuits, encrypted H100 latency, live encrypted decoding, per-layer error, ablations and data provenance.">
 <style>
 :root {
   color-scheme: light;
   --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
   --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #8f7cc2; --shade: rgba(42,120,214,0.06);
   --good: #0ca30c; --critical: #d03b3b; --good-ink: #006300;
 }
 @media (prefers-color-scheme: dark) {
@@ -18,14 +18,14 @@
     color-scheme: dark;
     --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
     --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-ink: #0ca30c;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10); --good-ink: #0ca30c;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
   --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --good-ink: #0ca30c;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10); --good-ink: #0ca30c;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
@@ -100,51 +100,89 @@ ul.facts, ul.caveats, ul.sources { margin: 8px 0 0; padding-left: 20px; }
 ul.facts li, ul.caveats li { margin: 4px 0; }
 ul.facts code { margin-right: 6px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--grid); }
 ul.sources { font-size: 13px; }
+.chart .s4 { fill: var(--s4); stroke: var(--s4); }
+.chart .inbar { fill: #fff; font-size: 12px; font-weight: 600; }
+.chart .line.dashed { stroke-dasharray: 5 4; stroke-width: 1.5; }
+.chart .shade { fill: var(--shade); stroke: none; }
+.chart .refresh { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 2 3; }
+.chart .direct.strong, .chart .label.strong { fill: var(--ink); font-weight: 650; }
+.legend .k4::before { background: var(--s4); }
+.legend .dashk::before { border-radius: 0; height: 0; width: 16px; border-top: 2px dashed var(--s2); background: transparent; }
+.tile.lead { border-color: var(--s1); }
+tr.lead td { font-weight: 600; }
+blockquote.prompt { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--axis); color: var(--ink-2); }
+p.decoded { margin: 8px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--grid); font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+p.decoded span.ok { border-bottom: 2px solid var(--good); }
+p.decoded span.bad { border-bottom: 2px solid var(--critical); }
 footer { margin-top: 24px; font-size: 12.5px; color: var(--muted); }
 </style>
 </head>
 <body>
 <main>
 <header>
-  <h1>Nemotron-3-Nano-4B, post-trained to run under CKKS</h1>
-  <p><code>{{MODEL_ID}}</code> is <code>{{BASE_ID}}</code> post-trained so that its norms, activations and Mamba-2 decays run as fixed polynomials, the form a CKKS homomorphic circuit can evaluate. Every number below is read from a measured receipt at build time.</p>
+  <h1>Nemotron-3-Nano-4B, post-trained in Halo to run under CKKS</h1>
+  <p><code>{{MODEL_ID}}</code> is <code>{{BASE_ID}}</code> post-trained inside Halo so that every nonlinear op, the attention softmax included, runs as a fixed polynomial: the form a CKKS homomorphic circuit evaluates. Every number below is read from a measured receipt at build time.</p>
 </header>
 
 <div class="tiles">{{KPIS}}</div>
 
 <section id="pareto">
   <h2>Accuracy against CKKS depth</h2>
-  <p class="lede">Each point is one model under one polynomial circuit, judged with no clamps. Dashed lines are the same models with stock (non-polynomial) ops, which CKKS cannot evaluate. More levels means more of the network is polynomial and more bootstraps per token.</p>
-  <div class="legend"><span class="k1">Trained</span><span class="k2">Base</span><span class="k3">Base, circuit calibrated on itself (control)</span><span class="dash">Stock ops ± std</span><span class="hollow">one seed</span></div>
+  <p class="lede">Each point is one model under one polynomial circuit, judged with no clamps, over three seeds. Dashed lines are stock (non-polynomial) ops, which CKKS cannot evaluate. More levels means more of the network is polynomial: P3 has no exact op left.</p>
+  <div class="legend"><span class="k1">Halo-native (this submission)</span><span class="k3">028bf61e (same recipe, custom loop)</span><span class="k2">Base model</span><span class="dash">Stock ops ± std</span><span class="hollow">one seed</span></div>
   <div class="tabs" role="tablist">{{PARETO_TABS}}</div>
   {{PARETO_PANES}}
   <details><summary>Table view</summary><div class="scroll">{{PARETO_TABLE}}</div></details>
 </section>
 
 <section id="latency">
-  <h2>Encrypted latency on one H100</h2>
-  <p class="lede">Seconds per generated token for one encrypted token through all 42 layers, with the periodic Mamba state refresh amortized. Speedup is against the first row.</p>
-  <div class="legend"><span class="k1">HEonGPU</span><span class="k3">Cheddar</span><span class="hatched">measured 42-layer wall-clock run</span></div>
+  <h2>Encrypted latency, from one H100 to eight</h2>
+  <p class="lede">Seconds per token for one encrypted token through all 42 layers, with the periodic Mamba state refresh amortized. Speedup is against Day 1 on the same basis. The highlighted row is the submitted weights; the rest trace how the verifier got there.</p>
+  <div class="legend"><span class="k1">Halo-native weights</span><span class="k3">Cheddar, earlier weights</span><span class="k4">HEonGPU</span><span class="hatched">8 users per ciphertext, per-user time</span></div>
   <div class="chart-box">{{LATENCY_SVG}}</div>
   <details><summary>Table view</summary><div class="scroll">{{LATENCY_TABLE}}</div></details>
 </section>
 
+<section id="demo">
+  <h2>92 encrypted decode steps, 92 matches</h2>
+  <p class="lede">The Halo-native model answers a word problem under encryption on 8× H100: encrypted prefill, then generation, with the SSM state refreshed under encryption every few steps. Each step's decrypted next token is checked against the PyTorch run of the same circuit.</p>
+  {{DEMO_FACTS}}
+  <div class="legend"><span class="k1">8× H100, encrypted</span><span class="dashk">exact-arithmetic stand-in, same fixtures</span></div>
+  <div class="tabs" role="tablist">{{DEMO_TABS}}</div>
+  {{DEMO_PANES}}
+</section>
+
 <section id="trajectory">
   <h2>Error through all 42 encrypted layers</h2>
-  <p class="lede">{{RUN42_FACTS}} Each layer's decrypted output against the PyTorch reference, next to the same code run in exact arithmetic on the same fixtures. Where the two lines meet, CKKS noise is not the limiting error.</p>
-  <div class="legend"><span class="k1">H100, encrypted</span><span class="k2">exact-arithmetic stand-in</span><span class="ring">misses the per-block gate</span></div>
-  <div class="tabs" role="tablist">{{TRAJ_TABS}}</div>
-  {{TRAJ_PANES}}
+  <p class="lede">{{LAYER_FACTS}} Each layer's decrypted output against the PyTorch P3 reference. The 028bf61e lines show the same prompt on the earlier weights, encrypted and in exact arithmetic: where encrypted meets exact, CKKS noise is not the limiting error.</p>
+  <div class="legend"><span class="k1">Halo-native, 8× H100</span><span class="k3">028bf61e, 8× H100</span><span class="dashk">028bf61e, exact-arithmetic stand-in</span><span class="dash">per-block rule</span></div>
+  <div class="chart-box">{{LAYER_SVG}}</div>
   <h3>Next token</h3>
   {{NEXT_TOKEN}}
   <details><summary>Table view</summary><div class="scroll">{{LAYER_TABLE}}</div></details>
 </section>
 
+<section id="time">
+  <h2>Where the time goes</h2>
+  <p class="lede">GPU 0 runs the bootstraps, activations, norms and attention; the other seven GPUs share the matrix-vector products and the Mamba scan.</p>
+  <div class="chart-box">{{TIME_SPLIT}}</div>
+</section>
+
+<section id="ablations">
+  <h2>Ablations and what comes next</h2>
+  <h3>Which op costs P3 its accuracy</h3>
+  <div class="scroll">{{GAP_TABLE}}</div>
+  <h3>Removing norms to remove bootstraps</h3>
+  <div class="scroll">{{NORMFREE_TABLE}}</div>
+  <h3>Security of the chain</h3>
+  {{SECURITY_TABLE}}
+</section>
+
 <section id="provenance">
   <h2>Data, decontamination and provenance</h2>
   {{PROVENANCE}}
-  <h3>Caveats</h3>
-  <ul class="caveats">{{CAVEATS}}</ul>
+  <h3>Disclosures</h3>
+  <ul class="caveats">{{DISCLOSURES}}</ul>
 </section>
 
 <footer>
@@ -168,7 +206,10 @@ footer { margin-top: 24px; font-size: 12.5px; color: var(--muted); }
     });
   });
   var tip = document.getElementById("tip");
-  document.querySelectorAll(".mark title").forEach(function (t) { t.remove(); });
+  document.querySelectorAll(".mark > title").forEach(function (t) {
+    t.parentNode.setAttribute("data-tip", t.textContent);
+    t.remove();
+  });
   function show(mark, x, y) {
     tip.textContent = mark.getAttribute("data-tip");
     tip.hidden = false;
