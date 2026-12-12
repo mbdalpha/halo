@@ -1,0 +1,1 @@
+FHE_FUSED_CHEBYSHEV=1 python competition/fhe_nemotron/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-fhe --revision 261af3bcdc864ccadc7076594977da6d3dc779a9 --fhe-config circuits/p3.json --mode both --seed 0 --limit 64 --out /tmp/repro_out/eval_s0.json
