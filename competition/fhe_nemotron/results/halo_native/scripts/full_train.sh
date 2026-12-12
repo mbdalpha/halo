@@ -23,7 +23,8 @@ sync_out() {
   true
 }
 WATCH=
-trap '[ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null; sync_out' EXIT
+# Job 6b1c66e0 exited 1 after "== done": the trap's kill of the already-stopped watcher set the exit status.
+trap 'status=$?; [ -n "$WATCH" ] && kill "$WATCH" 2>/dev/null; sync_out; exit $status' EXIT
 
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
 df -h /tmp | tail -1
