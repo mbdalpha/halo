@@ -927,9 +927,15 @@ def _model_file(model_id: str, revision: str | None, filename: str) -> Path | No
 
 
 def resolve_circuit(model_id: str, revision: str | None, preset: str, explicit: Path | None) -> Path:
-    """The circuit file for ``model_id`` at ``preset``: ``explicit``, else the checkpoint's
-    ``fhe_circuit_config_<preset>.json`` or ``fhe_circuit_config.json``, else (base model only) the repository's
-    calibrated base circuit. Raises when none exists or its preset differs."""
+    """The circuit file for ``model_id`` at ``preset``: ``explicit`` (a local file, else that path inside the model
+    repository, such as ``circuits/p3.json``), else the checkpoint's ``fhe_circuit_config_<preset>.json`` or
+    ``fhe_circuit_config.json``, else (base model only) the repository's calibrated base circuit. Raises when none
+    exists or its preset differs."""
+    if explicit is not None and not explicit.is_file():
+        found_in_repo = _model_file(model_id, revision, explicit.as_posix())
+        if found_in_repo is None:
+            raise FileNotFoundError(f"--fhe-config {explicit} is neither a local file nor a file of {model_id}")
+        explicit = found_in_repo
     candidates = (
         [explicit]
         if explicit is not None
@@ -1148,7 +1154,8 @@ def main(argv: list[str] | None = None) -> int:
         "--fhe-config",
         type=Path,
         default=None,
-        help="circuit JSON; default: the checkpoint's own, or the repository's base calibration",
+        help="circuit JSON: a local path, else a path inside the model repo (circuits/p3.json); "
+        "default: the checkpoint's own, or the repository's base calibration",
     )
     parser.add_argument(
         "--exact-ops",

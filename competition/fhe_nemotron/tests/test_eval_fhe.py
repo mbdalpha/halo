@@ -16,8 +16,6 @@ from transformers import NemotronHConfig, NemotronHForCausalLM, PreTrainedTokeni
 from competition.fhe_nemotron import build_default_fhe_config, eval_fhe, install_fhe_circuit, pareto_sweep
 from competition.fhe_nemotron.eval_fhe import ScoreSettings, Task, parse_row
 
-pytestmark = pytest.mark.cpu
-
 CHAT_TEMPLATE = (
     "{%- for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{%- endfor %}"
     "{%- if add_generation_prompt %}<|im_start|>assistant\n"
@@ -370,6 +368,19 @@ def test_resolve_circuit(tmp_path: Path) -> None:
         eval_fhe.resolve_circuit(str(ckpt), None, "relaxed", None)
     with pytest.raises(FileNotFoundError, match="No medium circuit"):
         eval_fhe.resolve_circuit(str(tmp_path), None, "medium", None)
+
+
+def test_fhe_config_is_a_local_file_or_a_file_of_the_model_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ckpt = tmp_path / "ckpt"
+    in_repo = build_default_fhe_config(_model(), preset="medium").save(ckpt / "circuits" / "p3.json")
+    build_default_fhe_config(_model(), preset="medium").save(tmp_path / "mine.json")
+    monkeypatch.chdir(tmp_path)
+    assert eval_fhe.resolve_circuit(str(ckpt), None, "medium", Path("circuits/p3.json")) == in_repo
+    assert eval_fhe.resolve_circuit(str(ckpt), None, "medium", Path("mine.json")) == Path("mine.json")
+    with pytest.raises(FileNotFoundError, match="circuits/p9.json is neither a local file nor a file of"):
+        eval_fhe.resolve_circuit(str(ckpt), None, "medium", Path("circuits/p9.json"))
 
 
 def test_tampered_prereg_file_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,0 +1,13 @@
+{
+  "hf_token_set": false,
+  "HF_HOME": "/tmp/hf_notoken",
+  "public_inputs_loaded": {
+    "gsm8k": 64,
+    "arc_challenge": 64,
+    "ifeval": 64,
+    "fresh_eval_v1": 242,
+    "wikitext103": 64
+  },
+  "checkpoint_without_token": "RepositoryNotFoundError",
+  "wall_s": 20.3
+}

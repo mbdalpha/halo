@@ -1,0 +1,67 @@
+[
+ {
+  "name": "halo-fhe-repro",
+  "id": "6b1d628e83f78225c4a17efd",
+  "created_at": "2026-12-12T15:04:46.909000+00:00",
+  "started_at": "2026-12-12T15:04:54.775000+00:00",
+  "finished_at": "2026-12-12T15:21:15.770000+00:00",
+  "docker_image": "public.ecr.aws/whitecircle/halo:hopper-1.3.1",
+  "command": [
+   "bash",
+   "-lc",
+   "tar --no-same-owner -xf /code/repo.tar -C /tmp && git clone -q /tmp/repo.git /tmp/clean_clone && cd /tmp/clean_clone &&\n    bash competition/fhe_nemotron/results/final/repro/repro_job.sh"
+  ],
+  "arguments": [],
+  "environment": {
+   "EXPECTED_COMMIT": "b4fbe33506d8f88c9fe294368aaacecbc89b2ed9",
+   "IMAGE": "public.ecr.aws/whitecircle/halo:hopper-1.3.1",
+   "PYTHONUNBUFFERED": "1"
+  },
+  "secrets": [
+   "HF_TOKEN"
+  ],
+  "flavor": "h200",
+  "labels": {
+   "commit": "b4fbe33506d8",
+   "name": "halo-fhe-repro"
+  },
+  "volumes": [
+   {
+    "type": "bucket",
+    "source": "mbdalpha/jobs-artifacts",
+    "mount_path": "/artifacts",
+    "read_only": false,
+    "path": "repro-clean-clone/b4fbe33506d8"
+   },
+   {
+    "type": "bucket",
+    "source": "mbdalpha/jobs-artifacts",
+    "mount_path": "/code",
+    "read_only": true,
+    "path": "code-01504cdc"
+   }
+  ],
+  "status": {
+   "stage": "COMPLETED"
+  },
+  "durations": {
+   "scheduling_secs": 7,
+   "running_secs": 980,
+   "total_secs": 988
+  },
+  "owner": {
+   "id": "6b11396e3fd618332fe2bfbb",
+   "name": "mbdalpha",
+   "type": "user"
+  },
+  "initiator": {
+   "type": "user",
+   "id": "6b11396e3fd618332fe2bfbb",
+   "name": "mbdalpha"
+  },
+  "retry": 0,
+  "expose": [],
+  "endpoint": "https://huggingface.co",
+  "url": "https://huggingface.co/jobs/mbdalpha/6b1d628e83f78225c4a17efd"
+ }
+]
