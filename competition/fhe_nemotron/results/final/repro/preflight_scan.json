@@ -1,0 +1,96 @@
+{
+  "head": "5a840af1f467cf6298ad370e4cff71374e2452f4",
+  "base_commit": "f46dfdbb0bd1217101ed308fd449485d0602d01e",
+  "delta": {
+    "unique_blobs": 1031,
+    "text_blobs_scanned": 947,
+    "bytes": 71538262,
+    "mb": 68.22,
+    "headroom_mb": 31.78,
+    "largest": [
+      {
+        "path": "competition/fhe_nemotron/results/final/p3_selective/p3-selective-fhe-circuit-config.json",
+        "mb": 3.636
+      },
+      {
+        "path": "competition/fhe_nemotron/results/final/p3_selective/calib/report.json",
+        "mb": 2.005
+      },
+      {
+        "path": "competition/fhe_nemotron/results/gate/fhe_circuit_config_relaxed.json",
+        "mb": 1.48
+      },
+      {
+        "path": "competition/fhe_nemotron/results/final/p3/p3-fhe-circuit-config.json",
+        "mb": 1.461
+      },
+      {
+        "path": "competition/fhe_nemotron/results/final/normfree/sweep/report.json",
+        "mb": 1.404
+      }
+    ],
+    "over_10_mb": []
+  },
+  "protected": {
+    "touched": [],
+    "prereg_sha256_at_head": "a6515273574f45a98376f890e5cac00758cce8c7b7efb52feca648cc868e3673",
+    "prereg_sha256_expected": "a6515273574f45a98376f890e5cac00758cce8c7b7efb52feca648cc868e3673",
+    "prereg_commits_since_base": [
+      "aab7eb3c"
+    ]
+  },
+  "token_patterns": [
+    {
+      "file": "competition/fhe_nemotron/writeup/build_dashboard.py",
+      "pattern": "provider_assignment",
+      "count": 1
+    }
+  ],
+  "known_env_values": {
+    "keys_checked": [
+      "BASETEN_API_KEY",
+      "DAYTONA_API_KEY",
+      "HF_TOKEN",
+      "MODAL_TOKEN_ID",
+      "MODAL_TOKEN_SECRET",
+      "NEBIUS_API_KEY",
+      "OPENROUTER_API_KEY",
+      "WHITECIRCLE_API_KEY",
+      "WHITECIRCLE_ENVIRONMENT_ID"
+    ],
+    "hits": {}
+  },
+  "injection_phrases": [
+    {
+      "file": "competition/fhe_nemotron/build_prereg_eval.py",
+      "pattern": "override_instructions",
+      "count": 1
+    },
+    {
+      "file": "competition/fhe_nemotron/build_wc_grpo_dataset.py (history only)",
+      "pattern": "override_instructions",
+      "count": 1
+    },
+    {
+      "file": "competition/fhe_nemotron/configs/whitecircle_policies.json (history only)",
+      "pattern": "override_instructions",
+      "count": 1
+    },
+    {
+      "file": "competition/fhe_nemotron/eval_data_prereg/fresh_eval_v1.jsonl",
+      "pattern": "override_instructions",
+      "count": 5
+    }
+  ],
+  "deleted_generator": {
+    "at_head": false,
+    "commits_touching_it": [
+      "1765b2eb fhe/ws5: final push phase 1: review fixes, encapsulation key 166 bits, L3, Demo v2 92/92",
+      "aab7eb3c competition(fhe_nemotron): wave-1 scaffolding and pre-registered fresh_eval_v1 (sha256 a6515273)"
+    ]
+  },
+  "remote_branches": {
+    "remote": "origin",
+    "count": 4
+  }
+}
