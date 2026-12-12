@@ -1,0 +1,102 @@
+{
+  "params": "bootparam_35_l18_stc_first_h192_d8.json",
+  "key": "encapsulation (dense-to-sparse switching key)",
+  "n": 65536,
+  "short_base_primes": [
+    30539777,
+    37224449,
+    2147352577,
+    2146959361
+  ],
+  "log_q_short_base": 112.01349303022309,
+  "sparse_hamming_weight": 32,
+  "dense_hamming_weight": 192,
+  "error_sigma": 3.2,
+  "source": "Cheddar ddca3f3c UserInterface::PrepareEvk(kDenseToSparseKeyIndex, GetNPForEvk(-1), sparse_secret_, main_secret_)",
+  "results": [
+    {
+      "what": "bootstrapping key encapsulation: dense-to-sparse key, sparse secret h = 32 (targeted)",
+      "n": 65536,
+      "log_q": 112.01349303022309,
+      "q": "5241086424523148716072072674017281",
+      "h": 32,
+      "primes": [
+        30539777,
+        37224449,
+        2147352577,
+        2146959361
+      ],
+      "mode": "targeted",
+      "extra": "mitm",
+      "timeout_s": 2400,
+      "estimator_commit": "67e4e7d7f658b572128c22698a0fb6226e1e8358",
+      "attacks": {
+        "usvp": {
+          "rop_log2": Infinity
+        },
+        "bdd": {
+          "rop_log2": Infinity
+        },
+        "bdd_hybrid": {
+          "rop_log2": 201.19850431525225,
+          "beta": 192,
+          "zeta": 62534
+        },
+        "dual": {
+          "rop_log2": Infinity,
+          "beta": 47
+        },
+        "dual_hybrid": {
+          "rop_log2": Infinity,
+          "beta": 1753,
+          "zeta": 0
+        },
+        "bdd_mitm_hybrid": {
+          "rop_log2": 174.1964490966812,
+          "beta": 251,
+          "zeta": 62288
+        },
+        "dual_mitm_hybrid": {
+          "rop_log2": 166.03334299683922,
+          "beta": 226,
+          "zeta": 62714,
+          "h1": 12
+        }
+      },
+      "timed_out": false,
+      "log": null
+    },
+    {
+      "what": "bootstrapping key encapsulation: dense-to-sparse key, sparse secret h = 32 (rough)",
+      "n": 65536,
+      "log_q": 112.01349303022309,
+      "q": "5241086424523148716072072674017281",
+      "h": 32,
+      "primes": [
+        30539777,
+        37224449,
+        2147352577,
+        2146959361
+      ],
+      "mode": "rough",
+      "timeout_s": 1200,
+      "estimator_commit": "67e4e7d7f658b572128c22698a0fb6226e1e8358",
+      "attacks": {
+        "usvp": {
+          "rop_log2": Infinity
+        },
+        "dual_hybrid": {
+          "rop_log2": Infinity,
+          "beta": 1753,
+          "zeta": 0
+        }
+      },
+      "timed_out": false,
+      "log": null
+    }
+  ],
+  "lambda_log2_min_over_attacks": {
+    "bootstrapping key encapsulation: dense-to-sparse key, sparse secret h = 32 (targeted)": 166.03334299683922,
+    "bootstrapping key encapsulation: dense-to-sparse key, sparse secret h = 32 (rough)": Infinity
+  }
+}

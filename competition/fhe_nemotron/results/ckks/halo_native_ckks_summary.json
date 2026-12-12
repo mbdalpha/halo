@@ -1,0 +1,330 @@
+{
+ "model": {
+  "id": "mbdalpha/nemotron-3-nano-4b-fhe",
+  "branch": "halo-native",
+  "revision": "261af3bcdc864ccadc7076594977da6d3dc779a9",
+  "weights_commit": "1a9985b660e6967d32358b007b98acd84bad583d",
+  "circuit": "circuits/p3.json",
+  "circuit_sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13"
+ },
+ "chain": "bootparam_40_l18_stc_first_h192_d8.json (129.7 bits, dnum 8)",
+ "modal_spend_usd": {
+  "step1_export_calibrate_cpu16": 0.896,
+  "step1_standin_decode_cpu32": 2.205,
+  "step2_security_main_key_cpu8": 0.129,
+  "step2_security_encapsulation_key_cpu8": 0.101,
+  "step3_8x_h100": 10.444,
+  "total": 13.775
+ },
+ "single_token_8x_h100": {
+  "receipt": "receipt_cheddar_halo_8xh100_42l_d8.json.gz",
+  "gpus": 8,
+  "cold_s_per_token": 10.725627534,
+  "warm_s_per_token": 6.31782080300001,
+  "online_repeats_s": [
+   10.725627534,
+   6.31782080300001
+  ],
+  "warm_tok_per_s": 0.15828242540927265,
+  "state_refresh_s": 1.7712938880000146,
+  "state_refresh_bootstraps": 630,
+  "warm_s_per_token_with_refresh": 6.494950191800012,
+  "warm_tok_per_s_with_refresh": 0.15396576886186403,
+  "bootstraps": 170,
+  "bootstrap_ms_mean": 17.262952670588515,
+  "bootstrap_device_s": 2.9347019540000474,
+  "gpu0_wall_s": {
+   "eval_s": 6.178364809999795,
+   "matvec_s": 1.0679483239999685,
+   "scan_s": 0.6885949850001489,
+   "bootstrap_s": 2.934701954000048,
+   "shared_s": 1.7565433090001175,
+   "other_s": 1.48711954699963,
+   "gpu0_only_s": 4.421821500999678
+  },
+  "layers_passed": 29,
+  "layers": 42,
+  "per_layer_rel_l2": {
+   "min": 6.111140222634409e-05,
+   "median": 9.722681218578901e-05,
+   "max": 0.00020010391876048819,
+   "argmax_layer": 39,
+   "layer41": 0.00019534226576559574,
+   "over_1e-4": 18
+  },
+  "final_layer_errors": {
+   "max_abs_error": 0.019975113807475964,
+   "relative_l2_error": 0.00019534226576559574,
+   "max_abs_error_over_ref_max_abs": 3.163393856499911e-05,
+   "rmse": 0.0038544182137772616,
+   "ref_max_abs": 631.4456787109375,
+   "ref_rms": 19.731614142340483,
+   "num_values": 3136
+  },
+  "next_token": {
+   "top1": {
+    "decrypted": 1531,
+    "pytorch_chain": 1531,
+    "agree": true,
+    "decrypted_token": " The"
+   },
+   "top5": {
+    "decrypted": [
+     1531,
+     2409,
+     11,
+     5646,
+     1032
+    ],
+    "pytorch_chain": [
+     1531,
+     2409,
+     11,
+     5646,
+     1032
+    ],
+    "same_order": true,
+    "overlap": 5,
+    "decrypted_tokens": [
+     " The",
+     " This",
+     "<|im_end|>",
+     " That",
+     " "
+    ]
+   },
+   "kl_pytorch_to_decrypted": 2.0446722159710413e-08,
+   "top1_logit_margin_pytorch": 0.0061806948088296565,
+   "decrypted_top1_agrees_with": {
+    "chain": true,
+    "stock": false,
+    "circuit_student": true
+   }
+  },
+  "chain": {
+   "params": "/cheddar-params/bootparam_40_l18_stc_first_h192_d8.json",
+   "log_pq": 1680.354976038951,
+   "dnum": 8,
+   "bootstrap_variant": "BootReal: one EvalMod, the real part only (every message is real)",
+   "log_scale": 40.0
+  },
+  "verifier_flags": "--cold-first 1 --drop-early 1 --ssm-head-scales 1 --primary-giants 0",
+  "timing_s": {
+   "export": 0.16095328330993652,
+   "keygen": 79.333090889,
+   "gpu_verify": 224.5468134880066,
+   "total": 236.74336552619934
+  },
+  "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=24"
+ },
+ "demo2_8x_h100": {
+  "receipt": "receipt_cheddar_halo_demo2_8xh100_d8.json.gz",
+  "prompt": "A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.",
+  "chat_tokens": 58,
+  "public_prefix": 5,
+  "steps": 92,
+  "prefill_match": "52/52",
+  "gen_match": "40/40",
+  "total_match": "92/92",
+  "top5_same_order": "92/92",
+  "prefill_top5_same_order": "52/52",
+  "gen_top5_same_order": "40/40",
+  "decrypted_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+  "pytorch_p3_chain_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+  "circuit_student_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+  "stock_text": "The train travels 180 km at 60 km/h for 3 hours. It then travels 80 km at 40 km/h for 2 hours. In total,",
+  "decrypted_equals_chain": true,
+  "state_refresh_after_steps": [
+   9,
+   19,
+   29,
+   39,
+   49,
+   59,
+   69,
+   79,
+   89
+  ],
+  "refreshes": 9,
+  "max_kl": 1.813322593497228e-06,
+  "median_kl": 9.714736708652936e-09,
+  "max_layer41_rel_l2": 0.0009029850891821792,
+  "median_layer41_rel_l2": 0.0002168204356784106,
+  "argmax_kl_step": 49,
+  "argmax_layer41_step": 49,
+  "min_pytorch_top1_margin": 0.10431081906092032,
+  "mean_s_per_token": 6.617389242229838,
+  "mean_tok_per_s": 0.1511169984709912,
+  "generation_wall_s": 609.0039359971006,
+  "mean_eval_s": 6.3436512400543466,
+  "mean_state_refresh_s": 1.545879030222196,
+  "refresh_ranges": {
+   "source": "calibration",
+   "file": "/fix/halo_native/calib/calib_bounds.json",
+   "margin": 1.5,
+   "largest_trajectory_over_calibration": 2.103375994403259
+  },
+  "verifier_command_flags": [
+   "--decode-steps",
+   "92",
+   "--preset",
+   "slim",
+   "--correct-sites",
+   "gated,cubic",
+   "--cache-gb",
+   "0",
+   "--reserve-gb",
+   "12.0",
+   "--gpus",
+   "8",
+   "--drop-early",
+   "1",
+   "--ssm-head-scales",
+   "1",
+   "--primary-giants",
+   "0"
+  ],
+  "runner": "Modal container gpu=H100!:8 (8x NVIDIA H100 80GB HBM3, 620.70.06, 81559 MiB), cpu=24"
+ },
+ "demo2_plaintext_standin": {
+  "receipt": "receipt_plaintext_halo_demo2.json.gz",
+  "prompt": "A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.",
+  "chat_tokens": 58,
+  "public_prefix": 5,
+  "steps": 92,
+  "prefill_match": "52/52",
+  "gen_match": "40/40",
+  "total_match": "92/92",
+  "top5_same_order": "92/92",
+  "prefill_top5_same_order": "52/52",
+  "gen_top5_same_order": "40/40",
+  "decrypted_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+  "pytorch_p3_chain_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+  "circuit_student_text": "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.<|im_end|>",
+  "stock_text": "The train travels 180 km at 60 km/h for 3 hours. It then travels 80 km at 40 km/h for 2 hours. In total,",
+  "decrypted_equals_chain": true,
+  "state_refresh_after_steps": [
+   8,
+   17,
+   26,
+   35,
+   44,
+   53,
+   62,
+   71,
+   80,
+   89
+  ],
+  "refreshes": 10,
+  "max_kl": 4.817272739934835e-08,
+  "median_kl": 1.1622649264952352e-09,
+  "max_layer41_rel_l2": 0.00020983898504154343,
+  "median_layer41_rel_l2": 0.00015578529618277956,
+  "argmax_kl_step": 84,
+  "argmax_layer41_step": 12,
+  "min_pytorch_top1_margin": 0.10431081906092032,
+  "mean_s_per_token": 39.064204505521545,
+  "mean_tok_per_s": 0.02559888298400278,
+  "generation_wall_s": 3594.06072473189,
+  "mean_eval_s": 38.91646944907606,
+  "mean_state_refresh_s": 0.47258039119995665,
+  "refresh_ranges": {
+   "source": "calibration",
+   "file": "/fix/halo_native/calib/calib_bounds.json",
+   "margin": 1.5,
+   "largest_trajectory_over_calibration": 2.103375994403259
+  },
+  "verifier_command_flags": [
+   "--decode-steps",
+   "92",
+   "--preset",
+   "slim",
+   "--correct-sites",
+   "gated,cubic",
+   "--cache-gb",
+   "0",
+   "--reserve-gb",
+   "12.0"
+  ],
+  "runner": null
+ },
+ "previous_028bf61e": {
+  "single_token_8x_h100": {
+   "cold_s_per_token": 9.487996350000001,
+   "warm_s_per_token": 5.727725433000014,
+   "gpu0_wall_s": {
+    "eval_s": 5.6161180649999025,
+    "matvec_s": 0.7756509609999779,
+    "scan_s": 0.4605442049999838,
+    "bootstrap_s": 2.934353559999843,
+    "shared_s": 1.2361951659999617,
+    "other_s": 1.4455693390000977,
+    "gpu0_only_s": 4.379922898999941
+   },
+   "bootstrap_ms_mean": 17.260903294116723,
+   "layers_passed": 25,
+   "per_layer_rel_l2": {
+    "min": 5.871260955505104e-05,
+    "median": 0.00010199847214857708,
+    "max": 0.00020720144306087508,
+    "argmax_layer": 39,
+    "layer41": 0.00020482378374747426,
+    "over_1e-4": 22
+   },
+   "next_token": {
+    "top1": {
+     "decrypted": 2409,
+     "pytorch_chain": 2409,
+     "agree": true,
+     "decrypted_token": " This"
+    },
+    "top5": {
+     "decrypted": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "pytorch_chain": [
+      2409,
+      1531,
+      11,
+      5646,
+      1032
+     ],
+     "same_order": true,
+     "overlap": 5,
+     "decrypted_tokens": [
+      " This",
+      " The",
+      "<|im_end|>",
+      " That",
+      " "
+     ]
+    },
+    "kl_pytorch_to_decrypted": 2.5393069454019778e-08,
+    "top1_logit_margin_pytorch": 0.011656813133269495,
+    "decrypted_top1_agrees_with": {
+     "chain": true,
+     "stock": false,
+     "circuit_student": true
+    }
+   }
+  },
+  "demo2_8x_h100": {
+   "total_match": "92/92",
+   "max_kl": 1.3276260581011392e-06,
+   "max_layer41_rel_l2": 0.0008335790860239145,
+   "mean_s_per_token": 6.670887778178485
+  }
+ },
+ "log35_probe": {
+  "file": "log35_probe_summary.json",
+  "adopt_log35": false,
+  "gate": {
+   "security_ge_128": true,
+   "precision_measured": false
+  }
+ }
+}

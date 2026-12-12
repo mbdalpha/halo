@@ -6,6 +6,10 @@
         [--public-prefix 5 --bounds <calib_bounds.json>]
     python ckks_verify/multitoken.py drive --binary <ws5_gpu_verify> --fixtures-dir /fix/mt/<tag> --out-dir <dir> \
         --tag <tag> [--gpus 8] [--verifier-args "..."]
+    python ckks_verify/multitoken.py fetch --revision <rev> --path circuits/p3.json --sha256 <hex> --out <file>
+
+probe, export, calibrate and fetch take ``--model`` and ``--revision`` (default: 028bf61e of the private repo).
+``fetch`` copies one file of the model repo at the revision (a circuit) after checking its sha256.
 
 ``probe`` prints the stock model's and the P3 circuit student's greedy answers to chat prompts (HF generate).
 
@@ -81,15 +85,15 @@ def _greedy(model: Any, ids: list[int], steps: int, eos: int) -> tuple[list[int]
     return out.sequences[0, len(ids):].tolist(), out.scores[0][0].float()
 
 
-def _load(fhe_config: Path) -> tuple[Any, Any, Any, Any]:
+def _load(a: argparse.Namespace) -> tuple[Any, Any, Any, Any]:
     from transformers import AutoTokenizer  # noqa: PLC0415
 
     from competition.fhe_nemotron.export_ckks_blocks import load_stock_model  # noqa: PLC0415
     from competition.fhe_nemotron.schema import FHECircuitConfig  # noqa: PLC0415
 
-    tok = AutoTokenizer.from_pretrained(MODEL, revision=REVISION)
-    model = load_stock_model(MODEL, REVISION, tiny=False)
-    cfg = FHECircuitConfig.load(fhe_config)
+    tok = AutoTokenizer.from_pretrained(a.model, revision=a.revision)
+    model = load_stock_model(a.model, a.revision, tiny=False)
+    cfg = FHECircuitConfig.load(a.fhe_config)
     if cfg.poly_alpha != 1.0 or cfg.exact_ops:
         raise SystemExit("the encrypted circuit is the alpha=1 all-polynomial student (P3: no exact op)")
     return tok, model, cfg, tok.convert_tokens_to_ids(EOS)
@@ -103,8 +107,21 @@ def _student(model: Any, cfg: Any) -> Any:
     return student.eval()
 
 
+def fetch(a: argparse.Namespace) -> None:
+    """A file of the model repo at the revision (e.g. a circuit), copied to --out once its sha256 matches."""
+    from huggingface_hub import hf_hub_download  # noqa: PLC0415
+
+    data = Path(hf_hub_download(a.model, a.path, revision=a.revision)).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if not digest.startswith(a.sha256):
+        raise SystemExit(f"{a.path} @ {a.revision}: sha256 {digest}, expected {a.sha256}")
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    a.out.write_bytes(data)
+    print(json.dumps({"model": a.model, "revision": a.revision, "path": a.path, "sha256": digest, "out": str(a.out)}))
+
+
 def probe(a: argparse.Namespace) -> None:
-    tok, model, cfg, eos = _load(a.fhe_config)
+    tok, model, cfg, eos = _load(a)
     student = _student(model, cfg)
     for user in a.prompt:
         ids = _chat_ids(tok, user)
@@ -322,7 +339,7 @@ def export(a: argparse.Namespace) -> None:
 
     out = a.out_dir
     out.mkdir(parents=True, exist_ok=True)
-    tok, model, cfg, eos = _load(a.fhe_config)
+    tok, model, cfg, eos = _load(a)
     full = _chat_ids(tok, a.prompt)
     ids, prefill = _split_prompt(cfg, full, a.public_prefix)
     calib = json.loads(a.bounds.read_text()) if a.bounds else None
@@ -351,7 +368,7 @@ def export(a: argparse.Namespace) -> None:
     np.save(out / "chain_logits.npy", chain["logits"])
     generated = chain["tokens"][len(prefill):]
     traj: dict[str, Any] = {
-        "model": MODEL, "revision": REVISION, "fhe_config": str(a.fhe_config),
+        "model": a.model, "revision": a.revision, "fhe_config": str(a.fhe_config),
         "fhe_config_sha256": hashlib.sha256(a.fhe_config.read_bytes()).hexdigest(),
         "prompt": a.prompt, "prompt_ids": full, "prompt_text": tok.decode(full), "eos": eos,
         "public_prefix": a.public_prefix, "fixture_prompt_ids": ids, "prefill_tokens": prefill,
@@ -394,7 +411,7 @@ def export(a: argparse.Namespace) -> None:
         else:
             traj["bounds"] = {"source": "this trajectory"}
         last0 = torch.tensor(chain["hidden"][0], dtype=torch.float32)[None, None]
-        _write_head(out, model, torch.tensor([ids]), last0, refs, True, MODEL, REVISION)
+        _write_head(out, model, torch.tensor([ids]), last0, refs, True, a.model, a.revision)
         bits = emb.detach().to(torch.bfloat16).view(torch.int16).numpy().astype("<i2")
         bits.tofile(out / "embedding.bf16")
         traj["embedding"] = {"file": "embedding.bf16", "shape": list(emb.shape), "dtype": "bf16 (upper half of fp32)"}
@@ -417,7 +434,7 @@ def calibrate(a: argparse.Namespace) -> None:
     from competition.fhe_nemotron.export_ckks_blocks import capture_layer_inputs  # noqa: PLC0415
     from competition.fhe_nemotron.patch_student import install_fhe_circuit  # noqa: PLC0415
 
-    tok, model, cfg, eos = _load(a.fhe_config)
+    tok, model, cfg, eos = _load(a)
     install_fhe_circuit(model, cfg)
     model.eval()
     spec = json.loads(a.prompts.read_text())
@@ -443,7 +460,7 @@ def calibrate(a: argparse.Namespace) -> None:
                   "up to gen_steps of its own greedy tokens; every refresh site's largest |value| over all those steps",
         "prompts_file": str(a.prompts), "prompts_sha256": hashlib.sha256(a.prompts.read_bytes()).hexdigest(),
         "fhe_config_sha256": hashlib.sha256(a.fhe_config.read_bytes()).hexdigest(),
-        "model": MODEL, "revision": REVISION, "public_prefix": a.public_prefix, "gen_steps": a.gen_steps,
+        "model": a.model, "revision": a.revision, "public_prefix": a.public_prefix, "gen_steps": a.gen_steps,
         "max_prompt_tokens": a.max_prompt_tokens, "steps": total, "seconds": time.time() - t0, "prompts": rows,
         "layers": {str(i): merged[i] for i in layers},
     }
@@ -703,8 +720,15 @@ def main() -> int:
     for q in (ex, ca):
         q.add_argument("--public-prefix", type=int, default=None,
                        help="encrypted prefill after this many public tokens (the circuit's plaintext prefix)")
+    fe = sub.add_parser("fetch")
+    fe.add_argument("--path", required=True, help="the file in the model repo, e.g. circuits/p3.json")
+    fe.add_argument("--sha256", required=True, help="its expected sha256 (a prefix is enough)")
+    fe.add_argument("--out", type=Path, required=True)
     for q in (pr, ex, ca):
         q.add_argument("--fhe-config", type=Path, default=Path("/cfg/final-p3-fhe-circuit-config.json"))
+    for q in (pr, ex, ca, fe):
+        q.add_argument("--model", default=MODEL)
+        q.add_argument("--revision", default=REVISION)
     dr = sub.add_parser("drive")
     dr.add_argument("--binary", type=Path, required=True)
     dr.add_argument("--fixtures-dir", type=Path, required=True)
@@ -716,7 +740,7 @@ def main() -> int:
     dr.add_argument("--reserve-gb", type=float, default=12.0)
     dr.add_argument("--verifier-args", default="")
     a = p.parse_args()
-    return {"probe": probe, "export": export, "calibrate": calibrate, "drive": drive}[a.cmd](a) or 0
+    return {"probe": probe, "export": export, "calibrate": calibrate, "fetch": fetch, "drive": drive}[a.cmd](a) or 0
 
 
 if __name__ == "__main__":

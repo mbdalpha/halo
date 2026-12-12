@@ -1,0 +1,37 @@
+[
+ {
+  "stage": "fetch",
+  "args": "--model mbdalpha/nemotron-3-nano-4b-fhe --revision 261af3bcdc864ccadc7076594977da6d3dc779a9 --path circuits/p3.json --sha256 381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13 --out /tmp/cfg/halo-p3.json",
+  "timeout_s": 600
+ },
+ {
+  "script": "verify_ckks_blocks.py",
+  "args": "--export-only --layers 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41 --stack --attn-decode --compact-weights --student-context --model mbdalpha/nemotron-3-nano-4b-fhe --revision 261af3bcdc864ccadc7076594977da6d3dc779a9 --fhe-config /tmp/cfg/halo-p3.json --tag halo-p3-42layer --boot-preset slim --correct-sites gated,cubic --cache-gb 0 --work-dir /fix/halo_native/p3-42layer --out-dir /tmp/exp",
+  "timeout_s": 2400,
+  "collect": [
+   "/tmp/exp/export_halo-p3-42layer.json",
+   "/fix/halo_native/p3-42layer/fixtures_halo-p3-42layer/records.json"
+  ]
+ },
+ {
+  "stage": "calibrate",
+  "args": "--model mbdalpha/nemotron-3-nano-4b-fhe --revision 261af3bcdc864ccadc7076594977da6d3dc779a9 --fhe-config /tmp/cfg/halo-p3.json --prompts /repo/competition/fhe_nemotron/ckks_verify/calib_prompts.json --out /fix/halo_native/calib/calib_bounds.json --public-prefix 5 --gen-steps 48 --max-prompt-tokens 72",
+  "timeout_s": 3000,
+  "collect": [
+   "/fix/halo_native/calib/calib_bounds.json"
+  ]
+ },
+ {
+  "stage": "probe",
+  "args": "--model mbdalpha/nemotron-3-nano-4b-fhe --revision 261af3bcdc864ccadc7076594977da6d3dc779a9 --fhe-config /tmp/cfg/halo-p3.json --steps 44 --prompt 'A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.' --prompt 'Tom has 3 boxes with 12 apples in each box. He gives away 9 apples. How many apples does he have left? Answer in two short sentences.' --prompt 'Anna has 5 bags with 8 marbles in each bag. She loses 6 marbles. How many marbles does she have now? Answer in two short sentences.' --prompt 'Ben saves $15 every week. How much does he save in 6 weeks, and how much more does he need for a $120 bike? Answer in two short sentences.'",
+  "timeout_s": 1800
+ },
+ {
+  "stage": "select",
+  "args": "{\"candidates\": [{\"prompt\": \"A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.\", \"answer\": \"260\"}, {\"prompt\": \"Tom has 3 boxes with 12 apples in each box. He gives away 9 apples. How many apples does he have left? Answer in two short sentences.\", \"answer\": \"27\"}, {\"prompt\": \"Anna has 5 bags with 8 marbles in each bag. She loses 6 marbles. How many marbles does she have now? Answer in two short sentences.\", \"answer\": \"34\"}, {\"prompt\": \"Ben saves $15 every week. How much does he save in 6 weeks, and how much more does he need for a $120 bike? Answer in two short sentences.\", \"answer\": \"30\"}], \"min\": 20, \"max\": 40, \"export_args\": \"--model mbdalpha/nemotron-3-nano-4b-fhe --revision 261af3bcdc864ccadc7076594977da6d3dc779a9 --fhe-config /tmp/cfg/halo-p3.json --steps 40 --out-dir /fix/halo_native/demo2 --public-prefix 5 --bounds /fix/halo_native/calib/calib_bounds.json --bounds-margin 1.5\"}",
+  "timeout_s": 2400,
+  "collect": [
+   "/fix/halo_native/demo2/trajectory.json"
+  ]
+ }
+]

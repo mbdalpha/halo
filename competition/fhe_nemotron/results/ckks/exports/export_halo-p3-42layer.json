@@ -1,0 +1,1564 @@
+[
+  {
+    "block_name": "stack_layer00_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 0.13671875,
+    "reference_output_max_abs": 0.3695083558559418,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 12.095439910888672
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 16.425922393798828
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer01_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 0.3695083558559418,
+    "reference_output_max_abs": 0.38281044363975525,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.1309243582564266
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 1.4392542839050293
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer02_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 0.38281044363975525,
+    "reference_output_max_abs": 0.8091597557067871,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 31.067075729370117
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 21.064260482788086
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer03_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 0.8091597557067871,
+    "reference_output_max_abs": 0.771181583404541,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 3.8868316914784153
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 1.4103217124938965
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer04_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 0.771181583404541,
+    "reference_output_max_abs": 1.3906008005142212,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 32.8346061706543
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 15.475406646728516
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer05_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 1.3906008005142212,
+    "reference_output_max_abs": 0.9922869205474854,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.7940720258288017
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 1.552639126777649
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer06_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 0.9922869205474854,
+    "reference_output_max_abs": 1.6962224245071411,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 27.26898765563965
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 14.12110710144043
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer07_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 1.6962224245071411,
+    "reference_output_max_abs": 2.841055393218994,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 6.965215682983398
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 18.7484130859375
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer08_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 2.841055393218994,
+    "reference_output_max_abs": 2.4692132472991943,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 3.001093695156826
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 2.523054599761963
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer09_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 2.4692132472991943,
+    "reference_output_max_abs": 3.466082811355591,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.175747871398926
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 28.676820755004883
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer10_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 3.466082811355591,
+    "reference_output_max_abs": 4.3334431648254395,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.960410007281142
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 4.216774940490723
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer11_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 4.3334431648254395,
+    "reference_output_max_abs": 10.644876480102539,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.653550148010254
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 9.156851768493652
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer12_attention",
+    "block_type": "attention",
+    "input_max_abs": 10.644876480102539,
+    "reference_output_max_abs": 10.707077980041504,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.4312368471034262
+      },
+      "FHEAttention": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "out_of_range_logit_frac": 0.0,
+        "out_of_range_denom_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    },
+    "decode_row_fit": null
+  },
+  {
+    "block_name": "stack_layer13_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 10.707077980041504,
+    "reference_output_max_abs": 9.885563850402832,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.456592475580561
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 2.9951412677764893
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer14_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 9.885563850402832,
+    "reference_output_max_abs": 12.086956024169922,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 6.79238748550415
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 4.846571445465088
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer15_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 12.086956024169922,
+    "reference_output_max_abs": 16.617963790893555,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.050691873412618
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 2.4932758808135986
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer16_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 16.617963790893555,
+    "reference_output_max_abs": 25.74827003479004,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 27.590126037597656
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 5.7713165283203125
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer17_attention",
+    "block_type": "attention",
+    "input_max_abs": 25.74827003479004,
+    "reference_output_max_abs": 23.043804168701172,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.2361584989422734
+      },
+      "FHEAttention": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "out_of_range_logit_frac": 0.0,
+        "out_of_range_denom_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    },
+    "decode_row_fit": null
+  },
+  {
+    "block_name": "stack_layer18_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 23.043804168701172,
+    "reference_output_max_abs": 21.189950942993164,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.911880691577858
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 3.407667875289917
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer19_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 21.189950942993164,
+    "reference_output_max_abs": 21.38066291809082,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.543094635009766
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 5.273723602294922
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer20_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 21.38066291809082,
+    "reference_output_max_abs": 29.523136138916016,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.6683597027300623
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 3.929504632949829
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer21_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 29.523136138916016,
+    "reference_output_max_abs": 36.79032897949219,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.426050662994385
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 4.994548797607422
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer22_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 36.79032897949219,
+    "reference_output_max_abs": 47.864627838134766,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.6465616313301854
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 6.211973190307617
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer23_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 47.864627838134766,
+    "reference_output_max_abs": 75.72057342529297,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 5.962149620056152
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 5.107556343078613
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer24_attention",
+    "block_type": "attention",
+    "input_max_abs": 75.72057342529297,
+    "reference_output_max_abs": 67.55516815185547,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.8244915550462697
+      },
+      "FHEAttention": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "out_of_range_logit_frac": 0.0,
+        "out_of_range_denom_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    },
+    "decode_row_fit": null
+  },
+  {
+    "block_name": "stack_layer25_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 67.55516815185547,
+    "reference_output_max_abs": 84.63259887695312,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.8090613616185
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.623403549194336
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer26_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 84.63259887695312,
+    "reference_output_max_abs": 80.93604278564453,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.073714256286621
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 4.968502044677734
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer27_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 80.93604278564453,
+    "reference_output_max_abs": 102.97713470458984,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.623901553698577
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 13.203429222106934
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer28_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 102.97713470458984,
+    "reference_output_max_abs": 138.23526000976562,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 9.288703918457031
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 4.991825580596924
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer29_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 138.23526000976562,
+    "reference_output_max_abs": 157.6831817626953,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.820658118443853
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 16.11412239074707
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer30_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 157.6831817626953,
+    "reference_output_max_abs": 253.8363037109375,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.23159408569336
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 6.546038627624512
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer31_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 253.8363037109375,
+    "reference_output_max_abs": 639.705322265625,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.055699348449707
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.693248748779297
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer32_attention",
+    "block_type": "attention",
+    "input_max_abs": 639.705322265625,
+    "reference_output_max_abs": 545.763671875,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 4.2951687924191635
+      },
+      "FHEAttention": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "out_of_range_logit_frac": 0.0,
+        "out_of_range_denom_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    },
+    "decode_row_fit": null
+  },
+  {
+    "block_name": "stack_layer33_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 545.763671875,
+    "reference_output_max_abs": 446.26702880859375,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.0349018068525417
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 14.110432624816895
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer34_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 446.26702880859375,
+    "reference_output_max_abs": 461.5058288574219,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.079021453857422
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.61390495300293
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer35_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 461.5058288574219,
+    "reference_output_max_abs": 490.40814208984375,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.604573726654053
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 6.118938446044922
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer36_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 490.40814208984375,
+    "reference_output_max_abs": 610.8450317382812,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.154484748840332
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.809096813201904
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer37_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 610.8450317382812,
+    "reference_output_max_abs": 610.2539672851562,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.599982354005429
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 17.374814987182617
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer38_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 610.2539672851562,
+    "reference_output_max_abs": 706.152099609375,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.259893417358398
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 8.750886917114258
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer39_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 706.152099609375,
+    "reference_output_max_abs": 683.2098388671875,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.179111929232925
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 68.96479797363281
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer40_mamba",
+    "block_type": "mamba",
+    "input_max_abs": 683.2098388671875,
+    "reference_output_max_abs": 988.80322265625,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.conv_silu": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.739344120025635
+      },
+      "FHEMamba2Mixer.norm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 1.0
+      },
+      "FHEMamba2Mixer.norm.gate_poly": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 7.987361431121826
+      },
+      "FHEMamba2Mixer.decay": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  },
+  {
+    "block_name": "stack_layer41_mlp",
+    "block_type": "mlp",
+    "input_max_abs": 988.80322265625,
+    "reference_output_max_abs": 631.4456787109375,
+    "pytorch_domain_telemetry": {
+      "PolyRMSNorm": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_norm_frac": 0.0,
+        "var_ratio": 2.5148954941155317
+      },
+      "FHEMLP.act_fn": {
+        "out_of_range_frac": 0.0,
+        "out_of_range_act_frac": 0.0,
+        "abs_max": 21.98516082763672
+      }
+    },
+    "coefficients": {
+      "kind": "calibrated circuit",
+      "path": "/tmp/cfg/halo-p3.json",
+      "sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13",
+      "weights": "mbdalpha/nemotron-3-nano-4b-fhe",
+      "plaintext_prefix_tokens": 5,
+      "source_exact_ops": [],
+      "note": "norms, group norms and Mamba decays as calibrated in the source circuit. The op families it holds exact (plaintext) are made polynomial here on each layer's fixture input max |input| x 1.1, at the lowest degree in (15, 31, 63, 127) (at most 127) within 1e-3 of the exact op's range (exact_op_refit per block; null: none). Attention (staged sq_poly) evaluates the circuit's own coefficients, no refit (decode_row_fit null)",
+      "attention_modes": [
+        "sq_poly"
+      ]
+    }
+  }
+]

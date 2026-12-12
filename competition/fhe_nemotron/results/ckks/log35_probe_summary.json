@@ -1,0 +1,76 @@
+{
+ "model": {
+  "id": "mbdalpha/nemotron-3-nano-4b-fhe",
+  "branch": "halo-native",
+  "revision": "261af3bcdc864ccadc7076594977da6d3dc779a9",
+  "weights_commit": "1a9985b660e6967d32358b007b98acd84bad583d",
+  "circuit": "circuits/p3.json",
+  "circuit_sha256": "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13"
+ },
+ "params": "bootparam_35_l18_stc_first_h192_d8.json",
+ "generated_by": "Cheddar tools/generate_parameters.py --log-scale 35 --normal-level 18 --method continuous --log-message-ratio 10 --max-rounding-int 15 --dense-hamming-weight 192 --dnum 8, plus stc_first (the same command at --log-scale 40 reproduces bootparam_40_l18_stc_first_h192_d8 exactly)",
+ "security": {
+  "log_delta_35_main_key": {
+   "file": "security_estimate_bootparam_35_l18_stc_first_h192_d8_targeted.json",
+   "bits": 139.5108362453955,
+   "log_pq": 1554.9764960770117,
+   "attacks": {
+    "usvp": 144.30332736685602,
+    "bdd": 144.2990371232083,
+    "bdd_hybrid": 139.5108362453955,
+    "dual": 145.2854925410675,
+    "dual_hybrid": 145.00036057072083
+   }
+  },
+  "log_delta_35_encapsulation_key": {
+   "file": "security_estimate_bootparam_35_l18_stc_first_h192_d8_encapsulation_targeted.json",
+   "bits": 166.03334299683922,
+   "log_pq": 112.01349303022309,
+   "attacks": {
+    "usvp": Infinity,
+    "bdd": Infinity,
+    "bdd_hybrid": 201.19850431525225,
+    "dual": Infinity,
+    "dual_hybrid": Infinity,
+    "bdd_mitm_hybrid": 174.1964490966812,
+    "dual_mitm_hybrid": 166.03334299683922
+   }
+  },
+  "log_delta_40_main_key": {
+   "file": "security_estimate_bootparam_40_l18_stc_first_h192_d8_targeted.json",
+   "bits": 129.74154242344008,
+   "log_pq": 1680.354976038951,
+   "attacks": {
+    "usvp": 133.17977449403196,
+    "bdd": 132.96216632490146,
+    "bdd_hybrid": 129.74154242344008,
+    "dual": 134.07949090566584,
+    "dual_hybrid": 133.97393166731726
+   }
+  },
+  "log_delta_40_encapsulation_key": {
+   "file": "security_estimate_bootparam_40_l18_stc_first_h192_d8_encapsulation_targeted.json",
+   "bits": 166.03334299683922,
+   "log_pq": 112.01349303022309,
+   "attacks": {
+    "usvp": Infinity,
+    "bdd": Infinity,
+    "bdd_hybrid": 201.19850431525225,
+    "dual": Infinity,
+    "dual_hybrid": Infinity,
+    "bdd_mitm_hybrid": 174.1964490966812,
+    "dual_mitm_hybrid": 166.03334299683922
+   }
+  }
+ },
+ "adoption_rule": "adopt log Delta 35 for the headline only if both keys estimate at >= 128 bits AND it keeps KL < 1e-6 and the exact top-5 order through all 42 layers",
+ "gpu_ab": {
+  "status": "not run: no receipts receipt_cheddar_halo_log40_1xh100_d8.json, receipt_cheddar_halo_log35_1xh100_d8.json",
+  "plan": "results/ckks/halo_native_plans/probe_1xh100.json"
+ },
+ "gate": {
+  "security_ge_128": true,
+  "precision_measured": false
+ },
+ "adopt_log35": false
+}
