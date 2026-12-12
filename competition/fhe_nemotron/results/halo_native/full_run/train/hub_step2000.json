@@ -1,0 +1,22 @@
+{
+ "step": 2000,
+ "repo": "mbdalpha/nemotron-3-nano-4b-fhe",
+ "branch": "halo-native",
+ "commit": "1a9985b660e6967d32358b007b98acd84bad583d",
+ "main": "03f0150cb1e7f21a2ab776df47269536c72f9305",
+ "private": true,
+ "files": [
+  "README.md",
+  "chat_template.jinja",
+  "circuits/train-final.json",
+  "config.json",
+  "configuration_nemotron_h.py",
+  "fhe_circuit_config.json",
+  "generation_config.json",
+  "model.safetensors",
+  "modeling_nemotron_h.py",
+  "tokenizer.json",
+  "tokenizer_config.json"
+ ],
+ "deleted": []
+}

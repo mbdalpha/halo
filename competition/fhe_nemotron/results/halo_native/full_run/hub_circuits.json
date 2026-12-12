@@ -1,0 +1,16 @@
+{
+ "weights_commit": "1a9985b660e6967d32358b007b98acd84bad583d",
+ "repo": "mbdalpha/nemotron-3-nano-4b-fhe",
+ "branch": "halo-native",
+ "commit": "261af3bcdc864ccadc7076594977da6d3dc779a9",
+ "main": "03f0150cb1e7f21a2ab776df47269536c72f9305",
+ "private": true,
+ "files": [
+  "README.md",
+  "circuits/p1.json",
+  "circuits/p2.json",
+  "circuits/p3.json",
+  "fhe_circuit_config.json"
+ ],
+ "deleted": []
+}

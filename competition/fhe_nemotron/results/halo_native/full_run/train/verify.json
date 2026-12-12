@@ -1,0 +1,17 @@
+{
+ "checkpoint": "/tmp/halo_fhe_run/checkpoint-2000",
+ "class": "NemotronHForCausalLM",
+ "missing_keys": [],
+ "unexpected_keys": [],
+ "same_keys_as_base": true,
+ "max_abs_weight_change": 0.25,
+ "stock_logits_finite": true,
+ "circuit_logits_finite": true,
+ "stock_vs_circuit_top1_agree": 1.0,
+ "circuit": {
+  "total_ckks_levels": 789,
+  "estimated_refreshes_per_token": 72,
+  "median_norm_var_ratio": 999999.9948455153,
+  "p99_norm_var_ratio": 1000000.0489503779
+ }
+}

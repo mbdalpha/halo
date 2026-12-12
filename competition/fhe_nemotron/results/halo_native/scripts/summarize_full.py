@@ -84,6 +84,21 @@ def ifeval_screen() -> dict:
     names = {"ref-soup0": "halo_native", "ref-soup1": "base"}
     named = {names.get(k, "028bf61e" if k.startswith("ref-ckpt-") else k): v for k, v in arms.items()}
     out = {"batch_size": 128, "arms": {}}
+    # 028bf61e from IFEVAL_RECOVERY.md round 3 (Modal H200, same batch 128), used only when base scored there
+    # matches base scored here item for item.
+    r3 = FINAL / "recovery" / "onpolicy" / "screen"
+    if "028bf61e" not in named and "base" in named and (r3 / "ref-ckpt-checkpoint.json").exists():
+        r3_base = json.loads((r3 / "ref-soup1.json").read_text())
+        here = {**named["base"]["union"], **named["base"]["heldout"]}
+        there = {**r3_base["ifeval_union_pass"], **r3_base["ifeval_heldout_pass"]}
+        differ = sum(here[k] != there[k] for k in here.keys() & there.keys())
+        out["round3_base_reproduction"] = {"items_compared": len(here.keys() & there.keys()), "items_differ": differ}
+        if differ == 0 and len(here) == len(there):
+            r3_old = json.loads((r3 / "ref-ckpt-checkpoint.json").read_text())
+            named["028bf61e (round 3 screen)"] = {"union": r3_old["ifeval_union_pass"],
+                                                  "heldout": r3_old["ifeval_heldout_pass"],
+                                                  "candidate": str((r3 / "ref-ckpt-checkpoint.json").relative_to(
+                                                      HERE.parents[2]))}
     base = named.get("base")
     for name, v in named.items():
         entry = {}
