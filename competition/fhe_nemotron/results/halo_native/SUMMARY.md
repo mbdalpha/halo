@@ -1,5 +1,7 @@
 # Halo-native FHE distillation smoke on HF Jobs
 
+The full 2,000-step run, its P1/P2/P3 circuits and the 3-seed eval are in `FULL_RUN_REPORT.md`.
+
 `halo_fhe_distill.py` runs the 028bf61e P1 recipe through Halo. `FHECircuitDistillationTrainer` subclasses
 `DistributedTeacherDistillationTrainer`, and `train()` is Halo's. Halo's parser reads
 `configs/halo_fhe_nemotron4b.yaml`. Halo's loaders place the student and the frozen teacher, Halo builds AdamWBF16 and
