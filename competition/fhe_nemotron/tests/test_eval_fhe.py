@@ -15,7 +15,6 @@ from transformers import NemotronHConfig, NemotronHForCausalLM, PreTrainedTokeni
 
 from competition.fhe_nemotron import build_default_fhe_config, eval_fhe, install_fhe_circuit, pareto_sweep
 from competition.fhe_nemotron.eval_fhe import ScoreSettings, Task, parse_row
-from competition.fhe_nemotron.writeup import build_dashboard
 
 pytestmark = pytest.mark.cpu
 
@@ -440,10 +439,6 @@ def test_pareto_sweep_joins_cells_into_the_dashboard_frontier(
     monkeypatch.setattr(pareto_sweep, "load_model", lambda *_args: pytest.fail("every cell already exists"))
     pareto_sweep.run_cells("ours", models["ours"], circuits, seeds, reports, SETTINGS, limit=2)
 
-    svg = build_dashboard.render_pareto_svg(frontier)
-    assert "ref/tok" in svg
-    table = build_dashboard.render_pareto_table(frontier)
-    assert f'<td class="num">{frontier["points"][0]["total_ckks_levels"]}</td>' in table
 
 
 def test_pareto_marks_dominated_points_and_keeps_divergence_visible() -> None:

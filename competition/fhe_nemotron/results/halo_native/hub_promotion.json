@@ -1,0 +1,49 @@
+{
+ "generated_at_utc": "2026-12-12T15:25Z",
+ "model": {
+  "repo": "mbdalpha/nemotron-3-nano-4b-fhe",
+  "private": true,
+  "main": "587f6a0e9cf4370661d6336e90ca493eae552c6a",
+  "branches": {
+   "main": "587f6a0e9cf4370661d6336e90ca493eae552c6a",
+   "halo-native": "261af3bcdc864ccadc7076594977da6d3dc779a9"
+  },
+  "tags": {
+   "v1-custom-loop": "03f0150cb1e7f21a2ab776df47269536c72f9305"
+  },
+  "main_history": [
+   {
+    "commit": "587f6a0e9cf4370661d6336e90ca493eae552c6a",
+    "title": "Model card: per-block rule wording (29/42 pass max abs or rel L2 below 1e-4)"
+   },
+   {
+    "commit": "a6cf16a58722bf67749eee42ec77366fff9a82d1",
+    "title": "White Circle Halo Competition model card for the Halo-native weights"
+   },
+   {
+    "commit": "3d9fb7e8e820020c27c9c151d4630aab616914b6",
+    "title": "Promote halo-native (261af3bc) to main: Halo-native step-2000 weights + P1/P2/P3 circuits"
+   },
+   {
+    "commit": "03f0150cb1e7f21a2ab776df47269536c72f9305",
+    "title": "Add circuits/p3.json (all 42 layers polynomial, attention included); card lists it"
+   }
+  ],
+  "main_tree_equals_halo_native_except_readme": true,
+  "model_safetensors_lfs_sha256": "1d372737c2b415ae4e10a42a0ae25177a691c1efa46c1c70cf71d86f150dba14",
+  "circuits_blob_ids": {
+   "circuits/p1.json": "5f278351bc6186418dab9674245c5e57fbdc4533",
+   "circuits/p2.json": "d98645fb572d162499ddb3f0e9f610f78009bad1",
+   "circuits/p3.json": "ccfe97c590fd8e96609ce03d7d10dad3ef1f05eb",
+   "circuits/train-final.json": "978407a9db9699294593ca2793b6b0a9f9705251"
+  }
+ },
+ "dataset": {
+  "repo": "mbdalpha/nemotron-4b-fhe-distill",
+  "private": true,
+  "main": "2da8ef5a4d3c6bee2bb71b8426e4ad957640d524",
+  "data_files_unchanged_since": "b55c8ee8b92937ddf5533fd90e77efc7f3699095",
+  "data_blob_ids_equal": true
+ },
+ "how": "huggingface_hub: create_tag(v1-custom-loop, 03f0150c); one create_commit on main (parent 03f0150c) deleting circuits/p15.json, p1n0.json, p2n0.json, copying model.safetensors from 261af3bc server-side and re-adding every other halo-native file, verified tree-equal; then README.md competition cards on both repos. Both repos stayed private."
+}
