@@ -446,6 +446,14 @@ MT_SCRIPT = f"{_REMOTE_PKG}/ckks_verify/multitoken.py"
 mt_image = image.add_local_file(str(_PKG / "results/final/p3/p3-fhe-circuit-config.json"), P3_CONFIG)
 hf_cache = modal.Volume.from_name("ws5-ckks-hf-cache")
 fixtures_rw = modal.Volume.from_name("ws5-ckks-fixtures")
+# With HF_TOKEN in the launching shell the CPU stages may download a revision the hf-cache volume lacks; without it they
+# stay offline on that volume.
+hf_secret = modal.Secret.from_dict({"HF_TOKEN": os.environ["HF_TOKEN"]} if os.environ.get("HF_TOKEN") else {})
+
+
+def _hub_env() -> dict[str, str]:
+    return {**ENV, "HF_HOME": "/hf", "PYTHONPATH": "/repo", "OMP_NUM_THREADS": "16",
+            **({"HF_HUB_OFFLINE": "0"} if os.environ.get("HF_TOKEN") else {})}
 
 
 def _mt_run(cmd: list[str], env: dict[str, str], out_dir: Path | None = None) -> dict[str, str]:
@@ -457,27 +465,31 @@ def _mt_run(cmd: list[str], env: dict[str, str], out_dir: Path | None = None) ->
     return files
 
 
-@app.function(image=mt_image, cpu=16, memory=98304, timeout=5400, volumes={"/hf": hf_cache, "/fix": fixtures_rw})
+@app.function(image=mt_image, cpu=16, memory=98304, timeout=5400, volumes={"/hf": hf_cache, "/fix": fixtures_rw},
+              secrets=[hf_secret])
 def run_mt_cpu(stage: str, args: str) -> dict[str, str]:
     """multitoken.py probe or export (the checkpoint from the HF cache volume, fixtures to the fixtures volume)."""
-    files = _mt_run(["python", MT_SCRIPT, stage, *shlex.split(args)],
-                    {**ENV, "HF_HOME": "/hf", "PYTHONPATH": "/repo", "OMP_NUM_THREADS": "16"})
+    files = _mt_run(["python", MT_SCRIPT, stage, *shlex.split(args)], _hub_env())
     fixtures_rw.commit()
     return files
 
 
-@app.function(image=mt_image, cpu=16, memory=65536, timeout=7200, volumes={"/hf": hf_cache, "/fix": fixtures_rw})
+@app.function(image=mt_image, cpu=16, memory=65536, timeout=7200, volumes={"/hf": hf_cache, "/fix": fixtures_rw},
+              secrets=[hf_secret])
 def run_mt_plan(plan: list[dict]) -> dict[str, str]:
     """multitoken.py stages one after another in one CPU container (one model download, one container): each step is
-    {"stage": probe | calibrate | export | select, "args": its arguments, "timeout_s": seconds}. select picks the
+    {"stage": probe | calibrate | export | fetch | select, "args": its arguments, "timeout_s": seconds}, or
+    {"script": a script of the package (e.g. verify_ckks_blocks.py for --export-only), "args": ...}. select picks the
     first --candidates entry whose probe line (from the step before) meets the demo's rule (P3's greedy answer ends
     with <|im_end|>, has --min..--max tokens and contains the expected answer) and exports it with --export-args. Files
     named in a step's "collect" come back."""
-    env = {**os.environ, **ENV, "HF_HOME": "/hf", "PYTHONPATH": "/repo", "OMP_NUM_THREADS": "16"}
+    env = {**os.environ, **_hub_env()}
     logs, files, probe_out = [], {}, ""
     for step in plan:
         t0 = time.time()
-        if step["stage"] == "select":
+        if "script" in step:
+            cmd = ["python", f"{_REMOTE_PKG}/{step['script']}", *shlex.split(step["args"])]
+        elif step["stage"] == "select":
             sel = json.loads(step["args"])
             lines = [json.loads(line) for line in probe_out.splitlines() if line.startswith("{\"prompt\"")]
             chosen = None
@@ -502,7 +514,7 @@ def run_mt_plan(plan: list[dict]) -> dict[str, str]:
         except subprocess.TimeoutExpired as e:
             out = e.stdout.decode() if isinstance(e.stdout, bytes) else (e.stdout or "")
             err, code = f"timed out after {step.get('timeout_s')} s", -1
-        if step["stage"] == "probe":
+        if step.get("stage") == "probe":
             probe_out = out
         logs.append(f"$ {shlex.join(cmd)}\nexit={code} ({time.time() - t0:.0f} s)\n--- stdout ---\n{out[-12000:]}\n"
                     f"--- stderr ---\n{err[-6000:]}")
