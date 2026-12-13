@@ -132,7 +132,7 @@ fixed-size state, with no growing cache and no softmax. Its 17 MLP layers apply 
 The hidden state also fits one ciphertext. The ring degree N = 2^16 gives N/2 = 32,768 complex slots. The verifier pads
 the 3,136-wide hidden state to the next power of two, 4,096, so the residual stream repeats with period 4,096 and a
 slot rotation acts as a cyclic shift of the hidden vector, which the diagonal matrix-vector product relies on. That
-leaves 8 periods per ciphertext, which the batched latency row fills with 8 users. A model wider than 4,096, such as
+leaves 8 independent periods per ciphertext. A model wider than 4,096, such as
 Muse Spark Open, would need a longer period, fewer users per ciphertext and proportionally more diagonals per
 matrix-vector product. (`results/ckks/receipt_p1c-baseline-rerun-gpu.json`, `results/ckks/OVERNIGHT_SPEED_H100.md`)
 
@@ -235,32 +235,27 @@ base under the full polynomial circuit ran the post-trained model's `circuits/p3
 
 ### Encrypted latency (`results/ckks/`)
 
-The table keeps four endpoints: the first pilot, the final configuration on one H100, and the final configuration on
-eight H100s serving one user and serving 8 users from one ciphertext. Each row times one token through all 42
-encrypted layers, online and with the Mamba state refresh amortized at the measured cadence. Per-user latency is how
-long each user waits for a token; aggregate throughput counts every user's tokens, so the two differ only when users
-share a ciphertext. Each cell gives the online figure, then the figure with the refresh amortized.
+The table shows three endpoints: the initial naive pilot on one H100, the final optimized configuration on one H100,
+and the final configuration on eight H100s. Each row times one token through all 42 encrypted layers, online and with
+the Mamba state refresh amortized at the measured cadence. Each cell gives the online figure, then the figure with the
+refresh amortized.
 
-| Configuration | Circuit | Weights | Security | Per-user latency (s) | Per-user tok/s | Aggregate tok/s |
-| :-- | :-- | :-- | :-- | --: | --: | --: |
-| Initial naive baseline, 1× H100 | smaller pilot circuit, summed per layer | pilot circuit | HEonGPU sec128 preset | 68.55 / 129.32 | 0.015 / 0.008 | 0.015 / 0.008 |
-| Final optimized, 1× H100 | full polynomial, 42 layers | v1 prototype | ≤129.7 bits | 12.94 / 14.10 | 0.077 / 0.071 | 0.077 / 0.071 |
-| **Final 8× H100, single user** | full polynomial, 42 layers | **Post-trained** | ≤129.7 bits | **6.32 / 6.49** | **0.158 / 0.154** | **0.158 / 0.154** |
-| Final 8× H100, 8 users per ciphertext | full polynomial, 42 layers | v1 prototype | ≤129.7 bits | 15.25 / 16.43 | 0.066 / 0.061 | **0.525 / 0.487** |
+| Configuration | Circuit | Weights | Security | Latency (s) online / + refresh | Throughput (tok/s) online / + refresh |
+| :-- | :-- | :-- | :-- | --: | --: |
+| Initial naive baseline, 1× H100 | smaller pilot circuit, summed per layer | pilot circuit | HEonGPU sec128 preset | 68.55 / 129.32 | 0.015 / 0.008 |
+| Final optimized, 1× H100 | full polynomial, 42 layers | v1 prototype | ≤129.7 bits | 12.94 / 14.10 | 0.077 / 0.071 |
+| **Final 8× H100, single user** | full polynomial, 42 layers | **Post-trained** | ≤129.7 bits | **6.32 / 6.49** | **0.158 / 0.154** |
 
-Receipts: `gpu_summary_final.json` (pilot), `receipt_cheddar_l23_l3_1xh100_d8.json.gz` (1× H100),
-`halo_native_ckks_summary.json` (8× H100, single user), `overnight_summary_h100.json` (8 users), all under
-`results/ckks/`. Each optimization between the pilot and the final configurations has its own report in the same
-directory.
+Receipts: `gpu_summary_final.json` (pilot), `receipt_cheddar_l23_l3_1xh100_d8.json.gz` (1× H100), and
+`halo_native_ckks_summary.json` (8× H100), all under `results/ckks/`. Each optimization between the pilot and the final
+configurations has its own report in the same directory.
 
 On one H100 the full 42-layer circuit takes 14.10 s/token (12.94 s online), measured on the v1 prototype's weights.
 The post-trained weights ran on 8× H100 only: 6.32 s online and 6.49 s with the state refresh amortized. The pilot's
-129.3 s is a smaller circuit on HEonGPU, summed per layer, a starting point rather than a like-for-like baseline. With
-8 users in one ciphertext, each user waits 15.25 s for a token (0.066 tok/s per user), while the batch delivers 0.525
-tok/s across all 8 users, 1.91 s per token amortized (2.05 s with the refresh); every lane decrypts its own top-1 with
-the top-5 in order. The post-trained 8× token is 0.59 s slower online than the v1 prototype's 5.73 s on the same chain:
-the bootstraps are identical to the hundredth of a millisecond, and the extra time sits in the phases GPU 0 shares with
-its peers. Different 8× nodes ran the two receipts, so the cause is inferred, not isolated.
+129.3 s is a smaller circuit on HEonGPU, summed per layer, a starting point rather than a like-for-like baseline. The
+post-trained 8× token is 0.59 s slower online than the v1 prototype's 5.73 s on the same chain: the bootstraps are
+identical to the hundredth of a millisecond, and the extra time sits in the phases GPU 0 shares with its peers.
+Different 8× nodes ran the two receipts, so the cause is inferred, not isolated.
 
 ### All 42 layers encrypted (`receipt_cheddar_halo_8xh100_42l_d8.json.gz`)
 

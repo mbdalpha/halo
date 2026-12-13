@@ -588,22 +588,6 @@ LATENCY_ROWS = [
             "s": d["ckks"]["single_token_8x_h100"]["warm_s_per_token_with_refresh"],
         },
     ),
-    LatencySpec(
-        "b8_8x",
-        "Final 8× H100, 8 users per ciphertext",
-        "full polynomial, 42 layers",
-        "v1 prototype",
-        "d8",
-        "Cheddar",
-        8,
-        8,
-        "speed",
-        # Every user in the batch waits for the whole batch: per-user latency is the batch time.
-        lambda d, c: {
-            "online_s": _batched(d)["online_s_per_batch"],
-            "s": _batched(d)["s_per_token_amortized_with_refresh"] * _batched(d)["lanes"],
-        },
-    ),
 ]
 
 
@@ -636,8 +620,6 @@ def resolve_latency_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
             amortized_online_s=row["online_s"] / users,
         )
         rows.append(row)
-    if (lanes := _batched(data)["lanes"]) != LATENCY_ROWS[-1].users:
-        raise ValueError(f"the batched receipt packs {lanes} users, not {LATENCY_ROWS[-1].users}")
     return rows
 
 
@@ -706,15 +688,13 @@ def render_latency_table(rows: list[dict[str, Any]]) -> str:
         f"{_row_open(r['weights'] == 'Post-trained')}<td>{_esc(r['name'])}</td><td>{_esc(r['circuit'])}</td>"
         f"<td>{_esc(r['weights'])}</td><td>{_esc(r['security'])}</td>"
         f'<td class="num">{pair(r["online_s"], r["s"], 2)}</td>'
-        f'<td class="num">{pair(r["user_tok_s_online"], r["user_tok_s"], 3)}</td>'
-        f'<td class="num">{pair(r["agg_tok_s_online"], r["agg_tok_s"], 3)}</td></tr>'
+        f'<td class="num">{pair(r["user_tok_s_online"], r["user_tok_s"], 3)}</td></tr>'
         for r in rows
     )
     return (
         "<table><thead><tr><th>Configuration</th><th>Circuit</th><th>Weights</th><th>Security</th>"
-        '<th class="num">Per-user latency (s)<br>online / + refresh</th>'
-        '<th class="num">Per-user tok/s<br>online / + refresh</th>'
-        '<th class="num">Aggregate tok/s<br>online / + refresh</th></tr></thead>'
+        '<th class="num">Latency (s)<br>online / + refresh</th>'
+        '<th class="num">Throughput (tok/s)<br>online / + refresh</th></tr></thead>'
         f"<tbody>{body}</tbody></table>"
     )
 
@@ -1343,21 +1323,15 @@ def render_circuit_cost(arms: list[dict[str, Any]]) -> str:
 
 def render_latency_text(data: dict[str, Any], latency: list[dict[str, Any]]) -> str:
     rows = {r["key"]: r for r in latency}
-    pilot, one, batch, halo = rows["day1"], rows["l3_1x"], rows["b8_8x"], rows["halo_8x"]
+    pilot, one, halo = rows["day1"], rows["l3_1x"], rows["halo_8x"]
     ref = data["speed"]["b1"]["overnight_8x_h100_d8"]
-    lanes = _batched(data)
-    agree = lanes["all_lanes_top1_agree"] and lanes["all_lanes_top5_same_order"]
     return _esc(
         f"On one H100 the full {len(data['run42']['stack']['layers'])}-layer circuit takes {one['s']:.2f} s/token "
         f"({one['online_s']:.2f} s online), measured on the v1 prototype's weights. The post-trained weights ran on "
         f"{halo['gpus']}× H100 only: {halo['online_s']:.2f} s online and {halo['s']:.2f} s with the state refresh "
         f"amortized. The pilot's {pilot['s']:.1f} s is a smaller circuit on {pilot['library']}, summed per layer, a "
-        f"starting point rather than a like-for-like baseline. With {batch['users']} users in one ciphertext, each user "
-        f"waits {batch['online_s']:.2f} s for a token ({batch['user_tok_s_online']:.3f} tok/s per user), while the batch "
-        f"delivers {batch['agg_tok_s_online']:.3f} tok/s across all {batch['users']} users, "
-        f"{batch['amortized_online_s']:.2f} s per token amortized; "
-        + ("every lane decrypts its own top-1 with the top-5 in order." if agree else "not every lane matched.")
-        + f" The post-trained {halo['gpus']}× token is {halo['online_s'] - ref['online_s_per_token']:.2f} s slower "
+        f"starting point rather than a like-for-like baseline. "
+        f"The post-trained {halo['gpus']}× token is {halo['online_s'] - ref['online_s_per_token']:.2f} s slower "
         f"online than the v1 prototype's {ref['online_s_per_token']:.2f} s on the same chain."
     )
 

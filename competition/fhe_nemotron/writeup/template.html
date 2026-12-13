@@ -506,11 +506,10 @@ body { margin: 0; background: #fbfaf6; }
   </figure>
 
   <h3 id="latency"><span class="secno" data-src="-">5.2</span>Encrypted latency, from one H100 to eight</h3>
-  <p><a class="xref" href="#tab-latency">Table 5</a> keeps four endpoints: the first pilot, the final configuration on one H100, and the final configuration
-  on eight H100s serving one user and serving {{BATCH_USERS}} users from one ciphertext. Each row times one token through
+  <p><a class="xref" href="#tab-latency">Table 5</a> shows three endpoints: the initial naive pilot on one H100, the final
+  optimized configuration on one H100, and the final configuration on eight H100s. Each row times one token through
   all {{N_LAYERS}} encrypted layers, online and with the periodic Mamba state refresh amortized at the measured
-  cadence. Per-user latency is how long each user waits for a token; aggregate throughput counts every user's tokens,
-  so the two differ only when users share a ciphertext.</p>
+  cadence.</p>
   <figure class="jp-table wide" id="tab-latency">
     <figcaption data-src="-"><span class="fig-label">Table 5.</span>Encrypted latency and throughput. Each cell gives
     the online figure, then the figure with the Mamba state refresh amortized.</figcaption>
@@ -519,11 +518,10 @@ body { margin: 0; background: #fbfaf6; }
     between the pilot and the final configurations has its own report in the same directory.</p>
   </figure>
   <figure id="fig-latency">
-    <div class="legend"><span class="k1">Post-trained weights</span><span class="k3">v1 prototype weights</span><span class="k4">pilot circuit</span><span class="hatched">{{BATCH_USERS}}-user batch, amortized per token</span></div>
+    <div class="legend"><span class="k1">Post-trained weights</span><span class="k3">v1 prototype weights</span><span class="k4">pilot circuit</span></div>
     <div class="chart-box">{{LATENCY_SVG}}</div>
-    <figcaption><span class="fig-label" data-src="-">Figure 2.</span>Per-user seconds per encrypted token for the rows
-    of <a class="xref" href="#tab-latency">Table 5</a> (log scale), Mamba state refresh amortized. The hatched bar is
-    the batch's time per token amortized across its users.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Figure 2.</span>Seconds per encrypted token for the rows
+    of <a class="xref" href="#tab-latency">Table 5</a> (log scale), Mamba state refresh amortized.</figcaption>
   </figure>
   <p>{{LATENCY_TEXT}} <span data-src="results/ckks/HALO_NATIVE_CKKS_H100.md">The bootstraps are identical to the hundredth of a
   millisecond; the extra time sits in the phases GPU 0 shares with its peers. Different 8× nodes ran the two receipts,
