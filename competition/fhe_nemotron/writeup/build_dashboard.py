@@ -49,7 +49,6 @@ RECEIPTS = {
     "exact42_ref": "results/ckks/receipt_final-p3-42layer-plaintext.json",
     # Latency progression.
     "day1": "results/ckks/gpu_summary_final.json",
-    "heongpu_p3": "results/ckks/receipt_final-p3-42layer-gpu.json",
     "speed": "results/ckks/overnight_summary_h100.json",
     "l3_1x": "results/ckks/receipt_cheddar_l23_l3_1xh100_d8.json.gz",
     # Security estimates of the chains.
@@ -490,10 +489,9 @@ def render_candidates_table(data: dict[str, Any], layers: list[dict[str, Any]], 
 
 
 def _chain_labels(data: dict[str, Any]) -> dict[str, str]:
-    main, old = data["sec_main"], data["sec_old"]
+    main = data["sec_main"]
     return {
         "heongpu": "HEonGPU sec128 preset, h=192 (not run through the estimator)",
-        "old": f"Cheddar h=192, log PQ {old['log_pq']:.1f}: {_security_bits(old):.1f} bits",
         "d8": f"Cheddar h=192, dnum 8, log PQ {main['log_pq']:.1f}: ≤{_security_bits(main):.1f} bits",
     }
 
@@ -503,27 +501,7 @@ def _from_stack(receipt: dict[str, Any], tokens_per_refresh: int) -> dict[str, f
     return {
         "online_s": stack["online_total_s"],
         "s": stack["online_total_s"] + stack["state_refresh"]["total_s"] / tokens_per_refresh,
-        "bootstraps": stack["bootstraps"],
     }
-
-
-def _from_speed_row(row: dict[str, Any]) -> dict[str, float]:
-    return {
-        "online_s": row["online_s_per_token"],
-        "s": row["s_per_token_with_refresh"],
-        "bootstraps": row["bootstraps"],
-    }
-
-
-def _heongpu_tokens_per_refresh(day1: dict[str, Any]) -> int:
-    cadence = {
-        c["mamba_state_refresh"]["tokens_per_refresh"]
-        for c in day1["configs"].values()
-        if c["bootstrapping"].startswith("slim")
-    }
-    if len(cadence) != 1:
-        raise ValueError(f"HEonGPU slim configs disagree on tokens per refresh: {sorted(cadence)}")
-    return cadence.pop()
 
 
 def _cheddar_tokens_per_refresh(demo: dict[str, Any]) -> int:
@@ -539,166 +517,126 @@ LatencyResolver = Callable[[dict[str, Any], dict[str, int]], dict[str, float]]
 
 
 class LatencySpec(NamedTuple):
-    """One latency row: what ran, and how to read its online and refresh-included seconds per token."""
+    """One latency row: what ran, its receipt, and how to read its per-user online and refresh-included seconds."""
 
     key: str
     name: str
+    circuit: str
     weights: str
     chain: str  # key of _chain_labels
     library: str
     gpus: int
     users: int
-    kind: str
+    receipt: str  # key of RECEIPTS
     resolve: LatencyResolver
+
+
+def _batched(d: dict[str, Any]) -> dict[str, Any]:
+    return d["speed"]["batched"]["overnight_8x_h100_b8_d8"]
 
 
 LATENCY_ROWS = [
     LatencySpec(
         "day1",
-        "HEonGPU pilot, smaller circuit",
+        "Initial naive baseline, 1× H100",
+        "smaller pilot circuit, summed per layer",
         "pilot circuit",
         "heongpu",
         "HEonGPU",
         1,
         1,
-        "sum of measured per-layer latencies",
+        "day1",
         lambda d, c: {
             "online_s": d["day1"]["progression"][0]["online_s_per_token"],
             "s": d["day1"]["progression"][0]["online_s_per_token_incl_state_refresh"],
-            "bootstraps": d["day1"]["progression"][0]["bootstraps_per_token_incl_state_refresh"],
         },
     ),
     LatencySpec(
-        "heongpu_p3",
-        "HEonGPU, full polynomial, 42 layers",
-        "v1 prototype",
-        "heongpu",
-        "HEonGPU",
-        1,
-        1,
-        "measured 42-layer run",
-        lambda d, c: _from_stack(d["heongpu_p3"], c["heongpu"]),
-    ),
-    LatencySpec(
-        "cheddar_1x",
-        "Cheddar port, hoisted rotations",
-        "v1 prototype",
-        "old",
-        "Cheddar",
-        1,
-        1,
-        "measured 42-layer run",
-        lambda d, c: _from_speed_row(d["speed"]["b1"]["lever2_1x_h100"]),
-    ),
-    LatencySpec(
-        "turbo_1x",
-        "Device-cached constants",
-        "v1 prototype",
-        "old",
-        "Cheddar",
-        1,
-        1,
-        "measured 42-layer run",
-        lambda d, c: _from_speed_row(d["speed"]["b1"]["turbo_1x_h100"]),
-    ),
-    LatencySpec(
-        "d8_1x",
-        "Real-part bootstrap, 129.7-bit chain",
-        "v1 prototype",
-        "d8",
-        "Cheddar",
-        1,
-        1,
-        "measured 42-layer run",
-        lambda d, c: _from_speed_row(d["speed"]["b1"]["overnight_1x_h100_d8"]),
-    ),
-    LatencySpec(
         "l3_1x",
-        "Early level dropping",
+        "Final optimized, 1× H100",
+        "full polynomial (P3), 42 layers",
         "v1 prototype",
         "d8",
         "Cheddar",
         1,
         1,
-        "measured 42-layer run",
+        "l3_1x",
         lambda d, c: _from_stack(d["l3_1x"], c["cheddar"]),
     ),
     LatencySpec(
-        "d8_8x_ref",
-        "8× H100",
-        "v1 prototype",
-        "d8",
-        "Cheddar",
-        8,
-        1,
-        "measured 42-layer run",
-        lambda d, c: _from_speed_row(d["speed"]["b1"]["overnight_8x_h100_d8"]),
-    ),
-    LatencySpec(
         "halo_8x",
-        "8× H100, post-trained weights",
+        "Final 8× H100, single user",
+        "full polynomial (P3), 42 layers",
         "Post-trained",
         "d8",
         "Cheddar",
         8,
         1,
-        "measured 42-layer run",
+        "ckks",
         lambda d, c: {
             "online_s": d["ckks"]["single_token_8x_h100"]["warm_s_per_token"],
             "s": d["ckks"]["single_token_8x_h100"]["warm_s_per_token_with_refresh"],
-            "bootstraps": d["ckks"]["single_token_8x_h100"]["bootstraps"],
         },
     ),
     LatencySpec(
         "b8_8x",
-        "8× H100, 8 users per ciphertext",
+        "Final 8× H100, 8 users per ciphertext",
+        "full polynomial (P3), 42 layers",
         "v1 prototype",
         "d8",
         "Cheddar",
         8,
         8,
-        "measured 42-layer run, per user (batch time / 8)",
+        "speed",
+        # Every user in the batch waits for the whole batch: per-user latency is the batch time.
         lambda d, c: {
-            "online_s": d["speed"]["batched"]["overnight_8x_h100_b8_d8"]["s_per_token_amortized"],
-            "s": d["speed"]["batched"]["overnight_8x_h100_b8_d8"]["s_per_token_amortized_with_refresh"],
-            "bootstraps": d["speed"]["batched"]["overnight_8x_h100_b8_d8"]["bootstraps_per_batch"]
-            / d["speed"]["batched"]["overnight_8x_h100_b8_d8"]["lanes"],
+            "online_s": _batched(d)["online_s_per_batch"],
+            "s": _batched(d)["s_per_token_amortized_with_refresh"] * _batched(d)["lanes"],
         },
     ),
 ]
 
 
 def resolve_latency_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """s/token per configuration, online and with the Mamba state refresh amortized."""
-    cadence = {
-        "heongpu": _heongpu_tokens_per_refresh(data["day1"]),
-        "cheddar": _cheddar_tokens_per_refresh(data["demo"]),
-    }
+    """Per-user seconds per token, online and with the Mamba state refresh amortized, and the throughput they give."""
+    cadence = {"cheddar": _cheddar_tokens_per_refresh(data["demo"])}
     chains = _chain_labels(data)
     rows = []
     for spec in LATENCY_ROWS:
-        rows.append(
-            {
-                "key": spec.key,
-                "name": spec.name,
-                "weights": spec.weights,
-                "chain": chains[spec.chain],
-                "library": spec.library,
-                "gpus": spec.gpus,
-                "users": spec.users,
-                "kind": spec.kind,
-                **spec.resolve(data, cadence),
-            }
+        row = {
+            "key": spec.key,
+            "name": spec.name,
+            "circuit": spec.circuit,
+            "weights": spec.weights,
+            "chain": chains[spec.chain],
+            "security": "HEonGPU sec128 preset" if spec.chain == "heongpu" else f"≤{_security_bits(data['sec_main']):.1f} bits",
+            "library": spec.library,
+            "gpus": spec.gpus,
+            "users": spec.users,
+            "receipt": RECEIPTS[spec.receipt],
+            **spec.resolve(data, cadence),
+        }
+        users = spec.users
+        row.update(
+            user_tok_s=1 / row["s"],
+            user_tok_s_online=1 / row["online_s"],
+            agg_tok_s=users / row["s"],
+            agg_tok_s_online=users / row["online_s"],
+            amortized_s=row["s"] / users,
+            amortized_online_s=row["online_s"] / users,
         )
+        rows.append(row)
+    if (lanes := _batched(data)["lanes"]) != LATENCY_ROWS[-1].users:
+        raise ValueError(f"the batched receipt packs {lanes} users, not {LATENCY_ROWS[-1].users}")
     return rows
 
 
 def render_latency_svg(rows: list[dict[str, Any]]) -> str:
-    width, row_h, left, right, top = 760, 36, 290, 190, 12
+    width, row_h, left, right, top = 760, 40, 270, 250, 12
     height = top + row_h * len(rows) + 42
-    lo, hi = _decades([r["s"] for r in rows])
+    lo, hi = _decades([r["amortized_s"] for r in rows] + [r["s"] for r in rows])
     x = Scale((10.0**lo, 10.0**hi), (left, width - right), log=True)
-    out = [_svg_open(width, height, "Seconds per token by configuration, log scale")]
+    out = [_svg_open(width, height, "Per-user seconds per token by configuration, log scale")]
     axis_y = top + row_h * len(rows)
     for t in (m * 10.0**e for e in range(lo, hi + 1) for m in (1, 2, 5)):
         if t <= 10.0**hi:
@@ -706,29 +644,40 @@ def render_latency_svg(rows: list[dict[str, Any]]) -> str:
             out.append(f'<text class="tick" x="{x(t):.1f}" y="{axis_y + 16}" text-anchor="middle">{t:g}</text>')
     out.append(
         f'<text class="axis-label" x="{(left + width - right) / 2}" y="{height - 4}" text-anchor="middle">'
-        "seconds per token, Mamba state refresh amortized (log scale)</text>"
+        "seconds per token per user, Mamba state refresh amortized (log scale)</text>"
     )
     for i, r in enumerate(rows):
-        y0, bar_h = top + i * row_h + 6, row_h - 12
+        y0, bar_h = top + i * row_h + 7, row_h - 14
         lead = r["weights"] == "Post-trained"
         cls = "s1" if lead else ("s3" if r["library"] == "Cheddar" else "s4")
+        batch = r["users"] > 1
         tip = _tip(
             r["name"],
-            f"{r['library']}, {r['gpus']}× H100, {r['users']} user{'s' if r['users'] > 1 else ''}, {r['weights']} weights",
+            f"{r['library']}, {r['circuit']}, {r['weights']} weights",
             r["chain"],
-            f"{r['online_s']:.2f} s online, {r['s']:.2f} s with state refresh ({r['kind']})",
-            f"{r['bootstraps']:.0f} bootstraps/token",
+            f"per user: {r['online_s']:.2f} s online, {r['s']:.2f} s with state refresh "
+            f"({r['user_tok_s_online']:.3f} / {r['user_tok_s']:.3f} tok/s)",
+            *(
+                [f"aggregate over {r['users']} users: {r['agg_tok_s_online']:.3f} / {r['agg_tok_s']:.3f} tok/s "
+                 f"({r['amortized_online_s']:.2f} / {r['amortized_s']:.2f} s/token amortized)"]
+                if batch
+                else []
+            ),
         )
         body = (
             f'<text class="label{" strong" if lead else ""}" x="{left - 10}" y="{y0 + bar_h / 2 + 4:.1f}" '
             f'text-anchor="end">{_esc(r["name"])}</text>'
             f'<rect class="bar {cls}" x="{left}" y="{y0}" width="{x(r["s"]) - left:.1f}" height="{bar_h}" rx="3"/>'
         )
-        if r["users"] > 1:
-            body += f'<rect fill="url(#hatch)" x="{left}" y="{y0}" width="{x(r["s"]) - left:.1f}" height="{bar_h}" rx="3"/>'
+        if batch:
+            body += (
+                f'<rect fill="url(#hatch)" x="{left}" y="{y0}" width="{x(r["amortized_s"]) - left:.1f}" '
+                f'height="{bar_h}" rx="3"/>'
+            )
+        value = f"{r['s']:.2f} s" + (f" per user · {r['amortized_s']:.2f} s amortized" if batch else "")
         body += (
             f'<text class="value{" strong" if lead else ""}" x="{x(r["s"]) + 8:.1f}" y="{y0 + bar_h / 2 + 4:.1f}">'
-            f"{r['s']:.2f} s</text>"
+            f"{value}</text>"
         )
         out.append(_mark(tip, body))
     out.append(
@@ -740,18 +689,28 @@ def render_latency_svg(rows: list[dict[str, Any]]) -> str:
 
 
 def render_latency_table(rows: list[dict[str, Any]]) -> str:
+    def pair(a: float, b: float, digits: int) -> str:
+        return f"{a:.{digits}f} / {b:.{digits}f}"
+
     body = "".join(
-        f"{_row_open(r['weights'] == 'Post-trained')}<td>{_esc(r['name'])}</td><td>{r['library']}</td>"
-        f'<td class="num">{r["gpus"]}</td><td class="num">{r["users"]}</td><td>{_esc(r["weights"])}</td><td>{_esc(r["chain"])}</td>'
-        f'<td class="num">{r["online_s"]:.2f}</td><td class="num">{r["s"]:.2f}</td><td class="num">{r["bootstraps"]:.0f}</td></tr>'
+        f"{_row_open(r['weights'] == 'Post-trained')}<td>{_esc(r['name'])}</td><td>{_esc(r['circuit'])}</td>"
+        f"<td>{_esc(r['weights'])}</td><td>{_esc(r['security'])}</td>"
+        f'<td class="num">{pair(r["online_s"], r["s"], 2)}</td>'
+        f'<td class="num">{pair(r["user_tok_s_online"], r["user_tok_s"], 3)}</td>'
+        f'<td class="num">{pair(r["agg_tok_s_online"], r["agg_tok_s"], 3)}</td></tr>'
         for r in rows
     )
     return (
-        '<table><thead><tr><th>Configuration</th><th>Library</th><th class="num">H100s</th><th class="num">users</th>'
-        '<th>Weights</th><th>Chain</th><th class="num">online s</th><th class="num">+ refresh s</th>'
-        '<th class="num">boots/token</th></tr></thead>'
+        "<table><thead><tr><th>Configuration</th><th>Circuit</th><th>Weights</th><th>Security</th>"
+        '<th class="num">Per-user latency (s)<br>online / + refresh</th>'
+        '<th class="num">Per-user tok/s<br>online / + refresh</th>'
+        '<th class="num">Aggregate tok/s<br>online / + refresh</th></tr></thead>'
         f"<tbody>{body}</tbody></table>"
     )
+
+
+def render_latency_receipts(rows: list[dict[str, Any]]) -> str:
+    return "; ".join(f"{_esc(r['name'])}: <code>{_esc(Path(r['receipt']).name)}</code>" for r in rows)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -1236,19 +1195,21 @@ def _base_p3_text(base_p3: dict[str, Any], metric: str) -> str:
     return f"{_pm(base_p3['mean'][metric], base_p3['std'][metric])} (seeds {seeds})"
 
 
-def _check4_misses(check: dict[str, Any]) -> list[str]:
-    return [
-        f"{METRICS[m][0]}, at {_signed(v['mean_delta'])} ± {v['std_delta']:.1f} points (p = {v['sign_test_p']:.3f})"
-        for m, v in check.items()
-        if not v["passes_3pt"]
-    ]
-
-
-def _check4_verdict(check: dict[str, Any]) -> str:
-    misses = _check4_misses(check)
-    return f"holds on {len(check) - len(misses)} of {len(check)} tasks" + (
-        f" and fails on {_listed(misses)}" if misses else ""
-    )
+def resolve_stock_ops_fields(evaluation: dict[str, Any]) -> dict[str, str]:
+    """The stock-ops comparison against base: the tasks that stay close, and IFEval over all items and per subsample."""
+    check = evaluation["halo_check_4"]
+    close = {m: v for m, v in check.items() if m != "ifeval_strict_acc"}
+    sub = check["ifeval_strict_acc"]
+    every = evaluation["ifeval_screen"]["arms"]["halo_native"]["all"]
+    return {
+        "STOCK_CLOSE_GAP": f"{max(abs(v['mean_delta']) for v in close.values()):.1f}",
+        "STOCK_CLOSE_TASKS": _esc(_listed([METRICS[m][0] for m in close])),
+        "IFEVAL_ALL_DELTA": _signed(every["delta_vs_base"]),
+        "IFEVAL_ALL_N": str(every["n"]),
+        "IFEVAL_ALL_P": f"{every['sign_test_p']:.3f}",
+        "IFEVAL_SUB_DELTA": f"{_signed(sub['mean_delta'])} ± {sub['std_delta']:.1f}",
+        "IFEVAL_SUB_P": f"{sub['sign_test_p']:.3f}",
+    }
 
 
 def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], layers: int) -> str:
@@ -1276,31 +1237,6 @@ def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], layers: in
         f"refresh amortized), and the decrypted top-5 {top5} at KL {_sci(nt['kl_pytorch_to_decrypted'])}. A live "
         f"encrypted decode of {demo['steps']} steps matches PyTorch on top-1 at {demo['total_match']} and on top-5 "
         f"order at {demo['top5_same_order']}."
-    )
-
-
-def render_check4_table(check: dict[str, Any]) -> str:
-    rows = []
-    for m, v in check.items():
-        delta = _signed(v["mean_delta"]) + (f" ± {v['std_delta']:.1f}" if v["std_delta"] else "")
-        rows.append(
-            f"{_row_open(not v['passes_3pt'])}<td>{_esc(METRICS[m][0])}</td><td class=\"num\">{delta}</td>"
-            f'<td class="num">{v["gained"]}</td><td class="num">{v["lost"]}</td>'
-            f'<td class="num">{v["sign_test_p"]:.3f}</td><td class="pass">{"yes" if v["passes_3pt"] else "no"}</td></tr>'
-        )
-    return (
-        '<table><thead><tr><th>Task</th><th class="num">post-trained − base (pts)</th><th class="num">gained</th>'
-        f'<th class="num">lost</th><th class="num"><i>p</i></th><th>Passes</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
-    )
-
-
-def render_ifeval_screen(evaluation: dict[str, Any]) -> str:
-    screen = evaluation["ifeval_screen"]["arms"]
-    halo, ref = screen["halo_native"]["all"], screen["028bf61e (round 3 screen)"]["all"]
-    return _esc(
-        f"Over all {halo['n']} gradable IFEval items the post-trained model is {_signed(halo['delta_vs_base'])} "
-        f"points against base ({halo['gained']} gained, {halo['lost']} lost, p = {halo['sign_test_p']:.3f}), and the "
-        f"v1 custom-loop prototype {_signed(ref['delta_vs_base'])} (p = {ref['sign_test_p']:.2f})."
     )
 
 
@@ -1340,19 +1276,22 @@ def render_circuit_cost(arms: list[dict[str, Any]]) -> str:
 
 def render_latency_text(data: dict[str, Any], latency: list[dict[str, Any]]) -> str:
     rows = {r["key"]: r for r in latency}
-    pilot, one, batch, halo, ref = rows["day1"], rows["l3_1x"], rows["b8_8x"], rows["halo_8x"], rows["d8_8x_ref"]
-    lanes = data["speed"]["batched"]["overnight_8x_h100_b8_d8"]
+    pilot, one, batch, halo = rows["day1"], rows["l3_1x"], rows["b8_8x"], rows["halo_8x"]
+    ref = data["speed"]["b1"]["overnight_8x_h100_d8"]
+    lanes = _batched(data)
     agree = lanes["all_lanes_top1_agree"] and lanes["all_lanes_top5_same_order"]
     return _esc(
-        f"On one H100 the full {len(data['run42']['stack']['layers'])}-layer circuit takes {one['s']:.1f} s/token "
+        f"On one H100 the full {len(data['run42']['stack']['layers'])}-layer circuit takes {one['s']:.2f} s/token "
         f"({one['online_s']:.2f} s online), measured on the v1 prototype's weights. The post-trained weights ran on "
         f"{halo['gpus']}× H100 only: {halo['online_s']:.2f} s online and {halo['s']:.2f} s with the state refresh "
-        f"amortized. The HEonGPU pilot's {pilot['s']:.1f} s is a smaller circuit summed per layer, a starting point "
-        f"rather than a like-for-like baseline. The {batch['users']}-user row runs one batch of {lanes['lanes']} users "
-        f"in {lanes['online_s_per_batch']:.2f} s ({lanes['tok_per_s_aggregate']:.3f} tok/s aggregate), and "
+        f"amortized. The pilot's {pilot['s']:.1f} s is a smaller circuit on {pilot['library']}, summed per layer, a "
+        f"starting point rather than a like-for-like baseline. With {batch['users']} users in one ciphertext, each user "
+        f"waits {batch['online_s']:.2f} s for a token ({batch['user_tok_s_online']:.3f} tok/s per user), while the batch "
+        f"delivers {batch['agg_tok_s_online']:.3f} tok/s across all {batch['users']} users, "
+        f"{batch['amortized_online_s']:.2f} s per token amortized; "
         + ("every lane decrypts its own top-1 with the top-5 in order." if agree else "not every lane matched.")
-        + f" The post-trained {halo['gpus']}× token is {halo['online_s'] - ref['online_s']:.2f} s slower online than "
-        "the v1 prototype's."
+        + f" The post-trained {halo['gpus']}× token is {halo['online_s'] - ref['online_s_per_token']:.2f} s slower "
+        f"online than the v1 prototype's {ref['online_s_per_token']:.2f} s on the same chain."
     )
 
 
@@ -1520,9 +1459,9 @@ def resolve_disclosures(
         f"Non-finite WikiText windows for the post-trained model: {window_text or 'none'}. A non-finite window makes "
         "that subsample's perplexity undefined.",
         _base_circuit_disclosure(circuit_source, base_p3, base_p1),
-        "The latency rows mix circuits, weights and chains: the HEonGPU pilot is a smaller circuit summed per layer, the "
-        f"1× rows and the {next(r for r in latency if r['key'] == 'b8_8x')['users']}-user row use the v1 prototype's "
-        "weights, and only the post-trained 8× row and the encrypted decode use the submitted weights.",
+        "The latency rows mix circuits, weights and chains: the pilot is a smaller circuit on HEonGPU summed per layer, "
+        f"the 1× row and the {next(r for r in latency if r['key'] == 'b8_8x')['users']}-user row use the v1 "
+        "prototype's weights, and only the 8× single-user row and the encrypted decode use the submitted weights.",
         f"The encrypted receipts cover one {single_prompt}-token prompt (single token) and one "
         f"{demo['prompt']['tokens']}-token prompt (encrypted decode). Weights are plaintext to the server.",
     ]
@@ -1662,12 +1601,11 @@ def build_page(
         "DEMO_STEPS": str(len(demo_rows)),
         "DEMO_PREFILL": str(sum(r["phase"] == "prefill" for r in demo_rows)),
         "DEMO_GEN": str(sum(r["phase"] != "prefill" for r in demo_rows)),
-        "CHECK4_TEXT": _esc(f"It {_check4_verdict(data['eval']['halo_check_4'])}."),
-        "CHECK4_TABLE": render_check4_table(data["eval"]["halo_check_4"]),
-        "IFEVAL_SCREEN": render_ifeval_screen(data["eval"]),
+        **resolve_stock_ops_fields(data["eval"]),
         "LATENCY_SVG": render_latency_svg(latency),
         "LATENCY_TABLE": render_latency_table(latency),
         "LATENCY_TEXT": render_latency_text(data, latency),
+        "LATENCY_RECEIPTS": render_latency_receipts(latency),
         "N_LAYERS": str(len(layers)),
         "GPUS": str(st["gpus"]),
         "LAST_LAYER": str(layers[-1]["layer"]),
@@ -1690,13 +1628,16 @@ def build_page(
         "DEMO_PANES": demo_panes,
         "DEMO_TABLE": render_demo_table(data, demo_rows),
         "DEMO_TEXT": render_demo_text(data),
-        # Ablations
+        # What comes next
         "BOOT_TEXT": render_boot_text(data, layers),
         "GAP_TEXT": render_gap_text(data["gap"]),
         "GAP_TABLE": render_gap_table(data["gap"]),
         "NORMFREE_TABLE": render_normfree_table(data["normfree"]),
         "BOOT_MS": f"{st['bootstrap_ms_mean']:.2f}",
         "BOOT_SHARE": f"{st['bootstrap_device_s'] / st['warm_s_per_token']:.0%}",
+        "BOOTS": str(st["bootstraps"]),
+        "BOOT_S": f"{st['bootstrap_device_s']:.2f}",
+        "P3_GAP": f"{_arm(arms, 'halo_stock')['mean'][composite] - p3['mean'][composite]:.1f}",
         # Limitations, reproducibility, platforms
         "DISCLOSURES": "".join(f"<li>{_esc(c)}</li>" for c in disclosures),
         "SECURITY_TABLE": render_security_table(data),

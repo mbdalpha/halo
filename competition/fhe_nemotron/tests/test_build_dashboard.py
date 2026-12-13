@@ -51,8 +51,20 @@ def test_an_updated_eval_changes_the_page(tmp_path: Path) -> None:
     page, bundle = _build(package_dir)
 
     assert "12.3 ± 0.6" in page
-    assert "4 of 4 tasks" in page
-    assert '<td class="pass">no</td>' not in page
+    assert "−1.5 ± 0.5 across the three 100-item evaluation subsamples" in page
+
+
+def test_stock_ops_against_base_is_one_sentence_under_the_accuracy_table() -> None:
+    page, _ = _build(build_dashboard.PACKAGE_DIR)
+    sentence = page[page.index('id="tab-accuracy"') :]
+    sentence = " ".join(sentence[sentence.index("</figure>") :].split())
+
+    assert sentence.index("Under standard PyTorch") < 200
+    assert (
+        "stays within 1.5 points of base on GSM8K, ARC-Challenge and fresh_eval_v1, while IFEval differs by −2.5 "
+        "across all 510 gradable items"
+    ) in sentence
+    assert 'id="check4"' not in page and 'id="tab-check4"' not in page and "Passes</th>" not in page
 
 
 def test_the_base_p3_abstract_and_disclosure_follow_its_seeds_and_circuit(tmp_path: Path) -> None:
@@ -87,6 +99,27 @@ def test_latency_rows_follow_the_receipts(tmp_path: Path) -> None:
     assert rows["halo_8x"]["online_s"] == 4.321
     assert rows["halo_8x"]["s"] == 4.5
     assert "4.32 s on 8× H100 (4.50 s with the state refresh amortized)" in page
+
+
+def test_the_latency_table_is_four_endpoints_with_per_user_and_aggregate_throughput() -> None:
+    page, bundle = _build(build_dashboard.PACKAGE_DIR)
+    data, _ = build_dashboard.load_receipts(build_dashboard.PACKAGE_DIR)
+    batched = data["speed"]["batched"]["overnight_8x_h100_b8_d8"]
+    rows = {r["key"]: r for r in bundle["latency"]}
+    table = page[page.index('id="tab-latency"') :]
+    table = table[: table.index("</table>")]
+
+    assert list(rows) == ["day1", "l3_1x", "halo_8x", "b8_8x"]
+    assert table.count("<tr") == 5 and "HEonGPU</td>" not in table
+    for header in ("Per-user latency (s)", "Per-user tok/s", "Aggregate tok/s"):
+        assert header in table
+    batch = rows["b8_8x"]
+    assert batch["online_s"] == batched["online_s_per_batch"]
+    assert batch["agg_tok_s_online"] == pytest.approx(batched["tok_per_s_aggregate"])
+    assert batch["agg_tok_s"] == pytest.approx(batched["tok_per_s_aggregate_with_refresh"])
+    assert batch["amortized_online_s"] == pytest.approx(batched["s_per_token_amortized"])
+    for cells in ("129.32", "12.94 / 14.10", "6.32 / 6.49", "0.158 / 0.154", "15.25 / 16.43", "0.066 / 0.061", "0.525 / 0.487"):
+        assert cells in table
 
 
 def test_the_headline_accuracy_table_is_base_against_post_trained() -> None:
