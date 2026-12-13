@@ -70,7 +70,7 @@ base model or ours at any seed with the same P3 circuit, without `--limit`; the 
 - CKKS verification used Lattigo, HEonGPU and Cheddar with our adapter and patches, Halevi-Shoup matrix products
   and hoisted rotations, CUDA, cuFFT, RAPIDS RMM and nlohmann/json. Parameter checks used the HE Standard,
   OpenFHE tables and lattice-estimator with SageMath. [The manifest](submission.yaml) lists sources and revisions.
-- Coding agents were Claude Code (`claude-opus-5-5`), Antigravity in T3 Code (`gemini-4-neon`) and Codex (`gpt-6.3-astra`).
+- Coding agents were Claude Code (`claude-opus-5-5`), Antigravity (`gemini-4-neon`) and Codex (`gpt-6.3-astra`).
 
 ## Limits
 
