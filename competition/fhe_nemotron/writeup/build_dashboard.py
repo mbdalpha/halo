@@ -1704,7 +1704,7 @@ def build_page(
         "N_LAYERS": str(len(layers)),
         "GPUS": str(st["gpus"]),
         "LAST_LAYER": str(layers[-1]["layer"]),
-        "BATCH_USERS": str(next(r for r in latency if r["key"] == "b8_8x")["users"]),
+        "BATCH_USERS": str(_batched(data)["lanes"]),
         "SINGLE_TOKEN_TABLE": render_single_token_table(data, layers),
         "LAYER_SVG": render_layer_svg(layers, tolerance),
         "LAYER_TABLE": render_layer_table(layers),
