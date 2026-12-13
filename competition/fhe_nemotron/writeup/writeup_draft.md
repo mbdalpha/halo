@@ -7,7 +7,9 @@
 `halo-native` @ `261af3bc`; weights commit `1a9985b6`).
 **Distillation corpus:** `mbdalpha/nemotron-4b-fhe-distill` (data at `b55c8ee8b92937ddf5533fd90e77efc7f3699095`).
 **Halo base commit:** `f46dfdbb0bd1217101ed308fd449485d0602d01e` (Halo 1.3.1).
-**Dashboard:** `writeup/index.html`, rebuilt from the receipts by `python3 competition/fhe_nemotron/writeup/build_dashboard.py`.
+**Paper (HTML):** `writeup/index.html`, rebuilt from the receipts by `python3 competition/fhe_nemotron/writeup/build_dashboard.py`;
+`--fragment PATH` writes the self-contained `<article class="journal-paper">` alone for a blog post. This file is the
+Markdown version of the same paper.
 Public URL: TBD at final publish.
 
 Every number here comes from a receipt under `competition/fhe_nemotron/results/`, named next to it.
@@ -46,8 +48,7 @@ bounded degree on a bounded interval. Two failures follow.
    range produced non-finite outputs that wiped the SSM state for the rest of the sequence.
    (`results/gate/reports/gate-v2/SUMMARY.md`)
 2. **Calibration on stock activations does not transfer.** Fitting layer *i*'s interval on stock activations ignores
-   that layers 0..*i*−1 are already polynomial. On layer 0's Mamba group norm the variance reached 1.7e6 against a
-   fitted range of 12k.
+   that layers 0..*i*−1 are already polynomial, so later layers see inputs far outside the ranges they were fitted on.
 
 The base model shows the cost. Under the trained model's circuits it scores composite 39.9 ± 1.1 (P1), 40.5 ± 1.2
 (P2) and 38.9 ± 1.1 (P3), and 1 to 6 of its 64 WikiText windows overflow on every seed. Calibrated on itself it
@@ -190,7 +191,7 @@ One token through all 42 layers, Mamba state refresh amortized (every 9 tokens o
 | 8 GPUs, 8 users per ciphertext (per user) | 8 | 028bf61e | ≤129.7 bits | 1.906 | 2.053 | 63.0× | `overnight_summary_h100.json` |
 
 The 8-user row runs one batch of 8 users in 15.25 s (0.525 tok/s aggregate) and every lane decrypts its own top-1 with
-the top-5 in order. The Halo-native 8× token is 0.58 s slower than 028bf61e's: the bootstraps are identical to the
+the top-5 in order. The Halo-native 8× token is 0.59 s slower online than 028bf61e's: the bootstraps are identical to the
 hundredth of a millisecond, and the extra time sits in the phases GPU 0 shares with its peers. Different 8× nodes ran
 the two receipts, so the cause is inferred, not isolated. Day 1 is a different, smaller circuit (P1c) summed per layer,
 so the "vs Day 1" column mixes circuits, weights and chains.
@@ -238,7 +239,8 @@ PyTorch P3 chain's and the HF-generate P3 student's word for word.
   Mamba group norm; the rest serve activations and attention. By block: Mamba 104, MLP 34, attention 32. They take 2.93 of the 6.32 s, all on GPU 0.
   (`results/final/NORMFREE_CODESIGN.md`, `receipt_cheddar_halo_8xh100_42l_d8.json.gz`)
 - **Which op costs P3 its accuracy** (leave-one-exact, 028bf61e, seed 0). Holding only the Mamba-2 decay exact closes
-  71% of the P3-to-stock GSM8K+ARC gap and 72% of the ppl gap. Every other family closes ≤ 8%.
+  71% of the P3-to-stock GSM8K+ARC gap and 72% of the ppl gap. Every other family closes at most 8% of the GSM8K+ARC
+  gap.
   (`results/final/P3_GAP_ABLATION.md`)
 - **A selective decay polynomial.** An unclamped degree-15 `poly_selective` decay (per-head polynomial in the
   input-dependent step) recovers 74% of the ppl gap but only 45% of GSM8K+ARC, below its pre-registered 50% gate. The
@@ -325,8 +327,9 @@ FHE_FUSED_CHEBYSHEV=1 python $G/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-
 python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron4b.yaml
 
 # Encrypted receipts (Modal, 8x H100): plans and commands in results/ckks/HALO_NATIVE_CKKS_H100.md
-# Dashboard
-python3 $G/writeup/build_dashboard.py
+# This paper
+python3 $G/writeup/build_dashboard.py                              # index.html
+python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the <article> only, for a blog
 ```
 
 ## Third-party models, datasets and code

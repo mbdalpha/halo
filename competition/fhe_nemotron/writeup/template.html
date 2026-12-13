@@ -4,212 +4,691 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nemotron Under CKKS</title>
-<meta name="description" content="Measured results for {{MODEL_ID}}: accuracy under CKKS polynomial circuits, encrypted H100 latency, live encrypted decoding, per-layer error, ablations and data provenance.">
+<meta name="description" content="A technical report on {{MODEL_ID}}: Nemotron-3-Nano-4B post-trained in Halo so every op is a polynomial, then run encrypted under CKKS on H100s.">
 <style>
-:root {
-  color-scheme: light;
-  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
-  --grid: #e1e0d9; --axis: #c3c2b7; --ring: rgba(11,11,11,0.10);
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #8f7cc2; --shade: rgba(42,120,214,0.06);
-  --good: #0ca30c; --critical: #d03b3b; --good-ink: #006300;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
-    --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10); --good-ink: #0ca30c;
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
-  --grid: #2c2c2a; --axis: #383835; --ring: rgba(255,255,255,0.10);
-  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10); --good-ink: #0ca30c;
-}
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
-main { max-width: 1040px; margin: 0 auto; padding: 28px 16px 64px; }
-header h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; letter-spacing: -0.01em; }
-header p { margin: 0; color: var(--ink-2); max-width: 760px; }
-h2 { font-size: 19px; margin: 0 0 4px; }
-h3 { font-size: 14px; margin: 18px 0 6px; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.04em; }
-section { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 20px; margin-top: 18px; }
-section > p.lede { margin: 0 0 12px; color: var(--ink-2); }
-code { font: 12.5px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
-.muted, .note { color: var(--muted); }
-.note { font-size: 13px; margin: 6px 0; }
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 18px; }
-.tile { background: var(--surface); border: 1px solid var(--ring); border-radius: 12px; padding: 14px 16px; }
-.tile-label { font-size: 12.5px; color: var(--ink-2); display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-.tile-value { font-size: 24px; font-weight: 650; margin: 4px 0 2px; }
-.tile-detail { font-size: 13px; color: var(--ink-2); }
-.badge { flex: none; white-space: nowrap; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: #fff; }
-.badge.good { background: var(--good); } .badge.good::before { content: "✓ "; }
-.badge.bad { background: var(--critical); } .badge.bad::before { content: "✕ "; }
-.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
-.tabs button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--axis); background: transparent; color: var(--ink-2); cursor: pointer; }
-.tabs button[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
-.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--ink-2); margin: 4px 0; }
-.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; background: currentColor; }
-.legend .k1::before { background: var(--s1); } .legend .k2::before { background: var(--s2); } .legend .k3::before { background: var(--s3); }
-.legend .hollow::before { background: transparent; border: 2px solid var(--muted); width: 6px; height: 6px; }
-.legend .dash::before { border-radius: 0; height: 0; width: 16px; border-top: 2px dashed var(--muted); background: transparent; }
-.legend .ring::before { background: transparent; border: 2px solid var(--critical); width: 8px; height: 8px; }
-.legend .hatched::before { border-radius: 2px; background: repeating-linear-gradient(45deg, var(--s1) 0 3px, var(--surface) 3px 5px); }
-.pane, .chart-box { overflow-x: auto; }
-svg.chart { width: 100%; min-width: 620px; height: auto; display: block; }
-.chart .grid { stroke: var(--grid); stroke-width: 1; }
-.chart .axis { stroke: var(--axis); stroke-width: 1; }
-.chart .tick, .chart .glyph { fill: var(--muted); font-size: 11px; }
-.chart .axis-label { fill: var(--ink-2); font-size: 12px; }
-.chart .label, .chart .direct { fill: var(--ink-2); font-size: 12px; }
-.chart .value { fill: var(--ink-2); font-size: 12px; }
-.chart .value.strong { fill: var(--ink); font-weight: 650; }
-.chart .s1 { fill: var(--s1); stroke: var(--s1); } .chart .s2 { fill: var(--s2); stroke: var(--s2); } .chart .s3 { fill: var(--s3); stroke: var(--s3); }
-.chart .band { stroke: none; opacity: 0.12; }
-.chart .ref { stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
-.chart .err { stroke-width: 1.5; fill: none; }
-.chart .dot { stroke: var(--surface); stroke-width: 2; }
-.chart .dot.hollow { fill: var(--surface); stroke-width: 2; }
-.chart .dot.s1.hollow { stroke: var(--s1); } .chart .dot.s2.hollow { stroke: var(--s2); } .chart .dot.s3.hollow { stroke: var(--s3); }
-.chart .dot.small { stroke-width: 1; }
-.chart .line { fill: none; stroke-width: 2; }
-.chart .tol { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
-.chart .fail { fill: none; stroke: var(--critical); stroke-width: 2; }
-.chart .bar { stroke: none; }
-.chart .hatch { stroke: var(--surface); stroke-width: 2.5; }
-.chart .hit { fill: transparent; }
-.chart .mark { outline: none; cursor: default; }
-.chart .mark:hover .dot, .chart .mark:focus .dot { stroke: var(--ink); }
-.chart .mark:hover .bar, .chart .mark:focus .bar { opacity: 0.85; }
-#tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--surface); font-size: 12.5px; line-height: 1.45; padding: 8px 10px; border-radius: 8px; white-space: pre-line; max-width: 340px; box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
-details { margin-top: 10px; }
-summary { cursor: pointer; color: var(--ink-2); font-size: 13.5px; }
-.scroll { overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 8px; }
-th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
-th { color: var(--ink-2); font-weight: 600; }
-.num { text-align: right; white-space: nowrap; }
-table.kv th { width: 34%; font-weight: 600; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-.grid2 > div { min-width: 0; }
-table.kv td { overflow-wrap: anywhere; }
-@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } .tile-value { font-size: 21px; } }
-ul.facts, ul.caveats, ul.sources { margin: 8px 0 0; padding-left: 20px; }
-ul.facts li, ul.caveats li { margin: 4px 0; }
-ul.facts code { margin-right: 6px; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--grid); }
-ul.sources { font-size: 13px; }
-.chart .s4 { fill: var(--s4); stroke: var(--s4); }
-.chart .inbar { fill: #fff; font-size: 12px; font-weight: 600; }
-.chart .line.dashed { stroke-dasharray: 5 4; stroke-width: 1.5; }
-.chart .shade { fill: var(--shade); stroke: none; }
-.chart .refresh { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 2 3; }
-.chart .direct.strong, .chart .label.strong { fill: var(--ink); font-weight: 650; }
-.legend .k4::before { background: var(--s4); }
-.legend .dashk::before { border-radius: 0; height: 0; width: 16px; border-top: 2px dashed var(--s2); background: transparent; }
-.tile.lead { border-color: var(--s1); }
-tr.lead td { font-weight: 600; }
-blockquote.prompt { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--axis); color: var(--ink-2); }
-p.decoded { margin: 8px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--grid); font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-p.decoded span.ok { border-bottom: 2px solid var(--good); }
-p.decoded span.bad { border-bottom: 2px solid var(--critical); }
-footer { margin-top: 24px; font-size: 12.5px; color: var(--muted); }
+/* Page shell only. Everything the paper needs lives inside <article class="journal-paper">. */
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: #fbfaf6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body { background: #121211; } }
+:root[data-theme="dark"] body { background: #121211; }
 </style>
 </head>
 <body>
-<main>
+<!-- journal-paper:start. To embed on a blog, copy from here to journal-paper:end, or run
+     build_dashboard.py --fragment PATH. The block carries its own scoped <style> and <script>. -->
+<article class="journal-paper" lang="en">
+<style>
+.journal-paper {
+  --paper: #fbfaf6; --ink: #1b1a17; --ink-2: #47453f; --muted: #75726a; --rule: #1b1a17; --hair: #dedace;
+  --grid: #e7e4da; --axis: #c2bfb2; --link: #7a2e1d; --code-bg: #f2f0e8; --mark-bg: #f4efe0;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #8f7cc2; --shade: rgba(42,120,214,0.06);
+  --good: #0ca30c; --critical: #d03b3b;
+  --serif: "Iowan Old Style", "Charter", "Bitstream Charter", Georgia, "Times New Roman", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --measure: 740px; --wide: 960px;
+  color-scheme: light;
+  display: block; box-sizing: border-box; max-width: calc(var(--wide) + 32px); margin: 0 auto; padding: 40px 16px 72px;
+  background: var(--paper); color: var(--ink);
+  font: 18px/1.62 var(--serif); font-kerning: normal; text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased; overflow-wrap: break-word;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .journal-paper:not([data-theme="light"]) {
+    --paper: #121211; --ink: #ecebe6; --ink-2: #c6c3ba; --muted: #8f8c84; --rule: #ecebe6; --hair: #2f2e2b;
+    --grid: #262624; --axis: #3a3935; --link: #e39b82; --code-bg: #1c1c1a; --mark-bg: #24221c;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] .journal-paper:not([data-theme="light"]), .journal-paper[data-theme="dark"] {
+  --paper: #121211; --ink: #ecebe6; --ink-2: #c6c3ba; --muted: #8f8c84; --rule: #ecebe6; --hair: #2f2e2b;
+  --grid: #262624; --axis: #3a3935; --link: #e39b82; --code-bg: #1c1c1a; --mark-bg: #24221c;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10);
+  color-scheme: dark;
+}
+.journal-paper *, .journal-paper *::before, .journal-paper *::after { box-sizing: inherit; }
+
+/* Measure: prose at 740px, figures and wide tables break out to 960px. */
+.journal-paper > header > *, .journal-paper > nav, .journal-paper section > *, .journal-paper > footer > * {
+  max-width: var(--measure); margin-left: auto; margin-right: auto;
+}
+.journal-paper section > figure, .journal-paper section > .wide { max-width: var(--wide); }
+.journal-paper section > figure.jp-table:not(.wide) { max-width: var(--measure); }
+
+.journal-paper p, .journal-paper ul, .journal-paper ol { margin-top: 0; margin-bottom: 1em; }
+.journal-paper li { margin: 0.3em 0; }
+.journal-paper li > p { margin: 0; }
+.journal-paper a { color: var(--link); text-decoration: underline; text-decoration-thickness: 0.06em; text-underline-offset: 0.15em; }
+.journal-paper a.xref { text-decoration: none; }
+.journal-paper a.xref:hover { text-decoration: underline; }
+.journal-paper strong { font-weight: 650; }
+.journal-paper code, .journal-paper pre, .journal-paper kbd { font-family: var(--mono); font-size: 0.8em; }
+.journal-paper code { overflow-wrap: anywhere; padding: 0.05em 0.25em; border-radius: 3px; background: var(--code-bg); }
+.journal-paper pre { background: var(--code-bg); padding: 14px 16px; border-radius: 4px; overflow-x: auto; line-height: 1.5; }
+.journal-paper pre code { padding: 0; background: none; font-size: 1em; }
+.journal-paper .muted { color: var(--muted); }
+.journal-paper .sc { font-family: var(--sans); font-size: 0.72em; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Front matter */
+.journal-paper .jp-venue { font: 500 12.5px/1.4 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+  border-bottom: 1px solid var(--hair); padding-bottom: 10px; margin-bottom: 28px; }
+.journal-paper h1 { font: 600 2.15em/1.14 var(--serif); letter-spacing: -0.012em; margin: 0 auto 14px; text-wrap: balance; }
+.journal-paper .jp-byline { font-size: 1.02em; color: var(--ink-2); margin-bottom: 22px; }
+.journal-paper .jp-byline span { color: var(--ink); font-weight: 600; }
+.journal-paper dl.jp-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; margin: 0 auto 30px;
+  padding: 12px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); font: 13.5px/1.5 var(--sans); }
+.journal-paper dl.jp-meta dt { color: var(--muted); font-size: 11.5px; letter-spacing: 0.07em; text-transform: uppercase; padding-top: 2px; }
+.journal-paper dl.jp-meta dd { margin: 0; min-width: 0; color: var(--ink-2); }
+.journal-paper dl.jp-meta code { font-size: 12.5px; background: none; padding: 0; color: var(--ink); }
+.journal-paper .jp-abstract { margin: 0 auto 30px; padding: 0 28px; }
+.journal-paper .jp-abstract h2 { font: 600 12.5px/1.4 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; text-align: center;
+  margin: 0 0 8px; color: var(--ink-2); }
+.journal-paper .jp-abstract p { font-size: 0.95em; line-height: 1.58; text-align: justify; hyphens: auto; }
+
+/* Contents */
+.journal-paper nav.jp-toc { margin-bottom: 36px; padding: 12px 0 10px; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair);
+  font: 14px/1.5 var(--sans); }
+.journal-paper nav.jp-toc summary { cursor: pointer; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.journal-paper nav.jp-toc ol { list-style: none; margin: 8px 0 2px; padding: 0; columns: 2 240px; column-gap: 32px; }
+.journal-paper nav.jp-toc li { margin: 2px 0; break-inside: avoid; }
+.journal-paper nav.jp-toc a { color: var(--ink-2); text-decoration: none; }
+.journal-paper nav.jp-toc a:hover { color: var(--link); text-decoration: underline; }
+.journal-paper nav.jp-toc .n { display: inline-block; min-width: 1.6em; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Sections */
+.journal-paper section { margin-top: 2.4em; }
+.journal-paper h2 { font: 600 1.42em/1.25 var(--serif); margin-top: 0; margin-bottom: 0.6em; letter-spacing: -0.005em; }
+.journal-paper h3 { font: 600 1.08em/1.3 var(--serif); margin-top: 1.8em; margin-bottom: 0.5em; }
+.journal-paper h4 { font: italic 600 1em/1.3 var(--serif); margin-top: 1.4em; margin-bottom: 0.3em; }
+.journal-paper .secno { color: var(--muted); font-weight: 500; margin-right: 0.55em; font-variant-numeric: lining-nums; }
+.journal-paper section h2, .journal-paper section h3 { scroll-margin-top: 16px; }
+
+/* Figures and tables */
+.journal-paper figure { margin: 2em auto 2.2em; }
+.journal-paper figcaption { font: 14px/1.5 var(--sans); color: var(--ink-2); margin-top: 10px; max-width: var(--measure); }
+.journal-paper figure.jp-table > figcaption { margin: 0 0 8px; }
+.journal-paper .fig-label { font-weight: 650; color: var(--ink); margin-right: 0.3em; }
+.journal-paper .scroll, .journal-paper .pane, .journal-paper .chart-box { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.journal-paper table { border-collapse: collapse; width: 100%; font: 14.5px/1.4 var(--serif);
+  font-variant-numeric: lining-nums tabular-nums; border-top: 1.5px solid var(--rule); border-bottom: 1.5px solid var(--rule); margin: 0; }
+.journal-paper thead th { border-bottom: 0.75px solid var(--rule); }
+.journal-paper th, .journal-paper td { text-align: left; vertical-align: top; padding: 5px 10px; }
+.journal-paper th:first-child, .journal-paper td:first-child { padding-left: 2px; }
+.journal-paper th:last-child, .journal-paper td:last-child { padding-right: 2px; }
+.journal-paper thead th { font: 600 12px/1.35 var(--sans); letter-spacing: 0.03em; color: var(--ink-2); vertical-align: bottom; padding-top: 7px; padding-bottom: 6px; }
+.journal-paper tbody tr:first-child td, .journal-paper tbody tr:first-child th { padding-top: 7px; }
+.journal-paper tbody tr:last-child td, .journal-paper tbody tr:last-child th { padding-bottom: 7px; }
+.journal-paper tbody th { font-weight: 600; }
+.journal-paper tbody tr.total td, .journal-paper tbody tr.total th { border-top: 0.75px solid var(--rule); }
+.journal-paper .num { text-align: right; white-space: nowrap; }
+.journal-paper tr.lead td { font-weight: 650; }
+.journal-paper td.pass { text-align: center; }
+.journal-paper .wide td:first-child { white-space: nowrap; }
+.journal-paper #tab-latency td:nth-child(6) { min-width: 15em; }
+.journal-paper table.kv th { width: 32%; font: 600 13px/1.45 var(--sans); color: var(--ink-2); }
+.journal-paper table.kv td { overflow-wrap: anywhere; }
+.journal-paper table code { font-size: 0.85em; background: none; padding: 0; }
+.journal-paper p.note { font: 13.5px/1.5 var(--sans); color: var(--muted); margin: 8px 0; }
+.journal-paper details.data { margin: 1em auto; font: 14px/1.5 var(--sans); }
+.journal-paper details.data > summary { cursor: pointer; color: var(--ink-2); }
+.journal-paper details.data[open] > summary { margin-bottom: 8px; }
+
+/* Figure controls: understated, like a caption's own switch. */
+.journal-paper .jp-controls { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0 0 6px; font: 13px/1.6 var(--sans); }
+.journal-paper .jp-controls::before { content: attr(data-label); color: var(--muted); font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; margin-right: 2px; }
+.journal-paper .jp-controls button { font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 1px solid transparent;
+  padding: 0 0 1px; cursor: pointer; }
+.journal-paper .jp-controls button:hover { color: var(--ink); }
+.journal-paper .jp-controls button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.journal-paper .jp-controls button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.journal-paper .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 12.5px/1.5 var(--sans); color: var(--ink-2); margin: 4px 0 8px; }
+.journal-paper .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; background: currentColor; }
+.journal-paper .legend .k1::before { background: var(--s1); } .journal-paper .legend .k2::before { background: var(--s2); }
+.journal-paper .legend .k3::before { background: var(--s3); } .journal-paper .legend .k4::before { background: var(--s4); }
+.journal-paper .legend .hollow::before { background: transparent; border: 1.5px solid var(--muted); }
+.journal-paper .legend .dash::before { border-radius: 0; height: 0; width: 16px; border-top: 1.5px dashed var(--muted); background: transparent; vertical-align: 3px; }
+.journal-paper .legend .dashk::before { border-radius: 0; height: 0; width: 16px; border-top: 1.5px dashed var(--s2); background: transparent; vertical-align: 3px; }
+.journal-paper .legend .hatched::before { border-radius: 1px; background: repeating-linear-gradient(45deg, var(--s1) 0 3px, var(--paper) 3px 5px); }
+
+/* Charts */
+.journal-paper svg.chart { width: 100%; min-width: 620px; height: auto; display: block; font-family: var(--sans); }
+.journal-paper .chart .grid { stroke: var(--grid); stroke-width: 1; }
+.journal-paper .chart .axis { stroke: var(--axis); stroke-width: 1; }
+.journal-paper .chart .tick, .journal-paper .chart .glyph { fill: var(--muted); font-size: 11px; }
+.journal-paper .chart .axis-label { fill: var(--ink-2); font-size: 12px; }
+.journal-paper .chart .label, .journal-paper .chart .direct, .journal-paper .chart .value { fill: var(--ink-2); font-size: 12px; }
+.journal-paper .chart .value.strong, .journal-paper .chart .direct.strong, .journal-paper .chart .label.strong { fill: var(--ink); font-weight: 650; }
+.journal-paper .chart .s1 { fill: var(--s1); stroke: var(--s1); } .journal-paper .chart .s2 { fill: var(--s2); stroke: var(--s2); }
+.journal-paper .chart .s3 { fill: var(--s3); stroke: var(--s3); } .journal-paper .chart .s4 { fill: var(--s4); stroke: var(--s4); }
+.journal-paper .chart .band { stroke: none; opacity: 0.12; }
+.journal-paper .chart .ref { stroke-width: 1.5; stroke-dasharray: 5 4; fill: none; }
+.journal-paper .chart .err { stroke-width: 1.5; fill: none; }
+.journal-paper .chart .dot { stroke: var(--paper); stroke-width: 2; }
+.journal-paper .chart .dot.hollow { fill: var(--paper); stroke-width: 2; }
+.journal-paper .chart .dot.s1.hollow { stroke: var(--s1); } .journal-paper .chart .dot.s2.hollow { stroke: var(--s2); } .journal-paper .chart .dot.s3.hollow { stroke: var(--s3); }
+.journal-paper .chart .dot.small { stroke-width: 1; }
+.journal-paper .chart .line { fill: none; stroke-width: 2; }
+.journal-paper .chart .line.dashed { stroke-dasharray: 5 4; stroke-width: 1.5; }
+.journal-paper .chart .tol { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.journal-paper .chart .bar { stroke: none; }
+.journal-paper .chart .hatch { stroke: var(--paper); stroke-width: 2.5; }
+.journal-paper .chart .hit { fill: transparent; }
+.journal-paper .chart .shade { fill: var(--shade); stroke: none; }
+.journal-paper .chart .refresh { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 2 3; }
+.journal-paper .chart .inbar { fill: #fff; font-size: 12px; font-weight: 600; }
+.journal-paper .chart .mark { outline: none; cursor: default; }
+.journal-paper .chart .mark:hover .dot, .journal-paper .chart .mark:focus .dot { stroke: var(--ink); }
+.journal-paper .chart .mark:hover .bar, .journal-paper .chart .mark:focus .bar { opacity: 0.85; }
+.journal-paper .jp-tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--paper);
+  font: 12.5px/1.45 var(--sans); padding: 8px 10px; border-radius: 4px; white-space: pre-line; max-width: 340px; box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
+
+/* The encrypted decode transcript */
+.journal-paper blockquote.prompt { margin: 0 0 10px; padding: 2px 0 2px 16px; border-left: 2px solid var(--axis); color: var(--ink-2); font-style: italic; }
+.journal-paper blockquote.prompt::before { content: "Prompt"; display: block; font: normal 11.5px/1.6 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.journal-paper .decoded { margin: 0; padding: 14px 16px; background: var(--mark-bg); border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair);
+  font: 14px/1.9 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-paper .decoded::before { content: "Decrypted, token by token"; display: block; font: 11.5px/1.6 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.journal-paper .decoded span.ok { border-bottom: 1.5px solid var(--good); }
+.journal-paper .decoded span.ok:nth-child(even) { border-bottom-color: rgba(12,163,12,0.4); }
+.journal-paper .decoded span.bad { border-bottom: 2px solid var(--critical); background: rgba(208,59,59,0.12); }
+
+/* Lists of facts, disclosures, references */
+.journal-paper ul.facts { padding-left: 1.2em; }
+.journal-paper ol.refs { padding-left: 1.6em; font-size: 0.9em; line-height: 1.5; }
+.journal-paper ol.refs li { margin: 0.45em 0; }
+.journal-paper ul.sources { font: 12.5px/1.6 var(--sans); padding-left: 1.2em; color: var(--muted); }
+.journal-paper ul.sources code { background: none; padding: 0; }
+.journal-paper .jp-ack { font-size: 0.95em; }
+.journal-paper > footer { margin-top: 3em; padding-top: 14px; border-top: 1px solid var(--hair); font: 12.5px/1.55 var(--sans); color: var(--muted); }
+
+@media (max-width: 760px) {
+  .journal-paper { font-size: 17px; padding-top: 28px; }
+  .journal-paper h1 { font-size: 1.75em; }
+  .journal-paper .jp-abstract { padding: 0; }
+  .journal-paper .jp-abstract p { text-align: left; }
+  .journal-paper dl.jp-meta { grid-template-columns: 1fr; gap: 0; }
+  .journal-paper dl.jp-meta dd { margin-bottom: 6px; }
+  .journal-paper table { font-size: 13.5px; }
+}
+@media print {
+  .journal-paper { max-width: none; padding: 0; font-size: 11pt; }
+  .journal-paper .jp-controls, .journal-paper nav.jp-toc { display: none; }
+  .journal-paper figure, .journal-paper table { break-inside: avoid; }
+}
+</style>
+
 <header>
-  <h1>Nemotron-3-Nano-4B, post-trained in Halo to run under CKKS</h1>
-  <p><code>{{MODEL_ID}}</code> is <code>{{BASE_ID}}</code> post-trained inside Halo so that every nonlinear op, the attention softmax included, runs as a fixed polynomial: the form a CKKS homomorphic circuit evaluates. Every number below is read from a measured receipt at build time.</p>
+  <p class="jp-venue" data-src="-">White Circle Halo Competition · Track ft-nemotron · December 2026</p>
+  <h1>Post-training Nemotron-3-Nano-4B in Halo to run under CKKS encryption</h1>
+  <p class="jp-byline">Team lead: <span>@mbdalpha</span></p>
+  <dl class="jp-meta">
+    <dt>Base model</dt><dd><code>{{BASE_ID}}</code> @ <code>{{BASE_REV}}</code></dd>
+    <dt>Trained model</dt><dd><code>{{MODEL_ID}}</code>, branch <code>{{HALO_BRANCH}}</code> @ <code>{{CIRCUITS_COMMIT}}</code> (weights commit <code>{{WEIGHTS_COMMIT}}</code>)</dd>
+    <dt>Dataset</dt><dd><code>{{DATASET}}</code></dd>
+    <dt>Halo base</dt><dd><code>{{HALO_BASE_COMMIT}}</code> <span data-src="-">(Halo 1.3.1)</span></dd>
+    <dt>Code</dt><dd><code>competition/fhe_nemotron/</code> in the submission's Halo fork; this page is rebuilt from its receipts by <code>writeup/build_dashboard.py</code></dd>
+  </dl>
+  <div class="jp-abstract">
+    <h2>Abstract</h2>
+    <p>{{ABSTRACT}}</p>
+  </div>
 </header>
 
-<div class="tiles">{{KPIS}}</div>
+<nav class="jp-toc" aria-label="Contents" data-src="-">
+  <details open>
+    <summary>Contents</summary>
+    <ol>
+      <li><a href="#introduction"><span class="n">1</span>Introduction</a></li>
+      <li><a href="#background"><span class="n">2</span>Why a stock LLM breaks under CKKS</a></li>
+      <li><a href="#model"><span class="n">3</span>Why Nemotron-3-Nano-4B</a></li>
+      <li><a href="#method"><span class="n">4</span>Method</a></li>
+      <li><a href="#results"><span class="n">5</span>Results</a></li>
+      <li><a href="#ablations"><span class="n">6</span>Ablations and negative results</a></li>
+      <li><a href="#related"><span class="n">7</span>Related work</a></li>
+      <li><a href="#limitations"><span class="n">8</span>Limitations and disclosures</a></li>
+      <li><a href="#reproduce"><span class="n">9</span>Reproducibility</a></li>
+      <li><a href="#platforms"><span class="n">10</span>Platforms used</a></li>
+      <li><a href="#references"><span class="n"></span>Third-party materials and references</a></li>
+    </ol>
+  </details>
+</nav>
 
-<section id="pareto">
-  <h2>Accuracy against CKKS depth</h2>
-  <p class="lede">Each point is one model under one polynomial circuit, judged with no clamps, over three seeds. Dashed lines are stock (non-polynomial) ops, which CKKS cannot evaluate. More levels means more of the network is polynomial: P3 has no exact op left.</p>
-  <div class="legend"><span class="k1">Halo-native (this submission)</span><span class="k3">028bf61e (same recipe, custom loop)</span><span class="k2">Base model</span><span class="dash">Stock ops ± std</span><span class="hollow">one seed</span></div>
-  <div class="tabs" role="tablist">{{PARETO_TABS}}</div>
-  {{PARETO_PANES}}
-  <details><summary>Table view</summary><div class="scroll">{{PARETO_TABLE}}</div></details>
+<section id="introduction">
+  <h2><span class="secno" data-src="-">1</span>Introduction</h2>
+  <p>CKKS computes additions and multiplications on encrypted vectors. A language model runs under it only if every
+  nonlinear op is a fixed polynomial of bounded degree on a bounded interval: the norms, the activations, the Mamba-2
+  decays and the attention softmax. Substitute such polynomials into a stock model and its accuracy collapses. Encrypted
+  inference work to date has taken the model as given and made the cryptography faster. We instead change the weights.</p>
+  <p>We post-train Nemotron-3-Nano-4B inside Halo so that it stays accurate when every op is the polynomial a CKKS
+  circuit evaluates, then run that circuit encrypted on H100s and check each decrypted output against the PyTorch run of
+  the same circuit. Our contributions:</p>
+  <ul>
+    <li><strong>A trainable polynomial circuit</strong> for a hybrid Mamba-2/attention model: soft norms, downstream
+    calibration, high-degree activations and a polynomial attention softmax, in three nested circuits P1 ⊂ P2 ⊂ P3
+    (<a class="xref" href="#method">Section 4.1</a>).</li>
+    <li><strong>Post-training inside stock Halo</strong> by subclassing its distillation trainer, so Halo owns the recipe,
+    the optimizer, the schedule and the checkpoint (<a class="xref" href="#training">Section 4.2</a>).</li>
+    <li><strong>A CKKS verifier fast enough for all {{N_LAYERS}} layers</strong>, sharded over eight GPUs, which decodes a full
+    answer under encryption (<a class="xref" href="#verifier">Section 4.3</a>, <a class="xref" href="#demo">Section 5.6</a>).</li>
+    <li><strong>Negative results we report in full</strong>: Halo check #4 fails on IFEval, static pre-norms break the
+    model, and a selective decay polynomial misses its pre-registered gate (<a class="xref" href="#check4">Section 5.2</a>,
+    <a class="xref" href="#ablations">Section 6</a>).</li>
+  </ul>
+  <p>Every number in this paper is read from a receipt under <code>competition/fhe_nemotron/results/</code> when the page
+  is built. The receipt files and their hashes are listed in <a class="xref" href="#reproduce">Section 9</a>.</p>
 </section>
 
-<section id="latency">
-  <h2>Encrypted latency, from one H100 to eight</h2>
-  <p class="lede">Seconds per token for one encrypted token through all 42 layers, with the periodic Mamba state refresh amortized. Speedup is against Day 1 on the same basis. The highlighted row is the submitted weights; the rest trace how the verifier got there.</p>
-  <div class="legend"><span class="k1">Halo-native weights</span><span class="k3">Cheddar, earlier weights</span><span class="k4">HEonGPU</span><span class="hatched">8 users per ciphertext, per-user time</span></div>
-  <div class="chart-box">{{LATENCY_SVG}}</div>
-  <details><summary>Table view</summary><div class="scroll">{{LATENCY_TABLE}}</div></details>
+<section id="background">
+  <h2><span class="secno" data-src="-">2</span>Why a stock LLM breaks under CKKS</h2>
+  <p>A CKKS circuit has a fixed depth budget. Each ciphertext multiplication uses one level. When the levels run out, a
+  bootstrap ({{BOOT_MS_SHORT}} ms each on Cheddar on an H100, <a class="xref" href="#time">Section 5.5</a>) refreshes the
+  ciphertext. So every nonlinear op must become a polynomial of bounded degree on a bounded interval. Two failures follow.</p>
+  <ol>
+    <li data-src="results/gate/reports/gate-v2/SUMMARY.md results/gate/reports/gate-p2/SUMMARY.md"><strong>A polynomial
+    blows up outside its interval.</strong> A degree-7 Chebyshev fit of <code>1/sqrt(v)</code> is accurate on its range
+    and grows like <i>T</i><sub>7</sub> past it, to 1e8 and beyond. Judged with no clamp, a gate pilot with 0.03% of norm
+    inputs out of range produced non-finite outputs that wiped the SSM state for the rest of the sequence.</li>
+    <li data-src="-"><strong>Calibration on stock activations does not transfer.</strong> Fitting layer <i>i</i>'s interval on stock
+    activations ignores that layers 0..<i>i</i>−1 are already polynomial, so later layers see inputs far outside the
+    ranges they were fitted on.</li>
+  </ol>
+  <p>The base model shows the cost. Under the trained model's circuits it scores composite {{BASE_P1}} (P1),
+  {{BASE_P2}} (P2) and {{BASE_P3}} (P3) against {{BASE_STOCK}} with stock ops, and {{BASE_WINDOWS}} of its WikiText
+  windows per seed overflow under P3. <span data-src="results/final/SUMMARY.md">Calibrated on itself it stays finite but
+  scores no higher (36.8 / 38.4 at seed 0 for P1 / P2), so the loss is in the weights.</span></p>
 </section>
 
-<section id="demo">
-  <h2>92 encrypted decode steps, 92 matches</h2>
-  <p class="lede">The Halo-native model answers a word problem under encryption on 8× H100: encrypted prefill, then generation, with the SSM state refreshed under encryption every few steps. Each step's decrypted next token is checked against the PyTorch run of the same circuit.</p>
-  {{DEMO_FACTS}}
-  <div class="legend"><span class="k1">8× H100, encrypted</span><span class="dashk">exact-arithmetic stand-in, same fixtures</span></div>
-  <div class="tabs" role="tablist">{{DEMO_TABS}}</div>
-  {{DEMO_PANES}}
+<section id="model">
+  <h2><span class="secno" data-src="-">3</span>Why Nemotron-3-Nano-4B</h2>
+  <ul>
+    <li><strong>{{N_MAMBA}} Mamba-2 layers.</strong> Decode is a linear recurrence, <i>h<sub>t</sub></i> = <i>a<sub>t</sub></i>
+    <i>h</i><sub data-src="-"><i>t</i>−1</sub> + <i>b<sub>t</sub> x<sub>t</sub></i>. With the decay and gates polynomial, a step is
+    rotations, products and additions on a fixed-size state: no growing cache, no softmax.</li>
+    <li><strong>{{N_MLP}} ReLU² MLP layers.</strong> One elementwise activation, no gate projection.</li>
+    <li><strong>{{N_ATTN}} attention layers without positional embeddings</strong> (layers {{ATTN_LAYERS}}). No rotary
+    embedding to evaluate encrypted, and only {{N_ATTN}} softmaxes per token.</li>
+    <li data-src="results/ckks/receipt_p1c-baseline-rerun-gpu.json results/ckks/FULL_42LAYER_H100.md"><strong>Hidden size
+    3,136</strong>, which pads to 4,096 slots: one token's hidden state fits one ciphertext at <i>N</i> = 2<sup>16</sup>.</li>
+  </ul>
 </section>
 
-<section id="trajectory">
-  <h2>Error through all 42 encrypted layers</h2>
-  <p class="lede">{{LAYER_FACTS}} Each layer's decrypted output against the PyTorch P3 reference. The 028bf61e lines show the same prompt on the earlier weights, encrypted and in exact arithmetic: where encrypted meets exact, CKKS noise is not the limiting error.</p>
-  <div class="legend"><span class="k1">Halo-native, 8× H100</span><span class="k3">028bf61e, 8× H100</span><span class="dashk">028bf61e, exact-arithmetic stand-in</span><span class="dash">per-block rule</span></div>
-  <div class="chart-box">{{LAYER_SVG}}</div>
-  <h3>Next token</h3>
+<section id="method">
+  <h2><span class="secno" data-src="-">4</span>Method</h2>
+  <h3><span class="secno" data-src="-">4.1</span>A circuit the model can be trained into</h3>
+  <ul data-src="results/full/SUMMARY.md results/final/P3_FULL_POLY_PROBE.md results/full/recal/report.json">
+    <li><strong>Soft norms.</strong> Each RMSNorm and Mamba group norm replaces <code>1/sqrt(v)</code> with a degree-15
+    polynomial fitted by weighted least squares so that sqrt(<i>v</i>)·<i>p</i>(<i>v</i>) ≈ 1 across the domain, then
+    one Newton step. 8 levels per norm.</li>
+    <li><strong>Downstream calibration.</strong> Each layer's intervals are fitted on the activations it sees with every
+    earlier layer already polynomial (<code>seq_calibrate.py</code>).</li>
+    <li><strong>The lowest lossless activation degree.</strong> A pre-registered sweep (finite, ppl within 1%, chat KL
+    within 10%) found degree 127 the lowest that passes for both ReLU² and SiLU on these weights.</li>
+    <li><strong>Polynomial attention (P3).</strong> A degree-7 exp kernel on first-key-shifted scores, squared 5 times
+    with a division by the row sum after each squaring (degree-31 1/<i>z</i> plus 2 Newton steps).</li>
+  </ul>
+  <figure class="jp-table" id="tab-circuits">
+    <figcaption><span class="fig-label" data-src="-">Table 1.</span>The three nested circuits. Levels and refreshes are
+    per token, read from the evaluated circuit files.</figcaption>
+    <div class="scroll"><table>
+      <thead><tr><th>Circuit</th><th>Polynomial ops</th><th>Held exact</th><th class="num">CKKS levels</th><th class="num">Refreshes / token</th></tr></thead>
+      <tbody data-src="results/final/SUMMARY.md results/full/SUMMARY.md">
+        <tr><td>P1</td><td>43 block/final norms, 21 Mamba gated norms, 21 Mamba decays</td><td>ReLU², SiLU, attention</td><td class="num">{{LEVELS_P1}}</td><td class="num">{{REFRESH_P1}}</td></tr>
+        <tr><td>P2</td><td>P1 + ReLU² and SiLU at degree 127</td><td>attention</td><td class="num">{{LEVELS_P2}}</td><td class="num">{{REFRESH_P2}}</td></tr>
+        <tr><td>P3</td><td>P2 + the {{N_ATTN}} attention softmaxes</td><td>none</td><td class="num">{{LEVELS_P3}}</td><td class="num">{{REFRESH_P3}}</td></tr>
+      </tbody>
+    </table></div>
+  </figure>
+
+  <h3 id="training"><span class="secno" data-src="-">4.2</span>Post-training inside Halo</h3>
+  <p><code>FHECircuitDistillationTrainer</code> (<code>halo_fhe_distill.py</code>, recipe
+  <code>configs/halo_fhe_nemotron4b.yaml</code>) subclasses Halo's <code>DistributedTeacherDistillationTrainer</code>,
+  and <code>train()</code> is Halo's. Halo parses the recipe, loads the student and the frozen teacher (the base model
+  itself), builds AdamW and the cosine schedule, and writes the checkpoint. The FHE parts are a
+  <code>TrainerCallback</code> (alpha, anchor micro-batches, recalibration) and three loss terms added to Halo's forward
+  KL (variance, range and stability penalties).</p>
+  <ul data-src="results/halo_native/FULL_RUN_REPORT.md results/halo_native/SUMMARY.md">
+    <li><strong>Train as judged.</strong> Alpha 1 from step 0, no clamps, on the P1 circuit. Every second micro-batch runs
+    stock ops against the same teacher instead, which keeps the plaintext model close to base.</li>
+    <li><strong>Run.</strong> Stock image <code>public.ecr.aws/whitecircle/halo:hopper-1.3.1</code>, one H200 on HF Jobs.
+    2,000 steps × 16 conversations, lr 1.5e-5, seed 0, recalibrating at steps 501, 1001 and 1501. 10,330 s, peak
+    66.24 GiB.</li>
+    <li><strong>Parity with the earlier loop.</strong> The same recipe ran earlier in a custom loop (weights
+    <code>028bf61e</code>, kept on the Hub as tag <code>v1-custom-loop</code>). Halo's step 1 reproduces its circuit
+    statistics to every logged digit, its training curves track within 2%, and every eval mode agrees within noise.
+    One difference: 143 of 16,000 circuit rows went non-finite in Halo against 4, almost all before step 1000.</li>
+  </ul>
+  <p>P1, P2 and P3 were then recalibrated downstream of themselves on the final weights (<code>circuits/p1.json</code>,
+  <code>p2.json</code>, <code>p3.json</code> on the Hub; the P3 file's sha256 is <code>{{P3_SHA}}</code>).</p>
+
+  <h3 id="verifier"><span class="secno" data-src="-">4.3</span>A CKKS verifier fast enough for all {{N_LAYERS}} layers</h3>
+  <p>The verifier (<code>ckks_verify/</code>) checks every block against the PyTorch student. It started on HEonGPU
+  (<code>{{HEONGPU_COMMIT}}</code>) and moved to Cheddar (<code>{{CHEDDAR_COMMIT}}</code>, MIT), on which every headline
+  receipt runs.</p>
+  <ul>
+    <li data-src="results/ckks/P1C_H100.md"><strong>State-major Mamba-2 packing.</strong> One group's 960 channels × 128
+    state indices fill 30 ciphertexts instead of 128. A Mamba step went from 3,116 rotations to 657.</li>
+    <li data-src="results/ckks/FINAL_MODEL_H100.md"><strong>Pre-compensated slim bootstrapping.</strong> The slim
+    bootstrap's error is a deterministic gain and cubic term. The verifier fits it per input level on public data and
+    corrects each refresh. Bootstraps per token fell from 765 to 175.</li>
+    <li data-src="results/ckks/FULL_42LAYER_H100.md"><strong>Weights resident as bf16.</strong> Pre-encoding every weight
+    diagonal for 42 layers would take about 0.95 TiB. Each matrix stays on the GPU as its bf16 tensor, and a matvec
+    encodes one giant step of diagonals at a time. A check compares this path word for word with the library's encoder
+    before every run.</li>
+    <li><strong>Cheddar port.</strong> A header implements the slice of HEonGPU's API the verifier calls, so the same
+    source runs on Cheddar. Hoisted rotations and fused giant steps followed.</li>
+    <li data-src="results/ckks/halo_native_ckks_summary.json"><strong>Eight GPUs.</strong> Matvec giant steps, the Mamba scan, the SSM-state refresh and long Chebyshev subtrees
+    are sharded; bootstraps, activations, norms and attention stay on GPU 0. Constants are encoded once per device and
+    level, and peers encode ahead.</li>
+    <li><strong>A chain at an estimated ≤{{SEC_MAIN_BITS}} bits.</strong> The <i>h</i> = {{SEC_H}} chain of the early
+    Cheddar receipts (log <i>PQ</i> {{SEC_OLD_LOGPQ}}) estimates at only {{SEC_OLD_BITS}} bits. Regenerated with dnum
+    {{SEC_DNUM}} (log <i>PQ</i> {{SEC_MAIN_LOGPQ}}, the same levels), it estimates at ≤{{SEC_MAIN_BITS}} bits, at
+    <span data-src="results/ckks/OVERNIGHT_SPEED_H100.md">about +5%</span> time (<a class="xref" href="#tab-security">Table 11</a>).</li>
+    <li data-src="results/ckks/MULTITOKEN_DEMO_H100.md results/ckks/HALO_NATIVE_CKKS_H100.md"><strong>Multi-token
+    decode.</strong> <code>--decode-steps N</code> carries the encrypted SSM, conv and KV state across steps and refreshes
+    the SSM state under encryption when its levels run out. Refresh ranges come from 12 calibration prompts, never from
+    the test prompt.</li>
+  </ul>
+
+  <h3 id="corpus"><span class="secno" data-src="-">4.4</span>A clean distillation corpus</h3>
+  <p>The corpus mixes teacher answers generated on Nebius Token Factory with replayed train splits of public
+  instruction and pretraining data. <code>dedup_verify.py</code> audited it against every evaluation set, including the
+  pre-registered <code>fresh_eval_v1</code>, and removed contaminated rows before release (<a class="xref" href="#tab-corpus">Table 2</a>).</p>
+  <figure class="jp-table" id="tab-corpus">
+    <figcaption><span class="fig-label" data-src="-">Table 2.</span>Distillation corpus and decontamination audit.</figcaption>
+    <div class="scroll">{{CORPUS_TABLE}}</div>
+  </figure>
+</section>
+
+<section id="results">
+  <h2><span class="secno" data-src="-">5</span>Results</h2>
+  <h3 id="accuracy"><span class="secno" data-src="-">5.1</span>Accuracy against CKKS depth</h3>
+  <p data-src="results/halo_native/eval_3seed_halo_native.json results/halo_native/SUMMARY.md"><code>eval_fhe.py</code>,
+  seeds 0-2: per seed, GSM8K 200, ARC-Challenge 250 and IFEval 100 items and 64 WikiText-103 windows, plus the fixed
+  fresh_eval_v1 (250 graded items, so its std is 0). Greedy decoding, reasoning off. Circuit rows run at alpha 1 with no
+  clamps. Composite is the mean of the four accuracies; we report mean ± sample std over seeds.</p>
+  <figure id="fig-accuracy">
+    <div class="jp-controls" role="tablist" data-label="Metric">{{PARETO_TABS}}</div>
+    <div class="legend"><span class="k1">Halo-native (this submission)</span><span class="k3">028bf61e (same recipe, custom loop)</span><span class="k2">Base model</span><span class="dash">Stock ops ± std</span><span class="hollow">one seed</span></div>
+    {{PARETO_PANES}}
+    <figcaption><span class="fig-label" data-src="-">Figure 1.</span>Accuracy against CKKS depth. Each point is one model
+    under one polynomial circuit, judged with no clamps, mean ± std over seeds. Dashed lines are stock (non-polynomial)
+    ops, which CKKS cannot evaluate. More levels means more of the network is polynomial: P3 has no exact op left. Hover
+    or focus a point for its values.</figcaption>
+  </figure>
+  <p>Under P3, with no exact op left, the trained model scores {{P3_COMPOSITE}} composite, {{P3_VS_BASE}} points over
+  the base model under the same circuit. Each circuit costs it {{CIRCUIT_COST}} composite points against its own stock
+  ops. {{PPL_TEXT}}</p>
+  <figure class="jp-table wide" id="tab-accuracy">
+    <figcaption><span class="fig-label" data-src="-">Table 3.</span>Accuracy (%) and WikiText-103 perplexity by model and
+    circuit, mean ± sample std over seeds. The submitted model's rows are in bold.</figcaption>
+    <div class="scroll">{{ACCURACY_TABLE}}</div>
+  </figure>
+
+  <h3 id="check4"><span class="secno" data-src="-">5.2</span><span data-src="results/halo_native/eval_3seed_halo_native.json">Halo check #4: stock ops within 3 points of base</span></h3>
+  <p data-src="results/halo_native/eval_3seed_halo_native.json">Post-training for the circuit must not damage the model on stock ops. Halo's check #4 asks that the trained model,
+  run with stock ops, stay within 3 points of base on every benchmark. {{CHECK4_TEXT}}</p>
+  <figure class="jp-table" id="tab-check4">
+    <figcaption data-src="results/halo_native/eval_3seed_halo_native.json"><span class="fig-label" data-src="-">Table 4.</span>Halo check #4, trained minus base with stock ops,
+    seeds 0-2. Gained and lost count paired items; <i>p</i> is a two-sided exact sign test.</figcaption>
+    <div class="scroll">{{CHECK4_TABLE}}</div>
+  </figure>
+  <p>{{IFEVAL_SCREEN}} <span data-src="results/final/IFEVAL_RECOVERY.md">Three recovery rounds on 028bf61e (checkpoint
+  soups, a 200-step instruction-following run, on-policy distillation) did not pass the pre-registered bar either.</span></p>
+
+  <h3 id="latency"><span class="secno" data-src="-">5.3</span>Encrypted latency, from one H100 to eight</h3>
+  <p data-src="results/ckks/halo_native_ckks_summary.json results/ckks/gpu_summary_final.json">We time one token through all {{N_LAYERS}} encrypted layers, with the periodic Mamba state refresh amortized at the measured
+  cadence. Speedups compare that refresh-included time against Day 1 on the same basis.</p>
+  <figure id="fig-latency">
+    <div class="legend"><span class="k1">Halo-native weights</span><span class="k3">Cheddar, earlier weights</span><span class="k4">HEonGPU</span><span class="hatched">{{BATCH_USERS}} users per ciphertext, per-user time</span></div>
+    <div class="chart-box">{{LATENCY_SVG}}</div>
+    <figcaption><span class="fig-label" data-src="-">Figure 2.</span>Seconds per encrypted token by verifier configuration
+    (log scale), Mamba state refresh amortized. The bold row is the submitted weights; the rest trace how the verifier
+    got there. Rows mix circuits, weights and chains (<a class="xref" href="#tab-latency">Table 5</a>).</figcaption>
+  </figure>
+  <figure class="jp-table wide" id="tab-latency">
+    <figcaption data-src="-"><span class="fig-label">Table 5.</span>Latency progression. “Chain” is the CKKS parameter
+    set and its estimated security; “vs Day 1” compares the refresh-included column.</figcaption>
+    <div class="scroll">{{LATENCY_TABLE}}</div>
+  </figure>
+  <p>{{LATENCY_TEXT}} <span data-src="results/ckks/HALO_NATIVE_CKKS_H100.md">The bootstraps are identical to the hundredth of a
+  millisecond; the extra time sits in the phases GPU 0 shares with its peers. Different 8× nodes ran the two receipts,
+  so the cause is inferred, not isolated.</span> <span data-src="-">Day 1 is a different, smaller circuit (P1c) summed per
+  layer, so the “vs Day 1” column mixes circuits, weights and chains.</span></p>
+
+  <h3 id="layers"><span class="secno" data-src="-">5.4</span>All {{N_LAYERS}} layers encrypted</h3>
+  <figure class="jp-table" id="tab-single">
+    <figcaption><span class="fig-label" data-src="-">Table 6.</span>One token of the submitted model through all {{N_LAYERS}}
+    layers, encrypted on {{GPUS}}× H100.</figcaption>
+    <div class="scroll">{{SINGLE_TOKEN_TABLE}}</div>
+  </figure>
+  <figure id="fig-layers">
+    <div class="legend"><span class="k1">Halo-native, {{GPUS}}× H100</span><span class="k3">028bf61e, {{GPUS}}× H100</span><span class="dashk">028bf61e, exact-arithmetic stand-in</span><span class="dash">per-block rule</span></div>
+    <div class="chart-box">{{LAYER_SVG}}</div>
+    <figcaption><span class="fig-label" data-src="-">Figure 3.</span>Relative L2 error of each decrypted layer output
+    against the PyTorch P3 reference (log scale). The 028bf61e lines show the same prompt on the earlier weights,
+    encrypted and in exact arithmetic. {{LAYER_FACTS}}</figcaption>
+  </figure>
+  <p>{{LAYER_TEXT}} <span data-src="results/ckks/FULL_42LAYER_H100.md results/ckks/P3_42LAYER_H100.md">On 028bf61e's
+  fixtures the exact-arithmetic stand-in meets the encrypted run on layers 39-41, so the final error is set by the
+  float32 reference and the polynomials, not by CKKS noise.</span> No Halo-native single-token stand-in was run.</p>
   {{NEXT_TOKEN}}
-  <details><summary>Table view</summary><div class="scroll">{{LAYER_TABLE}}</div></details>
-</section>
+  <details class="data wide">
+    <summary data-src="-">Per-layer data for Figure 3</summary>
+    <div class="scroll">{{LAYER_TABLE}}</div>
+  </details>
 
-<section id="time">
-  <h2>Where the time goes</h2>
-  <p class="lede">GPU 0 runs the bootstraps, activations, norms and attention; the other seven GPUs share the matrix-vector products and the Mamba scan.</p>
-  <div class="chart-box">{{TIME_SPLIT}}</div>
+  <h3 id="time"><span class="secno" data-src="-">5.5</span>Where the time goes</h3>
+  <p data-src="results/ckks/halo_native_ckks_summary.json">GPU 0 runs the bootstraps, activations, norms and attention; the other seven GPUs share the matrix-vector products
+  and the Mamba scan.</p>
+  <figure id="fig-time">
+    <div class="chart-box">{{TIME_SPLIT_SVG}}</div>
+    <figcaption data-src="results/ckks/halo_native_ckks_summary.json"><span class="fig-label" data-src="-">Figure 4.</span>Where GPU 0's time goes in one warm 8× H100 token.
+    {{TIME_SPLIT_NOTE}}</figcaption>
+  </figure>
+  <figure class="jp-table" id="tab-boots">
+    <figcaption><span class="fig-label" data-src="-">Table 7.</span>Bootstraps per token by block type.</figcaption>
+    <div class="scroll">{{BOOTS_TABLE}}</div>
+  </figure>
+
+  <h3 id="demo"><span class="secno" data-src="-">5.6</span>A live encrypted answer</h3>
+  <p>{{DEMO_INTRO}} The client decrypts only layer {{LAST_LAYER}}'s output and applies the final norm and <code>lm_head</code>.
+  Each step's decrypted next token is checked against the PyTorch run of the same circuit.</p>
+  <figure id="fig-transcript">
+    {{DEMO_TRANSCRIPT}}
+    <figcaption><span class="fig-label" data-src="-">Figure 5.</span>The encrypted decode transcript. Each generated
+    token was decrypted from the {{N_LAYERS}}-layer circuit on {{GPUS}}× H100; a green underline marks a top-1 match with PyTorch, a red
+    one a mismatch.</figcaption>
+  </figure>
+  <figure id="fig-demo">
+    <div class="jp-controls" role="tablist" data-label="View">{{DEMO_TABS}}</div>
+    <div class="legend"><span class="k1">{{GPUS}}× H100, encrypted</span><span class="dashk">exact-arithmetic stand-in, same fixtures</span></div>
+    {{DEMO_PANES}}
+    <figcaption><span class="fig-label" data-src="-">Figure 6.</span>Per-step error of the encrypted decode against
+    PyTorch, encrypted prefill then generation (log scale). Vertical lines mark encrypted SSM-state refreshes.</figcaption>
+  </figure>
+  <figure class="jp-table" id="tab-demo">
+    <figcaption><span class="fig-label" data-src="-">Table 8.</span>Encrypted decode, measured.</figcaption>
+    <div class="scroll">{{DEMO_TABLE}}</div>
+  </figure>
+  <p>{{DEMO_TEXT}}</p>
 </section>
 
 <section id="ablations">
-  <h2>Ablations and what comes next</h2>
-  <h3>Which op costs P3 its accuracy</h3>
-  <div class="scroll">{{GAP_TABLE}}</div>
-  <h3>Removing norms to remove bootstraps</h3>
-  <div class="scroll">{{NORMFREE_TABLE}}</div>
-  <h3>Security of the chain</h3>
-  {{SECURITY_TABLE}}
+  <h2><span class="secno" data-src="-">6</span>Ablations and negative results</h2>
+  <h4>Where the bootstraps go</h4>
+  <p>{{BOOT_TEXT}} <span data-src="results/final/NORMFREE_CODESIGN.md">They split into 149 refresh sites plus 21
+  corrections. 41 are block-input refreshes, because a soft norm needs more levels than the residual stream arrives with;
+  42 refresh and correct the gated product before each Mamba group norm; the rest serve activations and attention.</span></p>
+  <h4>Which op costs P3 its accuracy</h4>
+  <p>A leave-one-exact ablation on 028bf61e holds one op family exact under P3 and measures the share of the
+  P3-to-stock gap it closes. {{GAP_TEXT}}</p>
+  <figure class="jp-table" id="tab-gap">
+    <figcaption><span class="fig-label" data-src="-">Table 9.</span>Leave-one-exact ablation under P3.</figcaption>
+    <div class="scroll">{{GAP_TABLE}}</div>
+  </figure>
+  <h4>A selective decay polynomial</h4>
+  <p data-src="results/final/P3_SELECTIVE.md">An unclamped degree-15 <code>poly_selective</code> decay (a per-head
+  polynomial in the input-dependent step) recovers 74% of the ppl gap but only 45% of GSM8K+ARC, below its
+  pre-registered 50% gate. The pre-registered degree 7 was numerically unstable.</p>
+  <h4>Lower activation degrees</h4>
+  <p data-src="results/final/LOWDEG_ACT_PROBE.md">A per-neuron power-of-two rescale of <code>up_proj</code> rows and
+  <code>down_proj</code> columns leaves stock logits bit-identical and makes degree-31 ReLU² lossless zero-shot on all
+  17 MLPs, and degree-31 SiLU on 13 of 21 Mamba layers. It saves ciphertext products (a projected 1.16×) but no
+  bootstraps.</p>
+  <h4>Removing norms to remove bootstraps</h4>
+  <p data-src="results/final/NORMFREE_CODESIGN.md">A static (degree-0) norm costs no level, so its refresh disappears.
+  Static pre-block norms fail: zero-shot, every pre-norm family breaks the model, and 300 training steps did not save the
+  MLP pre-norms. A static norm passes a token's amplitude <i>r</i> through unchanged. ReLU² then grows it with
+  <i>r</i>² into the residual stream, which compounds layer to layer; Mamba's <i>y</i> = <i>C</i>(<i>Bx</i>) grows with
+  <i>r</i>³ until its group norm. A group norm instead feeds <code>out_proj</code>, which is linear in <i>r</i>
+  (inferred in the report). Static Mamba group norms survive on 20 of 21 Mamba layers (layer 0 stays soft), modeled at
+  170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and −3.6 ARC-C against 028bf61e under P3 (one
+  seed). Not yet run encrypted.</p>
+  <figure class="jp-table" id="tab-normfree">
+    <figcaption data-src="results/final/normfree_results.json"><span class="fig-label" data-src="-">Table 10.</span>Static norms, modeled bootstraps and latency on the
+    028bf61e 8× H100 receipt.</figcaption>
+    <div class="scroll">{{NORMFREE_TABLE}}</div>
+  </figure>
+  <h4>The memory wall</h4>
+  <p>Theodosian [<a class="xref" href="#ref-theodosian">5</a>] finds every CKKS bootstrapping kernel bound by GPU
+  global-memory bandwidth even with a large L2 cache. Our bootstraps run at {{BOOT_MS}} ms each and already take
+  {{BOOT_SHARE}} of the token, so the bigger lever is fewer bootstraps through co-design (static norms, cheaper decays)
+  rather than faster ones.</p>
+  <h4>A smaller scale factor</h4>
+  <p data-src="results/ckks/log35_probe_summary.json">A <code>log Δ = 35</code> chain estimates at 139.5 bits on the main
+  key, but its precision was not measured, so every receipt stays on <code>log Δ = 40</code>.</p>
 </section>
 
-<section id="provenance">
-  <h2>Data, decontamination and provenance</h2>
-  {{PROVENANCE}}
-  <h3>Disclosures</h3>
-  <ul class="caveats">{{DISCLOSURES}}</ul>
+<section id="related">
+  <h2><span class="secno" data-src="-">7</span>Related work</h2>
+  <p>Encrypted LLM inference so far takes the model as given and speeds up the cryptography. Cheddar [<a class="xref"
+  href="#ref-cheddar">1</a>] is a CUDA CKKS library; our verifier runs on it. Cerium [<a class="xref" href="#ref-cerium">2</a>]
+  is a multi-GPU CKKS compiler and runtime that reports BERT-Base and the first Llama-3-8B prefill under FHE. Odin
+  [<a class="xref" href="#ref-odin">3</a>] is an open-source GPU CKKS pipeline for Llama-3-8B. Cachemir [<a class="xref"
+  href="#ref-cachemir">4</a>] packs a growing KV cache for encrypted decoding.</p>
+  <p>Those systems evaluate a frozen model's nonlinearities with whatever approximations it tolerates. We change the
+  weights so that a cheap, fixed polynomial circuit stays accurate, on a hybrid architecture whose recurrence suits CKKS.
+  The closest model-side work, fine-tuning a Transformer under HE [<a class="xref" href="#ref-rho">6</a>], works on a
+  BERT-style model and replaces softmax attention with a Gaussian kernel. We keep the stock Nemotron architecture and its
+  state-dict keys. Numbers across these papers are not comparable to ours (models, phases, GPUs and parameters differ),
+  and the approaches compose.</p>
+</section>
+
+<section id="limitations">
+  <h2><span class="secno" data-src="-">8</span>Limitations and disclosures</h2>
+  <ul class="facts">{{DISCLOSURES}}</ul>
+  <p>Spend figures are list price; Modal job costs come from client wall time and are upper bounds.</p>
+  <figure class="jp-table" id="tab-security">
+    <figcaption><span class="fig-label" data-src="-">Table 11.</span>Estimated security of the CKKS chains.</figcaption>
+    <div class="scroll">{{SECURITY_TABLE}}</div>
+  </figure>
+</section>
+
+<section id="reproduce">
+  <h2><span class="secno" data-src="-">9</span>Reproducibility</h2>
+  <p data-src="-">Inside the Halo 1.3.1 image (<code>whitehalo shell -- &lt;command&gt;</code>), from a checkout of this branch:</p>
+<pre><code>G=competition/fhe_nemotron
+REV=3d9fb7e8e820020c27c9c151d4630aab616914b6   # mbdalpha/nemotron-3-nano-4b-fhe, Halo-native weights + circuits
+
+# The headline eval: P3 at seed 0 (repeat with --seed 1 and 2; --mode both adds stock ops)
+P3=$(python -c "from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='$REV'))")
+FHE_FUSED_CHEBYSHEV=1 python $G/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-fhe --revision $REV \
+  --seed 0 --mode fhe --fhe-config "$P3" --out /tmp/fhe_nemotron_eval/p3_s0.json
+
+# The training run (1x H200, about 2.9 h)
+python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron4b.yaml
+
+# Encrypted receipts (Modal, 8x H100): plans and commands in results/ckks/HALO_NATIVE_CKKS_H100.md
+# This paper
+python3 $G/writeup/build_dashboard.py                              # index.html
+python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the &lt;article&gt; only, for a blog</code></pre>
+  <figure class="jp-table" id="tab-pins">
+    <figcaption><span class="fig-label" data-src="-">Table 12.</span>Pinned models, data, circuits and code.</figcaption>
+    <div class="scroll">{{PINS_TABLE}}</div>
+  </figure>
+  <p>The page is generated by <code>competition/fhe_nemotron/writeup/build_dashboard.py</code> from these receipts; a
+  missing receipt or field fails the build, and so does a number in this text that its cited receipt does not contain.</p>
+  <ul class="sources">{{SOURCES}}</ul>
+</section>
+
+<section id="platforms">
+  <h2><span class="secno" data-src="-">10</span>Platforms used</h2>
+  <figure class="jp-table wide" id="tab-platforms">
+    <figcaption><span class="fig-label" data-src="-">Table 13.</span>Where each part ran and what it cost.</figcaption>
+    <div class="scroll"><table>
+      <thead><tr><th>Platform</th><th>What ran there</th><th>Spend</th><th>Source</th></tr></thead>
+      <tbody>
+        <tr data-src="results/gate/modal_ledger.jsonl"><td><strong>Modal</strong></td><td>Gate experiments, the first full training run (028bf61e), every 3-seed eval of 028bf61e and base, IFEval recovery, ablations (one GPU container at a time)</td><td>{{MODAL_LEDGER}}</td><td><code>results/gate/modal_ledger.jsonl</code></td></tr>
+        <tr data-src="results/ckks/overnight_summary_h100.json"><td><strong>Modal</strong></td><td>Every CKKS verifier receipt: HEonGPU and Cheddar on 1× H100, the 8× H100 receipts, the 8-user batch, the encrypted decode and the Halo-native receipts</td><td>Halo-native {{CKKS_SPEND}}; <span data-src="results/ckks/OVERNIGHT_SPEED_H100.md results/ckks/TURBO_H100.md results/ckks/DEMO_V2_H100.md results/ckks/MULTITOKEN_DEMO_H100.md results/ckks/FINAL_PUSH_PHASE1.md">overnight $22.70, Turbo $19.60, encrypted decode $7.61, multi-token $4.54, final push $4.35</span></td><td><code>results/ckks/*.md</code></td></tr>
+        <tr><td><strong>Nebius Token Factory</strong></td><td>Teacher answers for the corpus, and prompt authoring</td><td>{{NEBIUS_SPEND}}</td><td><code>results/data/nebius_receipt.json</code></td></tr>
+        <tr data-src="results/halo_native/SUMMARY.md results/halo_native/FULL_RUN_REPORT.md"><td><strong>Hugging Face (Hub, Jobs)</strong></td><td>The Halo-native run in the stock Halo 1.3.1 image on 1× H200; private model and dataset repos until release</td><td>smoke $1.18, training $14.67, calibration and 3-seed eval $8.53, two failed starts $0.02 and $0.16</td><td><code>results/halo_native/</code></td></tr>
+        <tr data-src="-"><td><strong>NVIDIA Brev</strong></td><td>Backup GPU platform. An 8× H100 run kit was written but not used; no receipt in this paper ran on Brev</td><td>none</td><td>branch <code>fhe/ws5-brev-scale</code></td></tr>
+        <tr><td>Baseten, Daytona</td><td>Probed as training backends. Baseten training was not usable and Daytona had no GPU credits; nothing ran</td><td>none</td><td><code>results/final/normfree_results.json</code></td></tr>
+      </tbody>
+    </table></div>
+  </figure>
+  <p class="jp-ack">Coding agents: Claude Code (<code>claude-opus-5-5</code>), Antigravity (<code>gemini-4-neon</code>) and
+  Codex (<code>gpt-6.3-astra</code>).</p>
+</section>
+
+<section id="references">
+  <h2>Third-party materials and references</h2>
+  <h4>Models, datasets and code</h4>
+  <ul data-src="-">
+    <li>Model: <code>nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16</code> @ <code>dfaf35de</code> (NVIDIA Nemotron Open Model License).</li>
+    <li>Teacher-answer models on Nebius: <code>openai/gpt-oss-120b</code>, <code>nvidia/nemotron-3-super-120b-a12b</code>,
+    <code>nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B</code>; prompt authoring <code>Qwen/Qwen3-30B-A3B-Instruct-2507</code>.</li>
+    <li>Replay data: <code>HuggingFaceTB/smoltalk2</code> (SFT <code>*_no_think</code> splits), <code>HuggingFaceFW/fineweb-edu</code>
+    (<code>sample-10BT</code>), <code>HuggingFaceFW/fineweb-2</code>, <code>wikimedia/wikipedia</code> (<code>20231101.en</code>),
+    <code>Salesforce/wikitext</code> (<code>wikitext-103-raw-v1</code>, train).</li>
+    <li>Eval data: <code>openai/gsm8k</code> @ <code>740312ad</code>, <code>allenai/ai2_arc</code> (ARC-Challenge) @
+    <code>210d026f</code>, IFEval, <code>Salesforce/wikitext</code> test @ <code>b08601e0</code>, and our pre-registered
+    <code>fresh_eval_v1</code> (<code>eval_data_prereg/</code>).</li>
+    <li>Code: Cheddar <code>{{CHEDDAR_COMMIT}}</code> (MIT) with our verifier adapter, HEonGPU <code>{{HEONGPU_COMMIT}}</code>,
+    lattice-estimator <code>{{ESTIMATOR_COMMIT}}</code>, Halo <code>{{HALO_BASE_COMMIT}}</code>.</li>
+  </ul>
+  <h4>References</h4>
+  <ol class="refs" data-src="-">
+    <li id="ref-cheddar">Choi, Kim and Ahn. Cheddar, a CUDA CKKS library. arXiv:2407.13055.</li>
+    <li id="ref-cerium">Jayashankar et al. Cerium, a multi-GPU CKKS compiler and runtime. SOSP 2026. arXiv:2512.11269.</li>
+    <li id="ref-odin">Odin, an open-source GPU CKKS pipeline for Llama-3-8B. arXiv:2609.12378.</li>
+    <li id="ref-cachemir">Yu et al. Cachemir, KV-cache packing for encrypted decoding. IEEE S&amp;P 2027. arXiv:2602.11470.</li>
+    <li id="ref-theodosian">Choi et al. Theodosian. ISPASS 2026. arXiv:2512.18345.</li>
+    <li id="ref-rho">Rho et al. Fine-tuning a Transformer under homomorphic encryption. ICLR 2025. arXiv:2410.02486.</li>
+  </ol>
 </section>
 
 <footer>
-  <p>Built by <code>competition/fhe_nemotron/writeup/build_dashboard.py</code> from:</p>
-  <ul class="sources">{{SOURCES}}</ul>
+  <p>Generated from the receipts in <code>competition/fhe_nemotron/results/</code>. Self-contained: no fonts, scripts or
+  data load from the network.</p>
 </footer>
-</main>
-<div id="tip" hidden></div>
-<script id="dashboard-data" type="application/json">{{DATA_JSON}}</script>
+
+<div class="jp-tip" hidden></div>
+<script type="application/json" class="jp-data">{{DATA_JSON}}</script>
 <script>
 (function () {
-  document.querySelectorAll(".tabs").forEach(function (tabs) {
-    tabs.addEventListener("click", function (e) {
+  var root = document.currentScript.closest(".journal-paper");
+  root.querySelectorAll(".jp-controls").forEach(function (controls) {
+    controls.addEventListener("click", function (e) {
       var btn = e.target.closest("button[data-pane]");
       if (!btn) return;
-      tabs.querySelectorAll("button").forEach(function (b) {
+      controls.querySelectorAll("button").forEach(function (b) {
         var on = b === btn;
         b.setAttribute("aria-selected", on ? "true" : "false");
-        document.getElementById(b.dataset.pane).hidden = !on;
+        root.querySelector("#" + b.dataset.pane).hidden = !on;
       });
     });
   });
-  var tip = document.getElementById("tip");
-  document.querySelectorAll(".mark > title").forEach(function (t) {
+  var tip = root.querySelector(".jp-tip");
+  root.querySelectorAll(".mark > title").forEach(function (t) {
     t.parentNode.setAttribute("data-tip", t.textContent);
     t.remove();
   });
+  function markOf(target) {
+    var mark = target && target.closest && target.closest(".mark");
+    return mark && root.contains(mark) ? mark : null;
+  }
   function show(mark, x, y) {
     tip.textContent = mark.getAttribute("data-tip");
     tip.hidden = false;
@@ -218,17 +697,19 @@ footer { margin-top: 24px; font-size: 12.5px; color: var(--muted); }
     tip.style.top = Math.max(8, y - h - 12) + "px";
   }
   document.addEventListener("pointermove", function (e) {
-    var mark = e.target.closest && e.target.closest(".mark");
+    var mark = markOf(e.target);
     if (mark) show(mark, e.clientX, e.clientY); else tip.hidden = true;
   });
-  document.addEventListener("focusin", function (e) {
-    var mark = e.target.closest && e.target.closest(".mark");
+  root.addEventListener("focusin", function (e) {
+    var mark = markOf(e.target);
     if (!mark) { tip.hidden = true; return; }
     var r = mark.getBoundingClientRect();
     show(mark, r.left + r.width / 2, r.top);
   });
-  document.addEventListener("focusout", function () { tip.hidden = true; });
+  root.addEventListener("focusout", function () { tip.hidden = true; });
 })();
 </script>
+</article>
+<!-- journal-paper:end -->
 </body>
 </html>

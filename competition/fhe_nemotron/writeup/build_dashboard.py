@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
-"""Build the standalone results dashboard (writeup/index.html) from the measured receipts in results/.
+"""Build the writeup paper (writeup/index.html) from the measured receipts in results/.
 
 Every number on the page is read from a receipt at build time; a missing receipt or field fails the build. Receipts
-may be gzipped (``*.json.gz``). The page is one self-contained HTML file: server-rendered SVG charts, inline CSS and
-JS, no network requests.
+may be gzipped (``*.json.gz``) or JSON Lines (``*.jsonl``). Prose numbers written into template.html must sit inside an
+element whose ``data-src`` names the results files that contain them, and the build fails on any that do not
+(``check_cited_numbers``). The page is one self-contained HTML file: server-rendered SVG charts, inline CSS and JS,
+no network requests.
 
-    python3 competition/fhe_nemotron/writeup/build_dashboard.py [--out PATH] [--export-json PATH]
+The paper is one ``<article class="journal-paper">`` element that carries its own scoped ``<style>`` and ``<script>``.
+``--fragment PATH`` also writes that element alone, ready to paste into a blog post.
+
+    python3 competition/fhe_nemotron/writeup/build_dashboard.py [--out PATH] [--fragment PATH] [--export-json PATH]
 """
 
 from __future__ import annotations
@@ -21,6 +26,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable
+from html.parser import HTMLParser
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -57,6 +63,8 @@ RECEIPTS = {
     "manifest": "results/data/corpus_manifest.json",
     "dedup": "results/data/dedup_report.json",
     "nebius": "results/data/nebius_receipt.json",
+    # Spend: one line per Modal training and eval job.
+    "ledger": "results/gate/modal_ledger.jsonl",
 }
 # (label, file relative to the repo root, assignment whose quoted value is the pin)
 SOURCE_PINS = [
@@ -106,6 +114,13 @@ def _read(path: Path) -> bytes:
     return gzip.decompress(raw) if path.suffix == ".gz" else raw
 
 
+def _parse(path: Path) -> Any:
+    raw = _read(path)
+    if path.suffix == ".jsonl":
+        return [json.loads(line) for line in raw.splitlines() if line.strip()]
+    return json.loads(raw)
+
+
 def load_receipts(package_dir: Path) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Read every receipt the page needs; raises FileNotFoundError naming the first one missing."""
     data, sources = {}, []
@@ -113,7 +128,7 @@ def load_receipts(package_dir: Path) -> tuple[dict[str, Any], list[dict[str, str
         path = package_dir / rel
         if not path.is_file():
             raise FileNotFoundError(f"receipt {rel} is missing under {package_dir}; rerun the job that writes it")
-        data[key] = json.loads(_read(path))
+        data[key] = _parse(path)
         sources.append(
             {"path": f"competition/fhe_nemotron/{rel}", "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         )
@@ -148,8 +163,8 @@ def _pm(mean: float | None, std: float | None, digits: int = 1) -> str:
     return _fmt(mean, digits) if std is None else f"{_fmt(mean, digits)} ± {_fmt(std, digits)}"
 
 
-def _sci(value: float) -> str:
-    mantissa, exponent = f"{value:.1e}".split("e")
+def _sci(value: float, digits: int = 1) -> str:
+    mantissa, exponent = f"{value:.{digits}e}".split("e")
     return f"{mantissa}e{int(exponent)}"
 
 
@@ -238,6 +253,8 @@ def resolve_arms(evaluation: dict[str, Any]) -> list[dict[str, Any]]:
                 "label": arm["label"],
                 "circuit": None if mode == "stock" else mode,
                 "seeds": arm["seeds"],
+                # Seeds whose perplexity is finite; a non-finite window leaves a seed's perplexity undefined.
+                "ppl_seeds": [int(s) for s, v in arm["per_seed"]["wikitext103_ppl"].items() if v is not None],
                 "mean": arm["mean"],
                 "std": arm["std"],
                 "levels": arm["ckks_levels"],
@@ -312,7 +329,7 @@ def render_pareto_svg(arms: list[dict[str, Any]], metric: str) -> str:
     for p in points:
         mean, std = p["mean"][metric], p["std"].get(metric)
         cx, cy = x(p["levels"]) + dodge[p["series"]], y(mean)
-        n = len(p["seeds"])
+        n = len(p["ppl_seeds"] if metric == "wikitext103_ppl" else p["seeds"])
         windows = sum(p["nonfinite_windows"].values())
         tip = _tip(
             p["label"],
@@ -340,12 +357,19 @@ def render_pareto_svg(arms: list[dict[str, Any]], metric: str) -> str:
     return "".join(out)
 
 
+def _accuracy_cell(arm: dict[str, Any], metric: str) -> str:
+    value = _pm(arm["mean"].get(metric), arm["std"].get(metric), 2)
+    if metric == "wikitext103_ppl" and arm["mean"].get(metric) is not None and arm["ppl_seeds"] != arm["seeds"]:
+        value += f" (seed{'s' if len(arm['ppl_seeds']) > 1 else ''} {','.join(map(str, arm['ppl_seeds']))})"
+    return f'<td class="num">{value}</td>'
+
+
 def render_accuracy_table(arms: list[dict[str, Any]]) -> str:
     head = "".join(f'<th class="num">{_esc(METRICS[m][0])}</th>' for m in METRICS)
     body = "".join(
         f"{_row_open(a['series'] == 'halo')}<td>{_esc(a['label'])}</td>"
         f'<td>{",".join(map(str, a["seeds"]))}</td><td class="num">{a["levels"] or "-"}</td>'
-        + "".join(f'<td class="num">{_pm(a["mean"].get(m), a["std"].get(m), 2)}</td>' for m in METRICS)
+        + "".join(_accuracy_cell(a, m) for m in METRICS)
         + "</tr>"
         for a in arms
     )
@@ -720,14 +744,11 @@ def render_next_token(data: dict[str, Any]) -> str:
     toks = "".join(
         f"<code>{_esc(repr(t)[1:-1] if t.strip() else '(space)')}</code>" for t in nt["top5"]["decrypted_tokens"]
     )
-    final = data["ckks"]["single_token_8x_h100"]["final_layer_errors"]
     return (
         '<ul class="facts">'
         f"<li>Decrypted top-5, in order: {toks}</li>"
         f"<li>PyTorch P3 chain: {'the same five, same order' if nt['top5']['same_order'] else 'different order'}. "
-        f"Its top-1 margin is {nt['top1_logit_margin_pytorch']:.3f} logits.</li>"
-        f"<li>KL(PyTorch ‖ decrypted) = {_sci(nt['kl_pytorch_to_decrypted'])}. Layer 41 rel L2 {_sci(final['relative_l2_error'])} "
-        f"on a residual stream of max abs {final['ref_max_abs']:.0f}.</li></ul>"
+        f"Its top-1 margin is {nt['top1_logit_margin_pytorch']:.3f} logits.</li></ul>"
     )
 
 
@@ -810,28 +831,82 @@ def render_demo_svg(rows: list[dict[str, Any]], metric: str) -> str:
     return "".join(out)
 
 
-def render_demo_facts(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
-    demo = data["ckks"]["demo2_8x_h100"]
+def render_demo_transcript(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    """The prompt, then each generated token as decrypted, underlined by whether it matches PyTorch's top-1."""
     gen = "".join(
         f'<span class="{"ok" if r["top1"] else "bad"}">{_esc(r["token"])}</span>'
         for r in rows
         if r["phase"] != "prefill"
     )
-    return (
-        f'<blockquote class="prompt">{_esc(demo["prompt"])}</blockquote>'
-        f'<p class="decoded">{gen}</p>'
-        '<ul class="facts">'
-        f"<li>Top-1 match: prefill {demo['prefill_match']}, generated {demo['gen_match']}, total {demo['total_match']}. "
-        f"Top-5 in the same order: {demo['top5_same_order']}.</li>"
-        f"<li>{demo['chat_tokens']} chat tokens: the client encrypts the state of the {demo['public_prefix']} public "
-        "chat-template tokens; every other token goes through the 42-layer circuit encrypted.</li>"
-        f"<li>{demo['refreshes']} encrypted SSM-state refreshes, {demo['mean_state_refresh_s']:.2f} s each on 8 GPUs. "
-        f"{demo['mean_s_per_token']:.3f} s/token over all {demo['steps']} steps, refreshes included.</li>"
-        f"<li>Median KL {_sci(demo['median_kl'])}, max {_sci(demo['max_kl'])} at step {demo['argmax_kl_step']}. "
-        f"Smallest PyTorch top-1 margin {demo['min_pytorch_top1_margin']:.3f}.</li>"
-        f"<li>Refresh ranges come from the {demo['refresh_ranges']['source']} prompts, not the test prompt, with a "
-        f"{demo['refresh_ranges']['margin']}× margin. The test prompt's largest value reached "
-        f"{demo['refresh_ranges']['largest_trajectory_over_calibration']:.2f}× its calibration maximum.</li></ul>"
+    prompt = _esc(data["ckks"]["demo2_8x_h100"]["prompt"])
+    return f'<blockquote class="prompt">{prompt}</blockquote><p class="decoded">{gen}</p>'
+
+
+def _measured_table(rows: list[tuple[str, str]]) -> str:
+    body = "".join(f'<tr><td>{label}</td><td class="num">{value}</td></tr>' for label, value in rows)
+    return f'<table><thead><tr><th></th><th class="num">measured</th></tr></thead><tbody>{body}</tbody></table>'
+
+
+def render_demo_table(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    demo, gpus = data["ckks"]["demo2_8x_h100"], data["ckks"]["single_token_8x_h100"]["gpus"]
+    tight = min(rows, key=lambda r: r["margin"])
+    ranges = demo["refresh_ranges"]
+    return _measured_table(
+        [
+            (
+                "Top-1 match: prefill / generated / total",
+                f"{demo['prefill_match']} / {demo['gen_match']} / <strong>{demo['total_match']}</strong>",
+            ),
+            ("Top-5 in the same order", f"<strong>{demo['top5_same_order']}</strong>"),
+            (
+                "SSM-state refreshes under encryption",
+                f"{demo['refreshes']}, {demo['mean_state_refresh_s']:.2f} s each on {gpus} GPUs",
+            ),
+            (
+                "Mean step, refreshes included",
+                f"{demo['mean_s_per_token']:.3f} s/token ({demo['mean_tok_per_s']:.3f} tok/s)",
+            ),
+            (
+                "KL, PyTorch to decrypted: median / max",
+                f"{_sci(demo['median_kl'])} / {_sci(demo['max_kl'], 2)} (step {demo['argmax_kl_step']})",
+            ),
+            (
+                "Smallest PyTorch top-1 margin",
+                f"{demo['min_pytorch_top1_margin']:.3f} (step {tight['step']}), decrypted "
+                + ("correctly" if tight["top1"] else "wrongly"),
+            ),
+            (
+                "Refresh ranges",
+                f"from the {_esc(ranges['source'])} prompts with a {ranges['margin']}× margin; the test prompt peaks at "
+                f"{ranges['largest_trajectory_over_calibration']:.2f}× the calibration maximum",
+            ),
+        ]
+    )
+
+
+def render_demo_intro(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    demo, gpus = data["ckks"]["demo2_8x_h100"], data["ckks"]["single_token_8x_h100"]["gpus"]
+    prefill = sum(r["phase"] == "prefill" for r in rows)
+    return _esc(
+        f"The submitted model answers a word problem under encryption on {gpus}× H100: {prefill} encrypted prefill "
+        f"steps, then {len(rows) - prefill} generated tokens, with the SSM state refreshed under encryption every "
+        f"{_cheddar_tokens_per_refresh(data['demo'])} steps. Of the {demo['chat_tokens']} chat tokens, the client "
+        f"encrypts the state of the {demo['public_prefix']} public chat-template tokens; the other "
+        f"{demo['chat_tokens'] - demo['public_prefix']} go through the circuit encrypted."
+    )
+
+
+def render_demo_text(data: dict[str, Any]) -> str:
+    demo, standin = data["ckks"]["demo2_8x_h100"], data["ckks"]["demo2_plaintext_standin"]
+    same = demo["decrypted_text"] == demo["pytorch_p3_chain_text"] == demo["circuit_student_text"]
+    return _esc(
+        f"The plaintext stand-in of the same verifier matched {standin['total_match']} first, with max KL "
+        f"{_sci(standin['max_kl'])}. The decrypted text "
+        + (
+            "equals the PyTorch P3 chain's and the HF-generate P3 student's word for word."
+            if same
+            else "differs from the PyTorch P3 chain's or the HF-generate P3 student's."
+        )
     )
 
 
@@ -839,7 +914,8 @@ def render_demo_facts(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
 # Where the time goes, ablations, security
 
 
-def render_time_split(data: dict[str, Any], layers: list[dict[str, Any]]) -> str:
+def render_time_split(data: dict[str, Any], layers: list[dict[str, Any]]) -> tuple[str, str, str]:
+    """GPU 0's warm-token phases as one stacked bar (with legend), its caption note, and bootstraps per block type."""
     st = data["ckks"]["single_token_8x_h100"]
     wall = st["gpu0_wall_s"]
     parts = [
@@ -872,10 +948,11 @@ def render_time_split(data: dict[str, Any], layers: list[dict[str, Any]]) -> str
         + "".join(f'<span class="{k}">{_esc(label)}</span>' for label, _, _, k in parts)
         + "</div>"
     )
-    boots = Counter()
-    for r in layers:
-        boots[r["type"]] += r["bootstraps"]
-    counts = Counter(r["type"] for r in layers)
+    note = (
+        f"{st['bootstraps']} bootstraps per token at {st['bootstrap_ms_mean']:.2f} ms each: "
+        f"{st['bootstrap_device_s']:.2f} s, all on GPU 0."
+    )
+    boots, counts = _bootstraps_by_type(layers), Counter(r["type"] for r in layers)
     rows = "".join(
         f'<tr><td>{t}</td><td class="num">{counts[t]}</td><td class="num">{boots[t]}</td>'
         f'<td class="num">{boots[t] / counts[t]:.1f}</td></tr>'
@@ -883,18 +960,71 @@ def render_time_split(data: dict[str, Any], layers: list[dict[str, Any]]) -> str
     )
     table = (
         '<table><thead><tr><th>Block type</th><th class="num">layers</th><th class="num">bootstraps</th>'
-        f'<th class="num">per layer</th></tr></thead><tbody>{rows}<tr><th>total</th><td class="num">{len(layers)}</td>'
-        f'<td class="num">{sum(boots.values())}</td><td class="num">-</td></tr></tbody></table>'
+        f'<th class="num">per layer</th></tr></thead><tbody>{rows}<tr class="total"><th>total</th>'
+        f'<td class="num">{len(layers)}</td><td class="num">{sum(boots.values())}</td><td class="num">-</td></tr>'
+        "</tbody></table>"
     )
-    return (
-        "".join(out)
-        + (
-            f'<p class="note">{st["bootstraps"]} bootstraps per token at {st["bootstrap_ms_mean"]:.2f} ms each: '
-            f"{st['bootstrap_device_s']:.2f} s, all on GPU 0.</p>"
-        )
-        + table
+    return "".join(out), _esc(note), table
+
+
+def _bootstraps_by_type(layers: list[dict[str, Any]]) -> Counter:
+    boots: Counter = Counter()
+    for r in layers:
+        boots[r["type"]] += r["bootstraps"]
+    return boots
+
+
+def render_boot_text(data: dict[str, Any], layers: list[dict[str, Any]]) -> str:
+    st, boots = data["ckks"]["single_token_8x_h100"], _bootstraps_by_type(layers)
+    return _esc(
+        f"Each token runs {st['bootstraps']} bootstraps: Mamba blocks {boots['mamba']}, MLP blocks {boots['mlp']} and "
+        f"attention blocks {boots['attention']}. They take {st['bootstrap_device_s']:.2f} of the "
+        f"{st['warm_s_per_token']:.2f} s, all on GPU 0."
     )
 
+
+def render_single_token_table(data: dict[str, Any], layers: list[dict[str, Any]]) -> str:
+    st, nt = data["ckks"]["single_token_8x_h100"], data["run42"]["stack"]["next_token"]
+    last = layers[-1]
+    top1 = nt["top5"]["decrypted_tokens"][0]
+    order = "in the same order as" if nt["top5"]["same_order"] else "in a different order from"
+    return _measured_table(
+        [
+            (
+                f"One warm token, {len(layers)} layers, {st['gpus']}× H100",
+                f"{st['warm_s_per_token']:.3f} s (cold {st['cold_s_per_token']:.3f} s)",
+            ),
+            (
+                f"SSM state refresh ({st['state_refresh_bootstraps']} bootstraps over {st['gpus']} GPUs), every "
+                f"{_cheddar_tokens_per_refresh(data['demo'])} tokens",
+                f"{st['state_refresh_s']:.3f} s",
+            ),
+            (
+                "Bootstraps per token",
+                f"{st['bootstraps']} × {st['bootstrap_ms_mean']:.2f} ms = {st['bootstrap_device_s']:.3f} s, all on GPU 0",
+            ),
+            (
+                f"Layers passing the per-block rule (max abs or rel L2 below {_sci(data['run42']['tolerance_max_abs'])})",
+                f"{st['layers_passed']} of {st['layers']}",
+            ),
+            (
+                f"Layer-{last['layer']} rel L2",
+                f"{_sci(last['rel_l2'], 2)} (028bf61e's exact-arithmetic stand-in, same prompt: "
+                f"{_sci(last['exact028_rel_l2'], 2)})",
+            ),
+            ("Next token", f"<code>{_esc(repr(top1)[1:-1])}</code>, top-5 {order} PyTorch"),
+            ("KL, PyTorch to decrypted", _sci(nt["kl_pytorch_to_decrypted"])),
+        ]
+    )
+
+
+def render_layer_text(data: dict[str, Any], layers: list[dict[str, Any]]) -> str:
+    spread = data["ckks"]["single_token_8x_h100"]["per_layer_rel_l2"]
+    final = data["ckks"]["single_token_8x_h100"]["final_layer_errors"]
+    return _esc(
+        f"The error does not compound: rel L2 stays between {_sci(spread['min'])} and {_sci(spread['max'])} across all "
+        f"{len(layers)} layers while the residual stream grows to a max abs of {final['ref_max_abs']:.0f}."
+    )
 
 def render_gap_table(gap: dict[str, Any]) -> str:
     arms = gap["arms"]
@@ -979,19 +1109,19 @@ def render_security_table(data: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Tiles, provenance, disclosures
-
-
-def _tile(label: str, value: str, detail: str, status: str = "", lead: bool = False) -> str:
-    badge = f'<span class="badge {status}">{"pass" if status == "good" else "miss"}</span>' if status else ""
-    return (
-        f'<div class="tile{" lead" if lead else ""}"><div class="tile-label">{_esc(label)}{badge}</div>'
-        f'<div class="tile-value">{_esc(value)}</div><div class="tile-detail">{_esc(detail)}</div></div>'
-    )
+# Abstract, results prose, corpus, pins, spend
 
 
 def _arm(arms: list[dict[str, Any]], name: str) -> dict[str, Any]:
     return next(a for a in arms if a["arm"] == name)
+
+
+def _signed(value: float, digits: int = 1) -> str:
+    return f"{value:+.{digits}f}".replace("-", "−")
+
+
+def _listed(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def _base_p3_text(base_p3: dict[str, Any], metric: str) -> str:
@@ -1001,69 +1131,133 @@ def _base_p3_text(base_p3: dict[str, Any], metric: str) -> str:
     return f"{_pm(base_p3['mean'][metric], base_p3['std'][metric])} (seeds {seeds})"
 
 
-def render_kpis(data: dict[str, Any], arms: list[dict[str, Any]], latency: list[dict[str, Any]]) -> str:
-    metric = "composite_fhe_accuracy"
-    p3, base_p3 = _arm(arms, "halo_p3"), _arm(arms, "base_p3")
-    st, demo = data["ckks"]["single_token_8x_h100"], data["ckks"]["demo2_8x_h100"]
-    halo = next(r for r in latency if r["key"] == "halo_8x")
-    batch = next(r for r in latency if r["key"] == "b8_8x")
-    lanes = data["speed"]["batched"]["overnight_8x_h100_b8_d8"]
-    lanes_ok = lanes["all_lanes_top1_agree"] and lanes["all_lanes_top5_same_order"]
-    check = data["eval"]["halo_check_4"]
-    misses = [
-        f"{METRICS[m][0]} {v['mean_delta']:+.1f} ± {v['std_delta']:.1f} (p = {v['sign_test_p']:.3f})"
+def _check4_misses(check: dict[str, Any]) -> list[str]:
+    return [
+        f"{METRICS[m][0]}, at {_signed(v['mean_delta'])} ± {v['std_delta']:.1f} points (p = {v['sign_test_p']:.3f})"
         for m, v in check.items()
         if not v["passes_3pt"]
     ]
-    screen = data["eval"]["ifeval_screen"]["arms"]["halo_native"]["all"]
-    dedup, manifest = data["dedup"], data["manifest"]
-    return "".join(
-        [
-            _tile(
-                "Composite, all 42 layers polynomial (P3)",
-                _pm(p3["mean"][metric], p3["std"][metric]),
-                f"Base under P3: {_base_p3_text(base_p3, metric)}, "
-                f"{p3['mean'][metric] - base_p3['mean'][metric]:+.1f} pts. Seeds {','.join(map(str, p3['seeds']))}.",
-                lead=True,
-            ),
-            _tile(
-                f"Encrypted, {halo['gpus']}× H100, ≤{_security_bits(data['sec_main']):.1f}-bit",
-                f"{st['warm_s_per_token']:.2f} s/token",
-                f"{st['warm_s_per_token_with_refresh']:.2f} s with state refresh: {halo['speedup']:.1f}× Day 1's "
-                f"{latency[0]['s']:.1f} s on the same basis. Top-5 = PyTorch, KL {_sci(st['next_token']['kl_pytorch_to_decrypted'])}.",
-                lead=True,
-            ),
-            _tile(
-                "Live encrypted decode (Demo v2)",
-                f"{demo['total_match']} top-1",
-                f"{demo['top5_same_order']} top-5 in order; {demo['prefill_match'].split('/')[0]} prefill + "
-                f"{demo['gen_match'].split('/')[0]} generated, {demo['refreshes']} refreshes, {demo['mean_s_per_token']:.3f} s/token.",
-                lead=True,
-            ),
-            _tile(
-                f"{batch['users']} users per ciphertext",
-                f"{batch['online_s']:.3f} s/token",
-                f"{1 / batch['online_s']:.3f} tok/s aggregate on {batch['gpus']}× H100 ({batch['s']:.3f} s with refresh). "
-                + (
-                    "Every lane decrypts its own top-1 with the top-5 in order. "
-                    if lanes_ok
-                    else "Not every lane matched. "
-                )
-                + f"{batch['weights']} weights.",
-            ),
-            _tile(
-                "Halo check #4: stock ops within 3 pts of base",
-                f"{len(check) - len(misses)} of {len(check)} tasks",
-                ("Misses: " + "; ".join(misses) + ". " if misses else "")
-                + f"All {screen['n']} IFEval items: {screen['delta_vs_base']:+.1f} (p = {screen['sign_test_p']:.2f}).",
-                "bad" if misses else "good",
-            ),
-            _tile(
-                "Distillation corpus",
-                f"{manifest['total_rows']:,} rows",
-                f"{dedup['final_overlaps_total']} exact / 13-gram / Jaccard overlaps with the eval sets after decontamination.",
-            ),
-        ]
+
+
+def _check4_verdict(check: dict[str, Any]) -> str:
+    misses = _check4_misses(check)
+    return f"holds on {len(check) - len(misses)} of {len(check)} tasks" + (
+        f" and fails on {_listed(misses)}" if misses else ""
+    )
+
+
+def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], latency: list[dict[str, Any]]) -> str:
+    metric = "composite_fhe_accuracy"
+    p3, base_p3, base_stock = _arm(arms, "halo_p3"), _arm(arms, "base_p3"), _arm(arms, "base_stock")
+    paired = data["eval"]["paired"]["halo_p3_vs_base_p3"]["metrics"][metric]
+    st, demo = data["ckks"]["single_token_8x_h100"], data["ckks"]["demo2_8x_h100"]
+    nt = data["run42"]["stack"]["next_token"]
+    halo = next(r for r in latency if r["key"] == "halo_8x")
+    top5 = "matches the PyTorch reference in order" if nt["top5"]["same_order"] else "differs from the PyTorch reference"
+    return _esc(
+        "CKKS homomorphic encryption evaluates only additions and multiplications, so a language model runs encrypted "
+        "only if every nonlinear op is a fixed polynomial. Substituting such polynomials into "
+        f"{data['eval']['reference']['base']['id']} drops its composite accuracy from "
+        f"{_pm(base_stock['mean'][metric], base_stock['std'][metric])} with stock ops to "
+        f"{_base_p3_text(base_p3, metric)} under the all-polynomial circuit P3. We post-train the model inside Halo, with "
+        "Halo's own distillation trainer, to stay accurate as that circuit. Under P3 "
+        f"({p3['levels']} CKKS levels per token) it scores {_pm(p3['mean'][metric], p3['std'][metric])} composite over "
+        f"seeds {','.join(map(str, p3['seeds']))}, {_signed(paired['mean_delta'])} ± {paired['std_delta']:.1f} points "
+        f"over the base model under the same circuit. Encrypted on {st['gpus']}× H100 at an estimated "
+        f"≤{_security_bits(data['sec_main']):.1f}-bit security, one token through all {st['layers']} layers takes "
+        f"{st['warm_s_per_token']:.2f} s/token ({st['warm_s_per_token_with_refresh']:.2f} s with the Mamba state "
+        f"refresh amortized, {halo['speedup']:.1f}× our first measurement on the same basis), and the decrypted top-5 "
+        f"{top5} at KL {_sci(nt['kl_pytorch_to_decrypted'])}. A live encrypted decode of {demo['steps']} steps "
+        f"matches PyTorch on top-1 at {demo['total_match']} and on top-5 order at {demo['top5_same_order']}. Halo check "
+        f"#4, stock ops within 3 points of base, {_check4_verdict(data['eval']['halo_check_4'])}."
+    )
+
+
+def render_check4_table(check: dict[str, Any]) -> str:
+    rows = []
+    for m, v in check.items():
+        delta = _signed(v["mean_delta"]) + (f" ± {v['std_delta']:.1f}" if v["std_delta"] else "")
+        rows.append(
+            f"{_row_open(not v['passes_3pt'])}<td>{_esc(METRICS[m][0])}</td><td class=\"num\">{delta}</td>"
+            f'<td class="num">{v["gained"]}</td><td class="num">{v["lost"]}</td>'
+            f'<td class="num">{v["sign_test_p"]:.3f}</td><td class="pass">{"yes" if v["passes_3pt"] else "no"}</td></tr>'
+        )
+    return (
+        '<table><thead><tr><th>Task</th><th class="num">trained − base (pts)</th><th class="num">gained</th>'
+        f'<th class="num">lost</th><th class="num"><i>p</i></th><th>Passes</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    )
+
+
+def render_ifeval_screen(evaluation: dict[str, Any]) -> str:
+    screen = evaluation["ifeval_screen"]["arms"]
+    halo, ref = screen["halo_native"]["all"], screen["028bf61e (round 3 screen)"]["all"]
+    return _esc(
+        f"Screened on all {halo['n']} gradable IFEval items, the trained model is {_signed(halo['delta_vs_base'])} "
+        f"points against base ({halo['gained']} gained, {halo['lost']} lost, p = {halo['sign_test_p']:.3f}), and "
+        f"028bf61e {_signed(ref['delta_vs_base'])} (p = {ref['sign_test_p']:.2f})."
+    )
+
+
+def render_ppl_text(evaluation: dict[str, Any], arms: list[dict[str, Any]]) -> str:
+    def ppl(name: str) -> str:
+        arm = _arm(arms, name)
+        return _pm(arm["mean"]["wikitext103_ppl"], arm["std"]["wikitext103_ppl"], 2)
+
+    circuits = [a for a in arms if a["series"] == "halo" and a["circuit"]]
+    complete = [a for a in circuits if a["ppl_seeds"] == a["seeds"]]
+    partial = [a for a in circuits if a["ppl_seeds"] != a["seeds"]]
+    text = (
+        f"WikiText-103 perplexity is {ppl('base_stock')} for base and {ppl('halo_stock')} for the trained model with "
+        "stock ops" + "".join(f", {ppl(a['arm'])} under {CIRCUIT_NAMES[a['circuit']]}" for a in complete) + "."
+    )
+    groups: dict[str, list[str]] = {}
+    for a in partial:
+        per_seed = evaluation["arms"][a["arm"]]["per_seed"]["wikitext103_ppl"]
+        bad = [s for s, n in a["nonfinite_windows"].items() if n]
+        windows = sum(a["nonfinite_windows"].values())
+        finite = _listed([f"{per_seed[str(s)]:.2f}" for s in a["ppl_seeds"]]) if a["ppl_seeds"] else "none"
+        clause = (
+            f"{windows} non-finite window{'s' if windows != 1 else ''} at seed{'s' if len(bad) != 1 else ''} "
+            f"{','.join(bad)} leave{'s' if windows == 1 else ''} that perplexity undefined; the finite seeds give {finite}"
+        )
+        groups.setdefault(clause, []).append(CIRCUIT_NAMES[a["circuit"]])
+    text += "".join(f" Under {_listed(names)}, {clause}." for clause, names in groups.items())
+    return _esc(text)
+
+
+def render_circuit_cost(arms: list[dict[str, Any]]) -> str:
+    metric = "composite_fhe_accuracy"
+    stock = _arm(arms, "halo_stock")["mean"][metric]
+    costs = [stock - a["mean"][metric] for a in arms if a["series"] == "halo" and a["circuit"]]
+    return f"{min(costs):.1f} to {max(costs):.1f}"
+
+
+def render_latency_text(data: dict[str, Any], latency: list[dict[str, Any]]) -> str:
+    rows = {r["key"]: r for r in latency}
+    batch, halo, ref = rows["b8_8x"], rows["halo_8x"], rows["d8_8x_ref"]
+    lanes = data["speed"]["batched"]["overnight_8x_h100_b8_d8"]
+    agree = lanes["all_lanes_top1_agree"] and lanes["all_lanes_top5_same_order"]
+    return _esc(
+        f"The {batch['users']}-user row runs one batch of {lanes['lanes']} users in {lanes['online_s_per_batch']:.2f} s "
+        f"({lanes['tok_per_s_aggregate']:.3f} tok/s aggregate), and "
+        + ("every lane decrypts its own top-1 with the top-5 in order." if agree else "not every lane matched.")
+        + f" The Halo-native {halo['gpus']}× token is {halo['online_s'] - ref['online_s']:.2f} s slower online than "
+        "028bf61e's."
+    )
+
+
+def render_gap_text(gap: dict[str, Any]) -> str:
+    arms = gap["arms"]
+
+    def recovery(key: str) -> dict[str, float]:
+        return arms[key]["recovery_pct_of_p3_to_stock_gap"]
+
+    best = max(GAP_ARM_NAMES, key=lambda k: recovery(k)["mean_gsm8k_arc"])
+    rest = max(recovery(k)["mean_gsm8k_arc"] for k in GAP_ARM_NAMES if k != best)
+    return _esc(
+        f"Holding only the {GAP_ARM_NAMES[best]} exact closes {round(recovery(best)['mean_gsm8k_arc'])}% of the "
+        f"GSM8K+ARC gap and {round(recovery(best)['wikitext103_ppl'])}% of the ppl gap; every other family closes at "
+        f"most {round(rest)}% of the GSM8K+ARC gap (seed {gap['run']['seed']})."
     )
 
 
@@ -1075,11 +1269,10 @@ def _kv_table(rows: list[tuple[str, str]]) -> str:
     )
 
 
-def render_provenance(data: dict[str, Any], pins: list[dict[str, str]]) -> str:
-    manifest, dedup, nebius, evaluation = data["manifest"], data["dedup"], data["nebius"], data["eval"]
-    halo, ckks = evaluation["halo_native"], data["ckks"]
+def render_corpus_table(data: dict[str, Any]) -> str:
+    manifest, dedup = data["manifest"], data["dedup"]
     removed_by = ", ".join(f"{v} {k}" for k, v in dedup["pass1_remove"]["contamination_by_eval_source"].items())
-    corpus = _kv_table(
+    return _kv_table(
         [
             (
                 "Rows",
@@ -1109,39 +1302,39 @@ def render_provenance(data: dict[str, Any], pins: list[dict[str, str]]) -> str:
             ),
         ]
     )
-    model_pins = [
-        (
-            "Base model",
-            f"<code>{_esc(evaluation['reference']['base']['id'])}@{evaluation['reference']['base']['revision']}</code>",
-        ),
+
+
+def render_pins_table(data: dict[str, Any], pins: list[dict[str, str]]) -> str:
+    evaluation, manifest, dedup = data["eval"], data["manifest"], data["dedup"]
+    halo, base = evaluation["halo_native"], evaluation["reference"]["base"]
+    rows = [
+        ("Base model", f"<code>{_esc(base['id'])}@{base['revision']}</code>"),
         ("Halo-native weights", f"<code>{_esc(halo['repo'])}@{halo['weights_commit']}</code>"),
         ("Halo-native circuits", f"<code>{_esc(halo['repo'])}@{halo['circuits_commit']}</code>"),
-        ("P3 circuit (sha256)", f"<code>{ckks['model']['circuit_sha256']}</code>"),
+        ("P3 circuit (sha256)", f"<code>{data['ckks']['model']['circuit_sha256']}</code>"),
         ("Distillation dataset", f"<code>{_esc(manifest['hf']['repo_id'])}@{manifest['hf']['revision_sha']}</code>"),
         (
             "fresh_eval_v1 (normalized sha256)",
             f"<code>{dedup['benchmarks']['fresh_eval_v1']['normalized_sha256']}</code>",
         ),
     ] + [(p["label"], f'<code>{p["value"]}</code> <span class="muted">({_esc(p["source"])})</span>') for p in pins]
-    spend = _kv_table(
-        [
-            (
-                nebius["provider"],
-                f"${nebius['totals']['estimated_usd']:.2f} of a ${nebius['cap_usd']:.0f} cap; "
-                f"{nebius['totals']['requests']:,} requests ({_esc(nebius['pricing_basis'])})",
-            ),
-            (
-                "Modal, Halo-native CKKS receipts",
-                f"${ckks['modal_spend_usd']['total']:.2f} "
-                f"(8× H100 container ${ckks['modal_spend_usd']['step3_8x_h100']:.2f})",
-            ),
-        ]
+    return _kv_table(rows)
+
+
+def render_modal_ledger(ledger: list[dict[str, Any]]) -> str:
+    usd = sum(job["est_cost_usd"] for job in ledger if job.get("est_cost_usd") is not None)
+    return f"${usd:.2f} over {len(ledger)} job launches, estimated from client wall time"
+
+
+def render_nebius_spend(nebius: dict[str, Any]) -> str:
+    return _esc(
+        f"${nebius['totals']['estimated_usd']:.2f} of a ${nebius['cap_usd']:.0f} cap; "
+        f"{nebius['totals']['requests']:,} requests ({nebius['pricing_basis']})"
     )
-    return (
-        f'<div class="grid2"><div><h3>Corpus and decontamination</h3>{corpus}</div>'
-        f"<div><h3>Pins</h3>{_kv_table(model_pins)}<h3>Spend receipts</h3>{spend}"
-        '<p class="note">Every platform and its spend is itemized in the writeup\'s Platforms used section.</p></div></div>'
-    )
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Disclosures
 
 
 def _base_circuit_disclosure(source: dict[str, str], base_p3: dict[str, Any], base_p1: dict[str, Any]) -> str:
@@ -1265,7 +1458,19 @@ def build_page(
         ],
     )
     disclosures = resolve_disclosures(data, arms, layers, latency)
+    time_svg, time_note, boots_table = render_time_split(data, layers)
     st = data["ckks"]["single_token_8x_h100"]
+    composite = "composite_fhe_accuracy"
+    p3 = _arm(arms, "halo_p3")
+    paired = data["eval"]["paired"]["halo_p3_vs_base_p3"]["metrics"][composite]
+    attention = [r["layer"] for r in layers if r["type"] == "attention"]
+    counts = Counter(r["type"] for r in layers)
+    sec_main, sec_old = data["sec_main"], data["sec_old"]
+    dnum = re.search(r"dnum (\d+)", data["ckks"]["chain"])
+    if dnum is None:
+        raise ValueError(f"halo_native_ckks_summary.json chain names no dnum: {data['ckks']['chain']!r}")
+    pin = {p["label"]: p["value"] for p in pins}
+    halo, base = data["eval"]["halo_native"], data["eval"]["reference"]["base"]
     bundle = {
         "sources": sources,
         "pins": pins,
@@ -1276,35 +1481,98 @@ def build_page(
         "disclosures": disclosures,
     }
     fields = {
-        "MODEL_ID": _esc(data["eval"]["halo_native"]["repo"]),
-        "BASE_ID": _esc(data["eval"]["reference"]["base"]["id"]),
-        "KPIS": render_kpis(data, arms, latency),
+        # Front matter
+        "MODEL_ID": _esc(halo["repo"]),
+        "BASE_ID": _esc(base["id"]),
+        "BASE_REV": base["revision"],
+        "HALO_BRANCH": _esc(halo["branch"]),
+        "CIRCUITS_COMMIT": _short(halo["circuits_commit"]),
+        "WEIGHTS_COMMIT": _short(halo["weights_commit"]),
+        "DATASET": f"{_esc(data['manifest']['hf']['repo_id'])} @ {_short(data['manifest']['hf']['revision_sha'])}",
+        "HALO_BASE_COMMIT": pin["Halo base_commit"],
+        "ABSTRACT": render_abstract(data, arms, latency),
+        # Background and model
+        "BOOT_MS_SHORT": f"{st['bootstrap_ms_mean']:.1f}",
+        "BASE_STOCK": _pm(_arm(arms, "base_stock")["mean"][composite], _arm(arms, "base_stock")["std"][composite]),
+        **{
+            f"BASE_{c.upper()}": _pm(_arm(arms, f"base_{c}")["mean"][composite], _arm(arms, f"base_{c}")["std"][composite])
+            for c in CIRCUIT_NAMES
+        },
+        "BASE_WINDOWS": "{} to {}".format(
+            min(_arm(arms, "base_p3")["nonfinite_windows"].values()),
+            max(_arm(arms, "base_p3")["nonfinite_windows"].values()),
+        ),
+        "N_MAMBA": str(counts["mamba"]),
+        "N_MLP": str(counts["mlp"]),
+        "N_ATTN": str(counts["attention"]),
+        "ATTN_LAYERS": _listed([str(i) for i in attention]),
+        # Method
+        **{f"LEVELS_{c.upper()}": str(_arm(arms, f"halo_{c}")["levels"]) for c in CIRCUIT_NAMES},
+        **{f"REFRESH_{c.upper()}": str(_arm(arms, f"halo_{c}")["refreshes"]) for c in CIRCUIT_NAMES},
+        "P3_SHA": _short(data["ckks"]["model"]["circuit_sha256"]),
+        "HEONGPU_COMMIT": _short(pin["HEonGPU commit"]),
+        "CHEDDAR_COMMIT": _short(pin["Cheddar commit"]),
+        "ESTIMATOR_COMMIT": _short(sec_main["results"][0]["estimator_commit"]),
+        "SEC_MAIN_BITS": f"{_security_bits(sec_main):.1f}",
+        "SEC_MAIN_LOGPQ": f"{sec_main['log_pq']:.1f}",
+        "SEC_OLD_BITS": f"{_security_bits(sec_old):.1f}",
+        "SEC_OLD_LOGPQ": f"{sec_old['log_pq']:.1f}",
+        "SEC_H": str(sec_main["dense_hamming_weight"]),
+        "SEC_DNUM": dnum.group(1),
+        "CORPUS_TABLE": render_corpus_table(data),
+        # Results
         "PARETO_TABS": pareto_tabs,
         "PARETO_PANES": pareto_panes,
-        "PARETO_TABLE": render_accuracy_table(arms),
+        "P3_COMPOSITE": _pm(p3["mean"][composite], p3["std"][composite]),
+        "P3_VS_BASE": f"{_signed(paired['mean_delta'])} ± {paired['std_delta']:.1f}",
+        "CIRCUIT_COST": render_circuit_cost(arms),
+        "PPL_TEXT": render_ppl_text(data["eval"], arms),
+        "ACCURACY_TABLE": render_accuracy_table(arms),
+        "CHECK4_TEXT": _esc(f"It {_check4_verdict(data['eval']['halo_check_4'])}."),
+        "CHECK4_TABLE": render_check4_table(data["eval"]["halo_check_4"]),
+        "IFEVAL_SCREEN": render_ifeval_screen(data["eval"]),
         "LATENCY_SVG": render_latency_svg(latency),
         "LATENCY_TABLE": render_latency_table(latency),
+        "LATENCY_TEXT": render_latency_text(data, latency),
+        "N_LAYERS": str(len(layers)),
+        "GPUS": str(st["gpus"]),
+        "LAST_LAYER": str(layers[-1]["layer"]),
+        "BATCH_USERS": str(next(r for r in latency if r["key"] == "b8_8x")["users"]),
+        "SINGLE_TOKEN_TABLE": render_single_token_table(data, layers),
         "LAYER_SVG": render_layer_svg(layers, tolerance),
         "LAYER_TABLE": render_layer_table(layers),
         "LAYER_FACTS": _esc(
-            f"{len(layers)} layers and {st['bootstraps']} bootstraps per token on {st['gpus']}× H100; "
             f"{st['layers_passed']} of {len(layers)} layers pass the per-block rule (max abs or rel L2 below "
-            f"{_sci(tolerance)})."
+            f"{_sci(tolerance)}, dashed)."
         ),
+        "LAYER_TEXT": render_layer_text(data, layers),
         "NEXT_TOKEN": render_next_token(data),
+        "TIME_SPLIT_SVG": time_svg,
+        "TIME_SPLIT_NOTE": time_note,
+        "BOOTS_TABLE": boots_table,
+        "DEMO_INTRO": render_demo_intro(data, demo_rows),
+        "DEMO_TRANSCRIPT": render_demo_transcript(data, demo_rows),
         "DEMO_TABS": demo_tabs,
         "DEMO_PANES": demo_panes,
-        "DEMO_FACTS": render_demo_facts(data, demo_rows),
-        "TIME_SPLIT": render_time_split(data, layers),
+        "DEMO_TABLE": render_demo_table(data, demo_rows),
+        "DEMO_TEXT": render_demo_text(data),
+        # Ablations
+        "BOOT_TEXT": render_boot_text(data, layers),
+        "GAP_TEXT": render_gap_text(data["gap"]),
         "GAP_TABLE": render_gap_table(data["gap"]),
         "NORMFREE_TABLE": render_normfree_table(data["normfree"]),
-        "SECURITY_TABLE": render_security_table(data),
-        "PROVENANCE": render_provenance(data, pins),
+        "BOOT_MS": f"{st['bootstrap_ms_mean']:.2f}",
+        "BOOT_SHARE": f"{st['bootstrap_device_s'] / st['warm_s_per_token']:.0%}",
+        # Limitations, reproducibility, platforms
         "DISCLOSURES": "".join(f"<li>{_esc(c)}</li>" for c in disclosures),
+        "SECURITY_TABLE": render_security_table(data),
+        "PINS_TABLE": render_pins_table(data, pins),
         "SOURCES": "".join(
-            f'<li><code>{_esc(s["path"])}</code> <span class="muted">sha256 {s["sha256"][:12]}</span></li>'
-            for s in sources
+            f'<li><code>{_esc(s["path"])}</code> sha256 {s["sha256"][:12]}</li>' for s in sources
         ),
+        "MODAL_LEDGER": render_modal_ledger(data["ledger"]),
+        "CKKS_SPEND": f"${data['ckks']['modal_spend_usd']['total']:.2f}",
+        "NEBIUS_SPEND": render_nebius_spend(data["nebius"]),
         "DATA_JSON": json.dumps(bundle, separators=(",", ":"), allow_nan=False).replace("</", "<\\/"),
     }
     page = template
@@ -1316,18 +1584,98 @@ def build_page(
     return page, bundle
 
 
+def extract_article(page: str) -> str:
+    """The paper alone: the <article class="journal-paper"> element with its scoped style and script."""
+    match = re.search(r'<article class="journal-paper".*?</article>', page, re.S)
+    if match is None:
+        raise ValueError('the page has no <article class="journal-paper"> element')
+    return match.group(0) + "\n"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Prose numbers and the receipts they cite
+
+CITED_NUMBER = re.compile(r"(?<![\w.\-/@#^])\d(?:[\d,]*\d)?(?:\.\d+)?(?:e[-−]?\d+)?(?!\w)")
+UNCHECKED_TAGS = {"style", "script", "code", "pre", "a"}
+VOID_TAGS = {"br", "hr", "img", "input", "link", "meta", "source", "wbr", "col"}
+
+
+class _CitedText(HTMLParser):
+    """Each text run of the template with the ``data-src`` of its nearest cited ancestor (None when uncited)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.open: list[tuple[str, str | None]] = []
+        self.runs: list[tuple[str | None, str]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag not in VOID_TAGS:
+            self.open.append((tag, dict(attrs).get("data-src")))
+
+    def handle_endtag(self, tag: str) -> None:
+        while self.open and self.open.pop()[0] != tag:
+            pass
+
+    def handle_data(self, text: str) -> None:
+        if any(tag in UNCHECKED_TAGS for tag, _ in self.open):
+            return
+        self.runs.append((next((src for _, src in reversed(self.open) if src is not None), None), text))
+
+
+def check_cited_numbers(template: str, package_dir: Path) -> None:
+    """Fail unless every number written into the template's prose appears in the results files its element cites.
+
+    Numbers the builder fills in (placeholders) come from the loaded receipts and are not checked here. ``data-src``
+    lists files relative to the package; ``data-src="-"`` marks text whose numbers are not measurements (section and
+    figure labels, dates, citations). Code, commands and links are skipped.
+    """
+    parser = _CitedText()
+    parser.feed(template)
+    texts: dict[str, str] = {}
+    problems = []
+    for src, text in parser.runs:
+        numbers = CITED_NUMBER.findall(re.sub(r"\{\{[A-Z0-9_]+\}\}", " ", text))
+        if not numbers or src == "-":
+            continue
+        snippet = " ".join(text.split())[:70]
+        if src is None:
+            problems.append(f"{numbers} cite no receipt: {snippet!r}")
+            continue
+        for rel in src.split():
+            if rel not in texts:
+                path = package_dir / rel
+                if not path.is_file():
+                    raise FileNotFoundError(f"data-src {rel} is missing under {package_dir}")
+                texts[rel] = _read(path).decode("utf-8", "replace")
+        cited = "".join(texts[rel] for rel in src.split())
+        missing = [
+            n for n in numbers if not any(form in cited for form in (n, n.replace(",", ""), n.replace("−", "-")))
+        ]
+        if missing:
+            problems.append(f"{missing} not found in {src}: {snippet!r}")
+    if problems:
+        raise ValueError("prose numbers without a receipt:\n  " + "\n  ".join(problems))
+
+
 def main(argv: list[str] | None = None) -> int:
     here = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=here / "index.html")
     parser.add_argument("--template", type=Path, default=here / "template.html")
+    parser.add_argument("--fragment", type=Path, default=None, help="also write the <article> alone, for a blog post")
     parser.add_argument("--export-json", type=Path, default=None, help="also write the page's data bundle as JSON")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s", force=True)
+    template = args.template.read_text(encoding="utf-8")
+    check_cited_numbers(template, PACKAGE_DIR)
     data, sources = load_receipts(PACKAGE_DIR)
-    page, bundle = build_page(args.template.read_text(encoding="utf-8"), data, resolve_source_pins(REPO_DIR), sources)
+    page, bundle = build_page(template, data, resolve_source_pins(REPO_DIR), sources)
     args.out.write_text(page, encoding="utf-8")
     logger.info("Wrote %s (%d bytes) from %d receipts", args.out, len(page.encode()), len(sources))
+    if args.fragment:
+        fragment = extract_article(page)
+        args.fragment.write_text(fragment, encoding="utf-8")
+        logger.info("Wrote %s (%d bytes)", args.fragment, len(fragment.encode()))
     if args.export_json:
         args.export_json.write_text(json.dumps(bundle, indent=1), encoding="utf-8")
         logger.info("Wrote %s", args.export_json)

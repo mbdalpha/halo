@@ -52,12 +52,12 @@ def test_an_updated_eval_changes_the_page(tmp_path: Path) -> None:
 
     assert "12.3 ± 0.6" in page
     assert "4 of 4 tasks" in page
-    assert "badge good" in page
+    assert '<td class="pass">no</td>' not in page
 
 
-def test_the_base_p3_tile_and_disclosure_follow_its_seeds_and_circuit(tmp_path: Path) -> None:
+def test_the_base_p3_abstract_and_disclosure_follow_its_seeds_and_circuit(tmp_path: Path) -> None:
     page, bundle = _build(_copy_receipts(tmp_path))
-    assert "Base under P3: 38.9 ± 1.1 (seeds 0,1,2)" in page
+    assert "to 38.9 ± 1.1 (seeds 0,1,2) under the all-polynomial circuit" in page
     assert "base P3 ran the Halo-native calibration." in " ".join(bundle["disclosures"])
 
     package_dir = _copy_receipts(tmp_path / "seed0")
@@ -126,6 +126,38 @@ def test_disclosures_carry_the_security_estimate_from_the_estimator_receipts() -
 def test_the_page_is_self_contained() -> None:
     page, _ = _build(build_dashboard.PACKAGE_DIR)
     assert "{{" not in page and "http://" not in page and "https://" not in page
+
+
+def test_the_blog_fragment_is_the_paper_with_its_own_style_and_script() -> None:
+    page, _ = _build(build_dashboard.PACKAGE_DIR)
+    fragment = build_dashboard.extract_article(page)
+
+    assert fragment.startswith('<article class="journal-paper"') and fragment.rstrip().endswith("</article>")
+    assert "<style>" in fragment and "<script>" in fragment and "<head>" not in fragment
+    assert "67.5 ± 0.8" in fragment
+
+
+def test_a_perplexity_mean_over_fewer_seeds_names_them(tmp_path: Path) -> None:
+    page, _ = _build(_copy_receipts(tmp_path))
+    assert "14.33 ± 0.26 (seeds 0,1)" in page
+    assert "the finite seeds give 14.14 and 14.51" in page
+
+
+def test_every_prose_number_is_in_the_receipt_it_cites() -> None:
+    build_dashboard.check_cited_numbers(TEMPLATE, build_dashboard.PACKAGE_DIR)
+
+
+@pytest.mark.parametrize(
+    ("prose", "error"),
+    [
+        ('<p data-src="results/ckks/P1C_H100.md">A Mamba step went from 3,116 rotations to 612.</p>', r"\['612'\] not found"),
+        ("<p>Training took 9,999 s.</p>", r"\['9,999'\] cite no receipt"),
+    ],
+)
+def test_a_prose_number_without_its_receipt_fails_the_build(prose: str, error: str) -> None:
+    template = TEMPLATE.replace("</section>", prose + "</section>", 1)
+    with pytest.raises(ValueError, match=error):
+        build_dashboard.check_cited_numbers(template, build_dashboard.PACKAGE_DIR)
 
 
 def test_a_missing_receipt_fails_the_build(tmp_path: Path) -> None:
