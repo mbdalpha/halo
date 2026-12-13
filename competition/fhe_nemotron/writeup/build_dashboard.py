@@ -1551,8 +1551,7 @@ def resolve_disclosures(
         "that subsample's perplexity undefined.",
         _base_circuit_disclosure(circuit_source, base_p3, base_p1),
         "The latency rows mix circuits, weights and chains: the pilot is a smaller circuit on HEonGPU summed per layer, "
-        f"the 1× row and the {next(r for r in latency if r['key'] == 'b8_8x')['users']}-user row use the v1 "
-        "prototype's weights, and only the 8× single-user row and the encrypted decode use the submitted weights.",
+        "the 1× row uses the v1 prototype's weights, and the 8× single-user row and the encrypted decode use the submitted weights.",
         f"The encrypted receipts cover one {single_prompt}-token prompt (single token) and one "
         f"{demo['prompt']['tokens']}-token prompt (encrypted decode). Weights are plaintext to the server.",
     ]
