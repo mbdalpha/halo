@@ -19,11 +19,11 @@ body { margin: 0; background: #fbfaf6; }
 <article class="journal-paper" lang="en">
 <style>
 .journal-paper {
-  --paper: #fbfaf6; --ink: #1b1a17; --ink-2: #47453f; --muted: #75726a; --rule: #1b1a17; --hair: #dedace;
+  --paper: #fbfaf6; --ink: #1b1a17; --ink-2: #47453f; --muted: #656159; --rule: #1b1a17; --hair: #dedace;
   --grid: #e7e4da; --axis: #c2bfb2; --link: #7a2e1d; --code-bg: #f2f0e8; --mark-bg: #f4efe0;
-  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #8f7cc2; --shade: rgba(42,120,214,0.06);
-  --good: #0ca30c; --critical: #d03b3b;
-  --serif: "Iowan Old Style", "Charter", "Bitstream Charter", Georgia, "Times New Roman", serif;
+  --s1: #2164af; --s2: #b6471c; --s3: #087958; --s4: #7357a3; --shade: rgba(42,120,214,0.06);
+  --good: #198044; --critical: #bd3232;
+  --serif: "Iowan Old Style", "Charter", "Bitstream Charter", Georgia, "Times New Roman", "Liberation Serif", serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
   --measure: 740px; --wide: 960px;
@@ -37,14 +37,16 @@ body { margin: 0; background: #fbfaf6; }
   :root:not([data-theme="light"]) .journal-paper:not([data-theme="light"]) {
     --paper: #121211; --ink: #ecebe6; --ink-2: #c6c3ba; --muted: #8f8c84; --rule: #ecebe6; --hair: #2f2e2b;
     --grid: #262624; --axis: #3a3935; --link: #e39b82; --code-bg: #1c1c1a; --mark-bg: #24221c;
-    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10);
+    --s1: #69aafa; --s2: #fa8858; --s3: #4fc79a; --s4: #b19be3; --shade: rgba(57,135,229,0.10);
+    --good: #56bf81; --critical: #fb7777;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] .journal-paper:not([data-theme="light"]), .journal-paper[data-theme="dark"] {
   --paper: #121211; --ink: #ecebe6; --ink-2: #c6c3ba; --muted: #8f8c84; --rule: #ecebe6; --hair: #2f2e2b;
   --grid: #262624; --axis: #3a3935; --link: #e39b82; --code-bg: #1c1c1a; --mark-bg: #24221c;
-  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #9d8bd0; --shade: rgba(57,135,229,0.10);
+  --s1: #69aafa; --s2: #fa8858; --s3: #4fc79a; --s4: #b19be3; --shade: rgba(57,135,229,0.10);
+  --good: #56bf81; --critical: #fb7777;
   color-scheme: dark;
 }
 .journal-paper *, .journal-paper *::before, .journal-paper *::after { box-sizing: inherit; }
@@ -71,15 +73,16 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper .sc { font-family: var(--sans); font-size: 0.72em; letter-spacing: 0.08em; text-transform: uppercase; }
 
 /* Front matter */
-.journal-paper .jp-venue { font: 500 12.5px/1.4 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted);
+.journal-paper .jp-venue { font: 500 12.5px/1.4 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); text-wrap: balance;
   border-bottom: 1px solid var(--hair); padding-bottom: 10px; margin-bottom: 28px; }
 .journal-paper h1 { font: 600 2.15em/1.14 var(--serif); letter-spacing: -0.012em; margin: 0 auto 14px; text-wrap: balance; }
+.journal-paper h1 span { display: inline-block; max-width: 100%; }
 .journal-paper .jp-byline { font-size: 1.02em; color: var(--ink-2); margin-bottom: 22px; }
 .journal-paper .jp-byline span { color: var(--ink); font-weight: 600; }
 .journal-paper dl.jp-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 18px; margin: 0 auto 30px;
   padding: 12px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--hair); font: 13.5px/1.5 var(--sans); }
 .journal-paper dl.jp-meta dt { color: var(--muted); font-size: 11.5px; letter-spacing: 0.07em; text-transform: uppercase; padding-top: 2px; }
-.journal-paper dl.jp-meta dd { margin: 0; min-width: 0; color: var(--ink-2); }
+.journal-paper dl.jp-meta dd { margin: 0; min-width: 0; color: var(--ink-2); text-wrap: pretty; }
 .journal-paper dl.jp-meta code { font-size: 12.5px; background: none; padding: 0; color: var(--ink); }
 .journal-paper .jp-abstract { margin: 0 auto 30px; padding: 0 28px; }
 .journal-paper .jp-abstract h2 { font: 600 12.5px/1.4 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; text-align: center;
@@ -97,22 +100,23 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper nav.jp-toc .n { display: inline-block; min-width: 1.6em; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Sections */
-.journal-paper section { margin-top: 2.4em; }
+.journal-paper section { margin-top: 2.4em; container-type: inline-size; }
 .journal-paper h2 { font: 600 1.42em/1.25 var(--serif); margin-top: 0; margin-bottom: 0.6em; letter-spacing: -0.005em; }
 .journal-paper h3 { font: 600 1.08em/1.3 var(--serif); margin-top: 1.8em; margin-bottom: 0.5em; }
 .journal-paper h4 { font: italic 600 1em/1.3 var(--serif); margin-top: 1.4em; margin-bottom: 0.3em; }
 .journal-paper .secno { color: var(--muted); font-weight: 500; margin-right: 0.55em; font-variant-numeric: lining-nums; }
-.journal-paper section h2, .journal-paper section h3 { scroll-margin-top: 16px; }
+.journal-paper section h2, .journal-paper section h3 { display: flex; scroll-margin-top: 16px; text-wrap: balance; }
 
 /* Figures and tables */
 .journal-paper figure { margin: 2em auto 2.2em; }
-.journal-paper figcaption { font: 14px/1.5 var(--sans); color: var(--ink-2); margin-top: 10px; max-width: var(--measure); }
+.journal-paper figcaption { font: 14px/1.5 var(--sans); color: var(--ink-2); margin-top: 10px; max-width: var(--measure); text-wrap: pretty; }
 .journal-paper figure.jp-table > figcaption { margin: 0 0 8px; }
 .journal-paper .fig-label { font-weight: 650; color: var(--ink); margin-right: 0.3em; }
 .journal-paper .scroll, .journal-paper .pane, .journal-paper .chart-box { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.journal-paper .pane .note, .journal-paper .scroll .note, .journal-paper .chart-box .legend { position: sticky; left: 0; }
 .journal-paper table { border-collapse: collapse; width: 100%; font: 14.5px/1.4 var(--serif);
-  font-variant-numeric: lining-nums tabular-nums; border-top: 1.5px solid var(--rule); border-bottom: 1.5px solid var(--rule); margin: 0; }
-.journal-paper thead th { border-bottom: 0.75px solid var(--rule); }
+  font-variant-numeric: lining-nums tabular-nums; border-block: 2px solid var(--rule); margin: 0; }
+.journal-paper thead th { border-bottom: 1px solid var(--ink-2); }
 .journal-paper th, .journal-paper td { text-align: left; vertical-align: top; padding: 5px 10px; }
 .journal-paper th:first-child, .journal-paper td:first-child { padding-left: 2px; }
 .journal-paper th:last-child, .journal-paper td:last-child { padding-right: 2px; }
@@ -123,8 +127,20 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper tbody tr.total td, .journal-paper tbody tr.total th { border-top: 0.75px solid var(--rule); }
 .journal-paper .num { text-align: right; white-space: nowrap; }
 .journal-paper tr.lead td { font-weight: 650; }
-.journal-paper .wide td:first-child { white-space: nowrap; }
-.journal-paper #tab-latency td:nth-child(2) { min-width: 11em; }
+.journal-paper .wide table { min-width: 880px; }
+.journal-paper #tab-candidates code, .journal-paper #tab-accuracy td:first-child { white-space: nowrap; }
+.journal-paper #tab-latency table { min-width: 940px; }
+.journal-paper #tab-latency td:first-child { width: 20%; }
+.journal-paper #tab-latency td { text-wrap: balance; }
+.journal-paper #tab-platforms td:first-child { width: 15%; }
+.journal-paper #tab-platforms td:last-child { width: 20%; }
+.journal-paper #tab-latency td:nth-child(3) { white-space: nowrap; }
+.journal-paper #tab-latency :is(th, td), .journal-paper details.data :is(th, td) { padding-inline: 6px; }
+.journal-paper details.data th { white-space: normal; text-wrap: balance; }
+.journal-paper table.measurements { table-layout: fixed; }
+.journal-paper table.measurements th:first-child { width: 44%; }
+.journal-paper table.measurements td { white-space: normal; text-wrap: pretty; }
+.journal-paper table.measurements td:first-child { text-wrap: balance; }
 .journal-paper table.kv th { width: 32%; font: 600 13px/1.45 var(--sans); color: var(--ink-2); }
 .journal-paper table.kv td { overflow-wrap: anywhere; }
 .journal-paper table code { font-size: 0.85em; background: none; padding: 0; }
@@ -136,8 +152,8 @@ body { margin: 0; background: #fbfaf6; }
 /* Figure controls: understated, like a caption's own switch. */
 .journal-paper .jp-controls { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0 0 6px; font: 13px/1.6 var(--sans); }
 .journal-paper .jp-controls::before { content: attr(data-label); color: var(--muted); font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; margin-right: 2px; }
-.journal-paper .jp-controls button { font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 1px solid transparent;
-  padding: 0 0 1px; cursor: pointer; }
+.journal-paper .jp-controls button { font: inherit; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent;
+  padding: 5px 0 3px; cursor: pointer; }
 .journal-paper .jp-controls button:hover { color: var(--ink); }
 .journal-paper .jp-controls button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 .journal-paper .jp-controls button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
@@ -151,7 +167,7 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper .legend .hatched::before { border-radius: 1px; background: repeating-linear-gradient(45deg, var(--s1) 0 3px, var(--paper) 3px 5px); }
 
 /* Charts */
-.journal-paper svg.chart { width: 100%; min-width: 620px; height: auto; display: block; font-family: var(--sans); }
+.journal-paper svg.chart { width: 100%; min-width: 760px; height: auto; display: block; font-family: var(--sans); font-variant-numeric: tabular-nums; }
 .journal-paper .chart .grid { stroke: var(--grid); stroke-width: 1; }
 .journal-paper .chart .axis { stroke: var(--axis); stroke-width: 1; }
 .journal-paper .chart .tick, .journal-paper .chart .glyph { fill: var(--muted); font-size: 11px; }
@@ -175,21 +191,23 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper .chart .hit { fill: transparent; }
 .journal-paper .chart .shade { fill: var(--shade); stroke: none; }
 .journal-paper .chart .refresh { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 2 3; }
-.journal-paper .chart .inbar { fill: #fff; font-size: 12px; font-weight: 600; }
+.journal-paper .chart .inbar { fill: var(--paper); font-size: 12px; font-weight: 600; }
 .journal-paper .chart .mark { outline: none; cursor: default; }
 .journal-paper .chart .mark:hover .dot, .journal-paper .chart .mark:focus .dot { stroke: var(--ink); }
-.journal-paper .chart .mark:hover .bar, .journal-paper .chart .mark:focus .bar { opacity: 0.85; }
+.journal-paper .chart .mark:hover .bar, .journal-paper .chart .mark:focus .bar { stroke: var(--ink); }
 .journal-paper .jp-tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--paper);
-  font: 12.5px/1.45 var(--sans); padding: 8px 10px; border-radius: 4px; white-space: pre-line; max-width: 340px; box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
+  font: 12.5px/1.45 var(--sans); padding: 8px 10px; border-radius: 4px; white-space: pre-line; width: max-content;
+  max-width: min(340px, 100% - 16px); box-shadow: 0 4px 16px rgba(0,0,0,0.18); }
 
 /* The encrypted decode transcript */
-.journal-paper blockquote.prompt { margin: 0 0 10px; padding: 2px 0 2px 16px; border-left: 2px solid var(--axis); color: var(--ink-2); font-style: italic; }
+.journal-paper section > #fig-transcript { max-width: var(--measure); }
+.journal-paper blockquote.prompt { margin: 0 0 14px; padding: 2px 0 2px 16px; border-left: 2px solid var(--axis); color: var(--ink-2); font-style: italic; }
 .journal-paper blockquote.prompt::before { content: "Prompt"; display: block; font: normal 11.5px/1.6 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .journal-paper .decoded { margin: 0; padding: 14px 16px; background: var(--mark-bg); border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair);
   font: 14px/1.9 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .journal-paper .decoded::before { content: "Decrypted, token by token"; display: block; font: 11.5px/1.6 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
-.journal-paper .decoded span.ok { border-bottom: 1.5px solid var(--good); }
-.journal-paper .decoded span.ok:nth-child(even) { border-bottom-color: rgba(12,163,12,0.4); }
+.journal-paper .decoded span.ok { border-bottom: 2px solid var(--good); }
+.journal-paper .decoded span.ok:nth-child(even) { border-bottom-color: color-mix(in srgb, var(--good) 70%, transparent); }
 .journal-paper .decoded span.bad { border-bottom: 2px solid var(--critical); background: rgba(208,59,59,0.12); }
 
 /* Lists of facts, disclosures, references */
@@ -197,7 +215,7 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper ol.refs { padding-left: 1.6em; font-size: 0.9em; line-height: 1.5; }
 .journal-paper ol.refs li { margin: 0.45em 0; }
 .journal-paper ul.sources { font: 12.5px/1.6 var(--sans); padding-left: 1.2em; color: var(--muted); }
-.journal-paper ul.sources code { background: none; padding: 0; }
+.journal-paper ul.sources code, .journal-paper p.note code, .journal-paper footer code { background: none; padding: 0; font-size: 0.95em; }
 .journal-paper .jp-ack { font-size: 0.95em; }
 .journal-paper > footer { margin-top: 3em; padding-top: 14px; border-top: 1px solid var(--hair); font: 12.5px/1.55 var(--sans); color: var(--muted); }
 
@@ -208,18 +226,30 @@ body { margin: 0; background: #fbfaf6; }
   .journal-paper .jp-abstract p { text-align: left; }
   .journal-paper dl.jp-meta { grid-template-columns: 1fr; gap: 0; }
   .journal-paper dl.jp-meta dd { margin-bottom: 6px; }
-  .journal-paper table { font-size: 13.5px; }
+}
+@container (width < 760px) {
+  .journal-paper table { font-size: 14px; }
+  .journal-paper :is(#tab-circuits, #tab-gap) table { min-width: 680px; }
+  .journal-paper :is(#tab-security, #tab-normfree) table { min-width: 510px; }
+  .journal-paper .jp-controls button { min-height: 40px; }
+  .journal-paper .chart-box::before, .journal-paper .pane::before { content: "Scroll horizontally to see the full chart →";
+    display: block; position: sticky; left: 0; color: var(--muted); font: 12px/1.5 var(--sans); margin-bottom: 6px; }
+}
+@container (width < 540px) {
+  .journal-paper table.kv th, .journal-paper table.kv td { display: block; width: 100%; padding: 0 2px 6px; }
+  .journal-paper table.kv th { padding-top: 6px; }
 }
 @media print {
   .journal-paper { max-width: none; padding: 0; font-size: 11pt; }
-  .journal-paper .jp-controls, .journal-paper nav.jp-toc { display: none; }
+  .journal-paper .jp-controls, .journal-paper nav.jp-toc, .journal-paper .chart-box::before, .journal-paper .pane::before { display: none; }
+  .journal-paper svg.chart, .journal-paper .scroll table { min-width: 0; }
   .journal-paper figure, .journal-paper table { break-inside: avoid; }
 }
 </style>
 
 <header>
   <p class="jp-venue" data-src="-">White Circle Halo Competition · Track ft-nemotron · December 2026</p>
-  <h1>Post-training Nemotron-3-Nano-4B in Halo to run under CKKS encryption</h1>
+  <h1>Post-training <span>Nemotron-3-Nano-4B</span> in Halo to run under CKKS encryption</h1>
   <p class="jp-byline">Team lead: <span>@mbdalpha</span></p>
   <dl class="jp-meta">
     <dt>Base model</dt><dd><code>{{BASE_ID}}</code> @ <code>{{BASE_REV}}</code></dd>
@@ -448,7 +478,7 @@ body { margin: 0; background: #fbfaf6; }
   over the base model on the same items. Each circuit costs it {{CIRCUIT_COST}} composite points against its own stock
   ops. {{PPL_TEXT}}</p>
   <figure id="fig-accuracy">
-    <div class="jp-controls" role="tablist" data-label="Metric">{{PARETO_TABS}}</div>
+    <div class="jp-controls" role="tablist" aria-label="Accuracy metric" data-label="Metric">{{PARETO_TABS}}</div>
     <div class="legend"><span class="k1">Post-trained (this submission)</span><span class="k2">Base model</span><span class="dash">Stock ops ± std</span><span class="hollow">one subsample</span></div>
     {{PARETO_PANES}}
     <figcaption><span class="fig-label" data-src="-">Figure 1.</span>Accuracy against CKKS depth. Each point is one model
@@ -527,7 +557,7 @@ body { margin: 0; background: #fbfaf6; }
     one a mismatch.</figcaption>
   </figure>
   <figure id="fig-demo">
-    <div class="jp-controls" role="tablist" data-label="View">{{DEMO_TABS}}</div>
+    <div class="jp-controls" role="tablist" aria-label="Decode error" data-label="View">{{DEMO_TABS}}</div>
     <div class="legend"><span class="k1">{{GPUS}}× H100, encrypted</span><span class="dashk">exact-arithmetic stand-in, same fixtures</span></div>
     {{DEMO_PANES}}
     <figcaption><span class="fig-label" data-src="-">Figure 6.</span>Per-step error of the encrypted decode against
@@ -744,19 +774,33 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the &lt;art
 (function () {
   var root = document.currentScript.closest(".journal-paper");
   root.querySelectorAll(".jp-controls").forEach(function (controls) {
+    var tabs = Array.from(controls.querySelectorAll("button"));
     controls.addEventListener("click", function (e) {
-      var btn = e.target.closest("button[data-pane]");
+      var btn = e.target.closest("button");
       if (!btn) return;
-      controls.querySelectorAll("button").forEach(function (b) {
+      tabs.forEach(function (b) {
         var on = b === btn;
+        b.tabIndex = on ? 0 : -1;
         b.setAttribute("aria-selected", on ? "true" : "false");
-        root.querySelector("#" + b.dataset.pane).hidden = !on;
+        root.querySelector("#" + b.getAttribute("aria-controls")).hidden = !on;
       });
+    });
+    controls.addEventListener("keydown", function (e) {
+      var i = tabs.indexOf(e.target);
+      if (e.key === "ArrowRight") i = (i + 1) % tabs.length;
+      else if (e.key === "ArrowLeft") i = (i + tabs.length - 1) % tabs.length;
+      else if (e.key === "Home") i = 0;
+      else if (e.key === "End") i = tabs.length - 1;
+      else return;
+      e.preventDefault();
+      tabs[i].focus();
+      tabs[i].click();
     });
   });
   var tip = root.querySelector(".jp-tip");
   root.querySelectorAll(".mark > title").forEach(function (t) {
     t.parentNode.setAttribute("data-tip", t.textContent);
+    t.parentNode.setAttribute("aria-label", t.textContent);
     t.remove();
   });
   function markOf(target) {
@@ -767,20 +811,28 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the &lt;art
     tip.textContent = mark.getAttribute("data-tip");
     tip.hidden = false;
     var w = tip.offsetWidth, h = tip.offsetHeight;
-    tip.style.left = Math.max(8, Math.min(x + 14, window.innerWidth - w - 8)) + "px";
-    tip.style.top = Math.max(8, y - h - 12) + "px";
+    tip.style.left = Math.max(8, Math.min(x + 14, document.documentElement.clientWidth - w - 8)) + "px";
+    var top = y >= h + 20 ? y - h - 12 : y + 12;
+    tip.style.top = Math.max(8, Math.min(top, window.innerHeight - h - 8)) + "px";
   }
-  document.addEventListener("pointermove", function (e) {
+  function hide() { tip.hidden = true; }
+  root.addEventListener("pointermove", function (e) {
     var mark = markOf(e.target);
     if (mark) show(mark, e.clientX, e.clientY); else tip.hidden = true;
   });
   root.addEventListener("focusin", function (e) {
     var mark = markOf(e.target);
     if (!mark) { tip.hidden = true; return; }
-    var r = mark.getBoundingClientRect();
-    show(mark, r.left + r.width / 2, r.top);
+    requestAnimationFrame(function () {
+      if (document.activeElement !== mark) return;
+      var r = mark.querySelector(".dot, .bar, .ref").getBoundingClientRect();
+      show(mark, r.left + r.width / 2, r.top);
+    });
   });
-  root.addEventListener("focusout", function () { tip.hidden = true; });
+  root.addEventListener("focusout", hide);
+  root.addEventListener("pointerleave", hide);
+  root.addEventListener("keydown", function (e) { if (e.key === "Escape") hide(); });
+  document.addEventListener("scroll", hide, true);
 })();
 </script>
 </article>

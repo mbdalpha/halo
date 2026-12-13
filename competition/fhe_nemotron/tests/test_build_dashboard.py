@@ -75,7 +75,7 @@ def test_the_base_p3_abstract_and_disclosure_follow_its_seeds_and_circuit(tmp_pa
     package_dir = _copy_receipts(tmp_path / "seed0")
 
     def mutate(evaluation: dict[str, Any]) -> None:
-        evaluation["arms"]["base_p3"].update(seeds=[0], std={k: None for k in evaluation["arms"]["base_p3"]["std"]})
+        evaluation["arms"]["base_p3"].update(seeds=[0], std=dict.fromkeys(evaluation["arms"]["base_p3"]["std"]))
         evaluation["arms"]["base_p3"]["circuit_sha256"] = evaluation["arms"]["028bf61e_p3"]["circuit_sha256"]
 
     _rewrite(package_dir, "eval", mutate)

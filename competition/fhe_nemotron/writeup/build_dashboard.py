@@ -342,8 +342,10 @@ def render_pareto_svg(arms: list[dict[str, Any]], metric: str) -> str:
         f'<text class="axis-label" transform="translate(14 {(top + height - bottom) / 2}) rotate(-90)" '
         f'text-anchor="middle">{_esc(label)}{" (%)" if unit == "%" else ""}</text>'
     )
-    for ref in refs:
+    label_y = 0.0
+    for ref in sorted(refs, key=lambda a: a["mean"][metric], reverse=True):
         mean, std = ref["mean"][metric], ref["std"].get(metric)
+        label_y = max(y(mean), label_y + 20)
         tip = _tip(
             ref["label"],
             f"{label}: {_pm(mean, std, 2)} (seeds {','.join(map(str, ref['seeds']))})",
@@ -361,7 +363,9 @@ def render_pareto_svg(arms: list[dict[str, Any]], metric: str) -> str:
             _mark(
                 tip,
                 band + f'<line class="ref {ref["cls"]}" x1="{left}" x2="{width - right}" y1="{y(mean):.1f}" '
-                f'y2="{y(mean):.1f}"/><text class="direct" x="{width - right + 8}" y="{y(mean) + 4:.1f}">'
+                f'y2="{y(mean):.1f}"/><line class="{ref["cls"]}" x1="{width - right}" x2="{width - right + 18}" '
+                f'y1="{y(mean):.1f}" y2="{label_y:.1f}"/>'
+                f'<text class="direct" x="{width - right + 23}" y="{label_y + 4:.1f}">'
                 f"{_esc(ref['legend'].split(' (')[0])}, stock ops</text>",
             )
         )
@@ -387,7 +391,7 @@ def render_pareto_svg(arms: list[dict[str, Any]], metric: str) -> str:
             )
         body += f'<circle class="dot {p["cls"]}{" hollow" if n == 1 else ""}" cx="{cx:.1f}" cy="{cy:.1f}" r="{6 if p["series"] == "halo" else 4.5}"/>'
         if p["series"] == "halo":
-            body += f'<text class="direct strong" x="{cx - 8:.1f}" y="{cy - 10:.1f}" text-anchor="end">{CIRCUIT_NAMES[p["circuit"]]}</text>'
+            body += f'<text class="direct strong" x="{cx + 11:.1f}" y="{cy + 4:.1f}">{CIRCUIT_NAMES[p["circuit"]]}</text>'
         out.append(_mark(tip, body))
     out.append("</svg>")
     if skipped:
@@ -632,7 +636,7 @@ def resolve_latency_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def render_latency_svg(rows: list[dict[str, Any]]) -> str:
-    width, row_h, left, right, top = 760, 40, 270, 250, 12
+    width, row_h, left, right, top = 760, 40, 250, 140, 12
     height = top + row_h * len(rows) + 42
     lo, hi = _decades([r["amortized_s"] for r in rows] + [r["s"] for r in rows])
     x = Scale((10.0**lo, 10.0**hi), (left, width - right), log=True)
@@ -851,8 +855,8 @@ def render_demo_svg(rows: list[dict[str, Any]], metric: str) -> str:
     out.append(
         f'<rect class="shade" x="{x(first_gen) - 3:.1f}" y="{top}" width="{width - right - x(first_gen) + 3:.1f}" height="{height - bottom - top}"/>'
     )
-    out.append(f'<text class="direct" x="{x(first_gen) + 4:.1f}" y="{top + 12}">generated</text>')
-    out.append(f'<text class="direct" x="{left + 8}" y="{top + 12}">encrypted prefill</text>')
+    out.append(f'<text class="direct" x="{x(first_gen) + 4:.1f}" y="{top - 7}">generated</text>')
+    out.append(f'<text class="direct" x="{left + 8}" y="{top - 7}">encrypted prefill</text>')
     _log_axis(out, y, lo, hi, left, width - right)
     for r in rows:
         if r["refreshed"]:
@@ -905,7 +909,7 @@ def render_demo_transcript(data: dict[str, Any], rows: list[dict[str, Any]]) -> 
 
 def _measured_table(rows: list[tuple[str, str]]) -> str:
     body = "".join(f'<tr><td>{label}</td><td class="num">{value}</td></tr>' for label, value in rows)
-    return f'<table><thead><tr><th></th><th class="num">measured</th></tr></thead><tbody>{body}</tbody></table>'
+    return f'<table class="measurements"><thead><tr><th>Metric</th><th class="num">Measured</th></tr></thead><tbody>{body}</tbody></table>'
 
 
 def render_demo_table(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
@@ -1476,10 +1480,13 @@ def _tabs(prefix: str, items: list[tuple[str, str, str]]) -> tuple[str, str]:
     tabs, panes = [], []
     for i, (key, label, body) in enumerate(items):
         tabs.append(
-            f'<button type="button" role="tab" aria-selected="{"true" if i == 0 else "false"}" '
-            f'data-pane="{prefix}-{key}">{_esc(label)}</button>'
+            f'<button type="button" role="tab" id="{prefix}-{key}-tab" aria-selected="{"true" if i == 0 else "false"}" '
+            f'tabindex="{0 if i == 0 else -1}" aria-controls="{prefix}-{key}">{_esc(label)}</button>'
         )
-        panes.append(f'<div class="pane" id="{prefix}-{key}"{"" if i == 0 else " hidden"}>{body}</div>')
+        panes.append(
+            f'<div class="pane" role="tabpanel" aria-labelledby="{prefix}-{key}-tab" '
+            f'id="{prefix}-{key}"{"" if i == 0 else " hidden"}>{body}</div>'
+        )
     return "".join(tabs), "".join(panes)
 
 
@@ -1661,7 +1668,8 @@ def build_page(
 
 def extract_article(page: str) -> str:
     """The paper alone: the <article class="journal-paper"> element with its scoped style and script."""
-    match = re.search(r'<article class="journal-paper".*?</article>', page, re.S)
+    body = page.rpartition("</head>")[2]
+    match = re.search(r'<article class="journal-paper".*?</article>', body, re.S)
     if match is None:
         raise ValueError('the page has no <article class="journal-paper"> element')
     return match.group(0) + "\n"
