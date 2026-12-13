@@ -84,6 +84,17 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper dl.jp-meta dt { color: var(--muted); font-size: 11.5px; letter-spacing: 0.07em; text-transform: uppercase; padding-top: 2px; }
 .journal-paper dl.jp-meta dd { margin: 0; min-width: 0; color: var(--ink-2); text-wrap: pretty; }
 .journal-paper dl.jp-meta code { font-size: 12.5px; background: none; padding: 0; color: var(--ink); }
+.journal-paper .jp-teaser { margin: -8px auto 30px; padding: 0 0 12px; border-bottom: 1px solid var(--hair); font-family: var(--sans); }
+.journal-paper .jp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.journal-paper .jp-stats > div { padding: 0 14px; min-width: 0; }
+.journal-paper .jp-stats > div + div { border-left: 1px solid var(--hair); }
+.journal-paper .jp-stats p { margin: 0; text-wrap: balance; }
+.journal-paper .jp-num { font: 600 1.32em/1.25 var(--serif); color: var(--ink); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.journal-paper .jp-num span { display: block; font: 400 12.5px/1.4 var(--sans); color: var(--muted); }
+.journal-paper .jp-cap { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); margin-top: 4px; }
+.journal-paper .jp-preview { margin: 12px 14px 0; padding-top: 10px; border-top: 1px solid var(--hair); font: 14px/1.55 var(--serif); color: var(--ink-2); text-wrap: pretty; }
+.journal-paper .jp-preview i { font-family: var(--sans); font-style: normal; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 0.3em; }
+.journal-paper .jp-preview span { font: 12.5px/1.5 var(--sans); color: var(--muted); }
 .journal-paper .jp-abstract { margin: 0 auto 30px; padding: 0 28px; }
 .journal-paper .jp-abstract h2 { font: 600 12.5px/1.4 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; text-align: center;
   margin: 0 0 8px; color: var(--ink-2); }
@@ -224,6 +235,12 @@ body { margin: 0; background: #fbfaf6; }
   .journal-paper h1 { font-size: 1.75em; }
   .journal-paper .jp-abstract { padding: 0; }
   .journal-paper .jp-abstract p { text-align: left; }
+  .journal-paper .jp-stats { grid-template-columns: 1fr; }
+  .journal-paper .jp-stats > div { padding: 8px 0; }
+  .journal-paper .jp-num span { display: inline; }
+  .journal-paper .jp-stats > div + div { border-left: 0; border-top: 1px solid var(--hair); }
+  .journal-paper .jp-preview { margin: 4px 0 0; }
+  .journal-paper .jp-stats > div:first-child { padding-top: 0; }
   .journal-paper dl.jp-meta { grid-template-columns: 1fr; gap: 0; }
   .journal-paper dl.jp-meta dd { margin-bottom: 6px; }
 }
@@ -258,9 +275,10 @@ body { margin: 0; background: #fbfaf6; }
     <dt>Halo base</dt><dd><code>f46dfdbb0bd1217101ed308fd449485d0602d01e</code> <span data-src="-">(Halo 1.3.1)</span></dd>
     <dt>Code</dt><dd><code>competition/fhe_nemotron/</code> in the submission's Halo fork; this page is rebuilt from its receipts by <code>writeup/build_dashboard.py</code></dd>
   </dl>
+  <div class="jp-teaser" aria-label="Key results"><div class="jp-stats"><div><p class="jp-num">38.9 → 67.5 <span>(+28.6 pts)</span></p><p class="jp-cap">All-polynomial accuracy across all 42 layers</p></div><div><p class="jp-num">6.32 s / tok <span>(6.49 s w/ refresh)</span></p><p class="jp-cap">Encrypted 42-layer inference on 8× H100 (≤129.7-bit)</p></div><div><p class="jp-num">92/92</p><p class="jp-cap">Exact top-1 &amp; top-5 encrypted decode match</p></div></div><p class="jp-preview"><i>Encrypted decode preview:</i> “The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km.” <span>(52 encrypted prefill + 40 encrypted generation steps, 92/92 exact match. <a class="xref" href="#fig-transcript">Jump to live transcript ↓</a>)</span></p></div>
   <div class="jp-abstract">
     <h2>Abstract</h2>
-    <p>CKKS homomorphic encryption evaluates only additions and multiplications, so a language model runs encrypted only if every nonlinear op is a fixed polynomial. Substituting such polynomials into nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 drops its composite accuracy from 72.7 ± 1.3 with stock ops to 38.9 ± 1.1 (seeds 0,1,2) under the all-polynomial circuit, which leaves no exact op in any of its 42 layers. I post-train the model inside Halo, extending its distillation trainer, so that it stays accurate as that circuit. One training run, scored on 3 evaluation subsamples, reaches 67.5 ± 0.8 composite under the full polynomial circuit (1,191 CKKS levels per token), +28.6 ± 1.6 points over the base model on the same items, and keeps 70.6 ± 1.9 with stock ops. Encrypted on 8× H100 at an estimated ≤129.7-bit security, one token through all 42 layers takes 6.32 s (6.49 s with the Mamba state refresh amortized), and the decrypted top-5 matches the PyTorch reference in order at KL 2.0e-8. A live encrypted decode of 92 steps matches PyTorch on top-1 at 92/92 and on top-5 order at 92/92.</p>
+    <p>I post-train nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 inside Halo so that all 42 of its layers run end to end under CKKS homomorphic encryption: one training run lifts composite accuracy under the all-polynomial circuit from 38.9 to 67.5 (+28.6 points), one token through all 42 layers takes 6.32 s on 8× H100 (6.49 s with the Mamba state refresh), and a live 92-step encrypted decode matches the plaintext run of the same circuit at 92/92 on top-1. A stock language model cannot do this, because CKKS evaluates only additions and multiplications, so every nonlinear op must become a fixed polynomial. Substituting such polynomials into the base model drops its composite accuracy from 72.7 ± 1.3 with stock ops to 38.9 ± 1.1 (seeds 0,1,2) under the all-polynomial circuit, which leaves no exact op in any of its 42 layers. I extend Halo&#x27;s distillation trainer so the model stays accurate as that circuit. Scored on 3 evaluation subsamples, it reaches 67.5 ± 0.8 composite under the full polynomial circuit (1,191 CKKS levels per token), +28.6 ± 1.6 points over the base model on the same items, and keeps 70.6 ± 1.9 with stock ops. The encrypted runs use an estimated ≤129.7-bit security, and the single token&#x27;s decrypted top-5 matches the PyTorch reference in order at KL 2.0e-8. The live decode also matches on top-5 order at 92/92.</p>
   </div>
 </header>
 

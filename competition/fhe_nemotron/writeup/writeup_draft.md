@@ -17,10 +17,14 @@ Every number here comes from a receipt under `competition/fhe_nemotron/results/`
 
 ## Summary
 
-CKKS computes additions and multiplications on encrypted vectors, so a model runs under it only if every nonlinear op
-is a fixed polynomial. Substituting polynomials for Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and
-attention softmaxes drops its composite accuracy from 72.7 ± 1.3 to 38.9 ± 1.1. I post-trained the model inside Halo
-so that it stays accurate as that polynomial circuit, then ran the circuit encrypted on H100s.
+I post-trained Nemotron-3-Nano-4B inside Halo so that all 42 of its layers run end to end under CKKS homomorphic
+encryption: one training run lifts composite accuracy under the all-polynomial circuit from 38.9 to 67.5 (+28.6
+points), one token through all 42 layers takes 6.32 s on 8× H100 (6.49 s with the Mamba state refresh), and a live
+92-step encrypted decode matches the plaintext run of the same circuit at 92/92 on top-1. A stock language model cannot
+do this, because CKKS evaluates only additions and multiplications, so every nonlinear op must become a fixed
+polynomial. Substituting polynomials for Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention
+softmaxes drops its composite accuracy from 72.7 ± 1.3 to 38.9 ± 1.1. I extended Halo's distillation trainer so that
+the model stays accurate as that polynomial circuit, then ran the circuit encrypted on H100s.
 
 One training run, scored on three evaluation subsamples, reaches composite **67.5 ± 0.8** with all 42 layers
 polynomial, **+28.6 ± 1.6** points over the base model on the same items, and keeps 70.6 ± 1.9 with stock ops.

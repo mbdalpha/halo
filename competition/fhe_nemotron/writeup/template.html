@@ -84,6 +84,17 @@ body { margin: 0; background: #fbfaf6; }
 .journal-paper dl.jp-meta dt { color: var(--muted); font-size: 11.5px; letter-spacing: 0.07em; text-transform: uppercase; padding-top: 2px; }
 .journal-paper dl.jp-meta dd { margin: 0; min-width: 0; color: var(--ink-2); text-wrap: pretty; }
 .journal-paper dl.jp-meta code { font-size: 12.5px; background: none; padding: 0; color: var(--ink); }
+.journal-paper .jp-teaser { margin: -8px auto 30px; padding: 0 0 12px; border-bottom: 1px solid var(--hair); font-family: var(--sans); }
+.journal-paper .jp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.journal-paper .jp-stats > div { padding: 0 14px; min-width: 0; }
+.journal-paper .jp-stats > div + div { border-left: 1px solid var(--hair); }
+.journal-paper .jp-stats p { margin: 0; text-wrap: balance; }
+.journal-paper .jp-num { font: 600 1.32em/1.25 var(--serif); color: var(--ink); font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.journal-paper .jp-num span { display: block; font: 400 12.5px/1.4 var(--sans); color: var(--muted); }
+.journal-paper .jp-cap { font-size: 12.5px; line-height: 1.45; color: var(--ink-2); margin-top: 4px; }
+.journal-paper .jp-preview { margin: 12px 14px 0; padding-top: 10px; border-top: 1px solid var(--hair); font: 14px/1.55 var(--serif); color: var(--ink-2); text-wrap: pretty; }
+.journal-paper .jp-preview i { font-family: var(--sans); font-style: normal; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 0.3em; }
+.journal-paper .jp-preview span { font: 12.5px/1.5 var(--sans); color: var(--muted); }
 .journal-paper .jp-abstract { margin: 0 auto 30px; padding: 0 28px; }
 .journal-paper .jp-abstract h2 { font: 600 12.5px/1.4 var(--sans); letter-spacing: 0.12em; text-transform: uppercase; text-align: center;
   margin: 0 0 8px; color: var(--ink-2); }
@@ -224,6 +235,12 @@ body { margin: 0; background: #fbfaf6; }
   .journal-paper h1 { font-size: 1.75em; }
   .journal-paper .jp-abstract { padding: 0; }
   .journal-paper .jp-abstract p { text-align: left; }
+  .journal-paper .jp-stats { grid-template-columns: 1fr; }
+  .journal-paper .jp-stats > div { padding: 8px 0; }
+  .journal-paper .jp-num span { display: inline; }
+  .journal-paper .jp-stats > div + div { border-left: 0; border-top: 1px solid var(--hair); }
+  .journal-paper .jp-preview { margin: 4px 0 0; }
+  .journal-paper .jp-stats > div:first-child { padding-top: 0; }
   .journal-paper dl.jp-meta { grid-template-columns: 1fr; gap: 0; }
   .journal-paper dl.jp-meta dd { margin-bottom: 6px; }
 }
@@ -258,6 +275,7 @@ body { margin: 0; background: #fbfaf6; }
     <dt>Halo base</dt><dd><code>{{HALO_BASE_COMMIT}}</code> <span data-src="-">(Halo 1.3.1)</span></dd>
     <dt>Code</dt><dd><code>competition/fhe_nemotron/</code> in the submission's Halo fork; this page is rebuilt from its receipts by <code>writeup/build_dashboard.py</code></dd>
   </dl>
+  {{TEASER}}
   <div class="jp-abstract">
     <h2>Abstract</h2>
     <p>{{ABSTRACT}}</p>

@@ -217,3 +217,15 @@ def test_a_missing_receipt_fails_the_build(tmp_path: Path) -> None:
     (package_dir / build_dashboard.RECEIPTS["run42"]).unlink()
     with pytest.raises(FileNotFoundError, match="receipt_cheddar_halo_8xh100_42l_d8.json.gz"):
         build_dashboard.load_receipts(package_dir)
+
+
+def test_the_teaser_strip_follows_the_receipts_and_links_the_transcript(tmp_path: Path) -> None:
+    page, _ = _build(_copy_receipts(tmp_path))
+    teaser = page[page.index('<div class="jp-teaser"') : page.index('<div class="jp-abstract">')]
+    assert "38.9 → 67.5 <span>(+28.6 pts)</span>" in teaser
+    assert "6.32 s / tok <span>(6.49 s w/ refresh)</span>" in teaser
+    assert "≤129.7-bit" in teaser and ">92/92<" in teaser
+    assert "“The train travels 180 km in the first 3 hours." in teaser and "im_end" not in teaser
+    assert 'href="#fig-transcript"' in teaser and 'id="fig-transcript"' in page
+    abstract = page[page.index("<h2>Abstract</h2>") :]
+    assert abstract.startswith("<h2>Abstract</h2>\n    <p>I post-train ")

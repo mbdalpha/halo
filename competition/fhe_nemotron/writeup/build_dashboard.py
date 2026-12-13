@@ -1225,23 +1225,65 @@ def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], layers: in
     nt = data["run42"]["stack"]["next_token"]
     top5 = "matches the PyTorch reference in order" if nt["top5"]["same_order"] else "differs from the PyTorch reference"
     return _esc(
-        "CKKS homomorphic encryption evaluates only additions and multiplications, so a language model runs encrypted "
-        "only if every nonlinear op is a fixed polynomial. Substituting such polynomials into "
-        f"{data['eval']['reference']['base']['id']} drops its composite accuracy from "
+        f"I post-train {data['eval']['reference']['base']['id']} inside Halo so that all {layers} of its layers run "
+        f"end to end under CKKS homomorphic encryption: one training run lifts composite accuracy under the "
+        f"all-polynomial circuit from {_fmt(base_p3['mean'][metric])} to {_fmt(p3['mean'][metric])} "
+        f"({_signed(paired['mean_delta'])} points), one token through all {st['layers']} layers takes "
+        f"{st['warm_s_per_token']:.2f} s on {st['gpus']}× H100 ({st['warm_s_per_token_with_refresh']:.2f} s with the "
+        f"Mamba state refresh), and a live {demo['steps']}-step encrypted decode matches the plaintext run of the same "
+        f"circuit at {demo['total_match']} on top-1. A stock language model cannot do this, because CKKS evaluates only "
+        "additions and multiplications, so every nonlinear op must become a fixed polynomial. Substituting such "
+        f"polynomials into the base model drops its composite accuracy from "
         f"{_pm(base_stock['mean'][metric], base_stock['std'][metric])} with stock ops to "
         f"{_base_p3_text(base_p3, metric)} under the all-polynomial circuit, which leaves no exact op in any of its "
-        f"{layers} layers. I post-train the model inside Halo, extending its distillation trainer, so that it stays "
-        f"accurate as that circuit. One training run, scored on {len(p3['seeds'])} evaluation subsamples, reaches "
+        f"{layers} layers. I extend Halo's distillation trainer so the model stays accurate as that circuit. Scored on "
+        f"{len(p3['seeds'])} evaluation subsamples, it reaches "
         f"{_pm(p3['mean'][metric], p3['std'][metric])} composite under the full polynomial circuit "
         f"({p3['levels']:,} CKKS levels per token), {_signed(paired['mean_delta'])} ± {paired['std_delta']:.1f} points "
         "over the base model on the same items, and keeps "
-        f"{_pm(stock['mean'][metric], stock['std'][metric])} with stock ops. Encrypted on {st['gpus']}× H100 at an "
-        f"estimated ≤{_security_bits(data['sec_main']):.1f}-bit security, one token through all {st['layers']} layers "
-        f"takes {st['warm_s_per_token']:.2f} s ({st['warm_s_per_token_with_refresh']:.2f} s with the Mamba state "
-        f"refresh amortized), and the decrypted top-5 {top5} at KL {_sci(nt['kl_pytorch_to_decrypted'])}. A live "
-        f"encrypted decode of {demo['steps']} steps matches PyTorch on top-1 at {demo['total_match']} and on top-5 "
-        f"order at {demo['top5_same_order']}."
+        f"{_pm(stock['mean'][metric], stock['std'][metric])} with stock ops. The encrypted runs use an estimated "
+        f"≤{_security_bits(data['sec_main']):.1f}-bit security, and the single token's decrypted top-5 {top5} at KL "
+        f"{_sci(nt['kl_pytorch_to_decrypted'])}. The live decode also matches on top-5 order at "
+        f"{demo['top5_same_order']}."
     )
+
+
+def render_teaser(data: dict[str, Any], arms: list[dict[str, Any]], rows: list[dict[str, Any]]) -> str:
+    """The hairline strip under the front matter: three headline numbers and the decrypted answer."""
+    metric = "composite_fhe_accuracy"
+    p3, base_p3 = _arm(arms, "halo_p3"), _arm(arms, "base_p3")
+    paired = data["eval"]["paired"]["halo_p3_vs_base_p3"]["metrics"][metric]
+    st, demo = data["ckks"]["single_token_8x_h100"], data["ckks"]["demo2_8x_h100"]
+    if demo["total_match"] != demo["top5_same_order"]:
+        raise ValueError(f"teaser claims top-1 and top-5 agree: {demo['total_match']} vs {demo['top5_same_order']}")
+    layers = st["layers"]
+    prefill = sum(r["phase"] == "prefill" for r in rows)
+    generated = "".join(r["token"] for r in rows if r["phase"] != "prefill")
+    answer = " ".join(re.sub(r"<\|[^|]*\|>", "", generated).split())  # drop chat-template specials like <|im_end|>
+    cells = [
+        (
+            f"{_fmt(base_p3['mean'][metric])} → {_fmt(p3['mean'][metric])}",
+            f"{_signed(paired['mean_delta'])} pts",
+            f"All-polynomial accuracy across all {layers} layers",
+        ),
+        (
+            f"{st['warm_s_per_token']:.2f} s / tok",
+            f"{st['warm_s_per_token_with_refresh']:.2f} s w/ refresh",
+            f"Encrypted {layers}-layer inference on {st['gpus']}× H100 (≤{_security_bits(data['sec_main']):.1f}-bit)",
+        ),
+        (demo["total_match"], None, "Exact top-1 &amp; top-5 encrypted decode match"),
+    ]
+    stats = "".join(
+        f'<div><p class="jp-num">{_esc(big)}{f" <span>({_esc(small)})</span>" if small else ""}</p>'
+        f'<p class="jp-cap">{cap}</p></div>'
+        for big, small, cap in cells
+    )
+    preview = (
+        f'<p class="jp-preview"><i>Encrypted decode preview:</i> “{_esc(answer)}” <span>({prefill} encrypted prefill '
+        f"+ {len(rows) - prefill} encrypted generation steps, {_esc(demo['total_match'])} exact match. "
+        '<a class="xref" href="#fig-transcript">Jump to live transcript ↓</a>)</span></p>'
+    )
+    return f'<div class="jp-teaser" aria-label="Key results"><div class="jp-stats">{stats}</div>{preview}</div>'
 
 
 def render_ppl_text(evaluation: dict[str, Any], arms: list[dict[str, Any]]) -> str:
@@ -1555,6 +1597,7 @@ def build_page(
         "DATASET": f"{_esc(data['manifest']['hf']['repo_id'])} @ {_short(data['manifest']['hf']['revision_sha'])}",
         "HALO_BASE_COMMIT": pin["Halo base_commit"],
         "ABSTRACT": render_abstract(data, arms, len(layers)),
+        "TEASER": render_teaser(data, arms, demo_rows),
         # Background and model
         "BOOT_MS_SHORT": f"{st['bootstrap_ms_mean']:.1f}",
         "BASE_STOCK": _pm(_arm(arms, "base_stock")["mean"][composite], _arm(arms, "base_stock")["std"][composite]),
