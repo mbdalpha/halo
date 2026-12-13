@@ -3,7 +3,7 @@
 **Track:** `ft-nemotron`. **Partner tracks:** Modal, Nebius Token Factory (see [Platforms used](#platforms-used)).
 **Team lead:** @mbdalpha
 **Base model:** `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` @ `dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f`.
-**Trained model:** `mbdalpha/nemotron-3-nano-4b-fhe`, `main` (weights promoted at `3d9fb7e8`, identical to branch
+**Post-trained model:** `mbdalpha/nemotron-3-nano-4b-fhe`, `main` (weights promoted at `3d9fb7e8`, identical to branch
 `halo-native` @ `261af3bc`; weights commit `1a9985b6`).
 **Distillation corpus:** `mbdalpha/nemotron-4b-fhe-distill` (data at `b55c8ee8b92937ddf5533fd90e77efc7f3699095`).
 **Halo base commit:** `f46dfdbb0bd1217101ed308fd449485d0602d01e` (Halo 1.3.1).
@@ -12,72 +12,137 @@
 Markdown version of the same paper.
 Public URL: TBD at final publish.
 
-Every number here comes from a receipt under `competition/fhe_nemotron/results/`, named next to it.
+Every number here comes from a receipt under `competition/fhe_nemotron/results/`, or from Halo's model docs under
+`agent-docs/models/`, named next to it.
 
 ## Summary
 
-CKKS computes additions and multiplications on encrypted vectors. A model runs under it only if every nonlinear op is a
-fixed polynomial. Swap Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention softmaxes for polynomials
-and the stock weights lose about half their accuracy. We post-trained the model inside Halo to run as that polynomial
-circuit, then ran the circuit encrypted on H100s.
+CKKS computes additions and multiplications on encrypted vectors, so a model runs under it only if every nonlinear op
+is a fixed polynomial. Substituting polynomials for Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and
+attention softmaxes drops its composite accuracy from 72.7 ± 1.3 to 38.9 ± 1.1. I post-trained the model inside Halo
+so that it stays accurate as that polynomial circuit, then ran the circuit encrypted on H100s.
 
-- **Accuracy with all 42 layers polynomial.** Trained with Halo's `DistributedTeacherDistillationTrainer` in the stock
-  Halo 1.3.1 image, the model scores composite **67.5 ± 0.8** over 3 seeds under P3, the circuit with no exact op
-  left. The base model under the same P3 circuit scores 38.9 ± 1.1 over the same 3 seeds, so training adds **+28.6 ± 1.6** points. With stock ops it scores
-  70.6 ± 1.9 against the base model's 72.7 ± 1.3. (`results/halo_native/eval_3seed_halo_native.json`)
-- **Encrypted, on 8× H100, at an estimated ≤129.7 bits.** One token through all 42 encrypted layers takes **6.32 s**
-  (6.49 s with the Mamba state refresh amortized). The decrypted next token and its top-5 order equal the PyTorch
-  reference, at KL 2.0e-8. Day 1 took 129.3 s on one H100 for a smaller circuit, so that is 19.9× on the same basis.
-  (`results/ckks/halo_native_ckks_summary.json`)
-- **A live encrypted answer.** 52 encrypted prefill steps and 40 generated tokens: **92/92 top-1 and 92/92 top-5** match
-  the PyTorch run of the same circuit, across 9 encrypted SSM-state refreshes, at 6.617 s/token. The decrypted answer
-  is "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours. In total, it travels 260 km."
-  (`results/ckks/receipt_cheddar_halo_demo2_8xh100_d8.json.gz`)
-- **What still fails.** Halo check #4 asks that stock ops stay within 3 points of base on every benchmark. It holds on
-  GSM8K, ARC-Challenge and fresh_eval_v1. It **fails on IFEval, at −5.3 ± 3.8** over seeds 0-2 (p = 0.017). Over all
-  510 gradable IFEval items the gap is −2.5 (p = 0.07).
+One training run, scored on three evaluation subsamples, reaches composite **67.5 ± 0.8** with all 42 layers
+polynomial, **+28.6 ± 1.6** points over the base model on the same items, and keeps 70.6 ± 1.9 with stock ops.
+(`results/halo_native/eval_3seed_halo_native.json`)
+
+Encrypted on 8× H100 at an estimated ≤129.7-bit security, one token through all 42 layers takes **6.32 s** (6.49 s
+with the Mamba state refresh amortized), and the decrypted next token and its top-5 order equal the PyTorch reference
+at KL 2.0e-8. On one H100 the same full circuit takes 14.1 s/token. (`results/ckks/halo_native_ckks_summary.json`)
+
+A live encrypted decode runs 92 encrypted steps, 52 prefill steps and 40 generation steps, and matches the PyTorch run
+of the same circuit on **92/92 top-1 and 92/92 top-5 order**, across 9 encrypted SSM-state refreshes, at 6.617
+s/token. The decrypted answer is "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours.
+In total, it travels 260 km." (`results/ckks/receipt_cheddar_halo_demo2_8xh100_d8.json.gz`)
+
+## Introduction
+
+Most encrypted-inference work takes the model as given and makes the cryptography faster. This paper changes the
+weights instead. I post-train Nemotron-3-Nano-4B inside Halo so that it stays accurate when every one of its 42 layers
+runs as the polynomial circuit CKKS evaluates, then run that circuit encrypted on H100s and check each decrypted output
+against the PyTorch run of the same circuit. The method section builds the circuit, trains the model into it by
+extending Halo's distillation trainer, and describes the verifier that runs all 42 layers encrypted. The negative
+results, including a failed attempt to remove norms and a decay polynomial that missed its pre-registered gate, are in
+[Ablations](#ablations-and-negative-results).
+
+### Threat model
+
+The client holds the secret key. It embeds and encrypts the prompt, sends ciphertexts, and receives the encrypted
+output of the last layer, which it decrypts before applying the final norm and `lm_head`. The server holds the weights
+in plaintext and evaluates all 42 layers on ciphertexts; it is assumed honest-but-curious and learns the prompt's
+length and the timing, not its content or the answer. The weights are not hidden from the server, and the client
+encrypts a short public chat-template prefix from public state. The receipts are verification runs: the secret key sits
+in the same process so every step can be checked against PyTorch, and Cheddar draws test-only randomness. Security is a
+lattice-estimator figure for the parameter set (≤129.7 bits), not a deployment audit.
 
 ## Why a stock LLM breaks under CKKS
 
-A CKKS circuit has a fixed depth budget. Each ciphertext multiplication uses one level. When the levels run out, a
-bootstrap (17.3 ms on Cheddar on an H100) refreshes the ciphertext. So every nonlinear op must become a polynomial of
-bounded degree on a bounded interval. Two failures follow.
+A CKKS circuit has a fixed depth budget. Each ciphertext multiplication uses one level, and when the levels run out a
+bootstrap (17.3 ms on Cheddar on an H100) refreshes the ciphertext. Every nonlinear op must therefore become a
+polynomial of bounded degree on a bounded interval, and two failures follow from that.
 
-1. **A polynomial blows up outside its interval.** A degree-7 Chebyshev fit of `1/sqrt(v)` is accurate on its range and
-   grows like `T_7` past it, to 1e8 and beyond. Judged with no clamp, a gate pilot with 0.03% of norm inputs out of
-   range produced non-finite outputs that wiped the SSM state for the rest of the sequence.
-   (`results/gate/reports/gate-v2/SUMMARY.md`)
-2. **Calibration on stock activations does not transfer.** Fitting layer *i*'s interval on stock activations ignores
-   that layers 0..*i*−1 are already polynomial, so later layers see inputs far outside the ranges they were fitted on.
+The first is that a polynomial blows up outside its interval. A degree-7 Chebyshev fit of `1/sqrt(v)` is accurate on
+its range and grows like `T_7` past it, to 1e8 and beyond. Judged with no clamp, a gate pilot with 0.03% of norm inputs
+out of range produced non-finite outputs that wiped the SSM state for the rest of the sequence.
+(`results/gate/reports/gate-v2/SUMMARY.md`)
 
-The base model shows the cost. Under the trained model's circuits it scores composite 39.9 ± 1.1 (P1), 40.5 ± 1.2
-(P2) and 38.9 ± 1.1 (P3), and 1 to 6 of its 64 WikiText windows overflow on every seed. Calibrated on itself it
-stays finite but scores no higher (36.8 / 38.4 at seed 0 for P1 / P2), so the loss is in the weights.
+The second is that calibration on stock activations does not transfer. Fitting layer *i*'s interval on stock
+activations ignores that layers 0..*i*−1 are already polynomial, so later layers see inputs far outside the ranges they
+were fitted on.
+
+The base model shows the cost. Under the post-trained model's circuits it scores composite 39.9 ± 1.1 with polynomial
+norms and decays, 40.5 ± 1.2 with polynomial activations added, and 38.9 ± 1.1 with every op polynomial, and 1 to 6 of
+its 64 WikiText windows per evaluation subsample overflow under the full polynomial circuit. Calibrated on itself it
+stays finite but scores no higher (36.8 / 38.4 at seed 0 for the first two circuits), so the loss is in the weights.
 (`results/final/SUMMARY.md`)
 
-## Why Nemotron-3-Nano-4B
+## Why Nemotron-3-Nano-4B (and not the other Halo competition models)
 
-- **21 Mamba-2 layers.** Decode is a linear recurrence, `h_t = a_t h_{t-1} + b_t x_t`. With the decay and gates
-  polynomial, a step is rotations, products and additions on a fixed-size state: no growing cache, no softmax.
-- **17 ReLU² MLP layers.** One elementwise activation, no gate projection.
-- **4 attention layers without positional embeddings** (layers 12, 17, 24, 32). No rotary embedding to evaluate
-  encrypted, and only 4 softmaxes per token.
-- **Hidden size 3,136**, which pads to 4,096 slots: one token's hidden state fits one ciphertext at N = 2^16.
+Three properties decide whether a model can run as a CKKS circuit at all: whether its computation depends on data in a
+way the server cannot see, how many softmaxes it evaluates per token and over how much context, and whether one
+token's hidden state fits one ciphertext. The table sets the other models Halo supports against Nemotron-3-Nano-4B,
+using only what Halo's model pages state; `build_dashboard.py` fails if a number in a row is missing from the page it
+cites. The last column counts the expert FFNs a token evaluates in plaintext and under CKKS, where routing cannot
+branch.
+
+| Model | Source | Token mixing | MLP | Expert FFNs per token: plaintext → oblivious |
+| :-- | :-- | :-- | :-- | :-- |
+| **Nemotron-3-Nano-4B (this paper)** | receipts | 42 layers: 21 Mamba-2, 17 MLP, 4 NoPE attention | ungated ReLU², hidden 3,136 | dense |
+| Nemotron 3.5 Lightning 30B-A3B | `nemotron-h.md` | 52 layers: 23 Mamba-2, 23 MoE, 6 attention | gateless experts + 1 shared, hidden 2688 | 6 of 128 → all 128 (21×) |
+| Nemotron 3.5 Super VL 120B-A12B | `nemotron-h.md` | 88 layers: 40 Mamba-2, 40 MoE, 8 attention | gateless experts + 1 shared, hidden 4096 | 22 of 512 → all 512 (23×) |
+| GPT-OSS-20B | `gpt-oss.md` | attention with sinks, RoPE | clamped SwiGLU experts (2 per rank at EP=16) | top-k of 32 → all 32 |
+| Gemma 4 26B-A4B | `gemma4.md` | sliding and global attention, RoPE; 30 MoE layers | tanh-GeGLU experts + a dense GeGLU MLP per layer | top-k → all experts |
+| Mistral Small 4 119B | `mistral4.md` | MLA attention, YaRN RoPE | SwiGLU experts + 1 shared | 4 of 128 → all 128 (32×) |
+| Muse Spark Open 816B-A42B | `muse-spark.md` | 62 MoE layers | experts, no shared, hidden 8192 | 8 of 256 → all 256 (32×) |
+| Ministral 3 8B | `ministral3.md` | GQA attention in every layer, YaRN RoPE | SwiGLU | dense |
+| Gemma 4 E2B / E4B | `gemma4.md` | sliding and global attention, RoPE | tanh-GeGLU | dense |
+| Muse Glimmer 30B | `muse-glimmer.md` | 52 attention layers: 3 of every 4 sliding-window with RoPE, 13 NoPE | SwiGLU | dense |
+
+A mixture-of-experts layer computes y = Σ_{e ∈ TopK(r(x))} g_e(x) E_e(x), where the set of experts depends on the router
+logits r(x). Under CKKS those logits are encrypted, and the server cannot branch on a ciphertext without revealing which
+experts a token chose. The oblivious equivalent is y = Σ_e m_e(x) g_e(x) E_e(x) over all E experts, with m_e a
+polynomial approximation of the indicator that r_e(x) is among the k largest. Every expert FFN then runs for every
+token, E/k times the plaintext expert work, and the indicator needs encrypted comparisons on top: k successive maxima
+over E logits take k(E − 1) of them, each a high-degree sign polynomial that spends levels before any expert output can
+be combined. That rules out GPT-OSS-20B, Gemma 4 26B-A4B, Mistral Small 4, Muse Spark Open and the larger Nemotron 3.5
+models, whose Mamba-2 layers would otherwise suit CKKS.
+
+The dense models avoid routing but attend in every layer. Ministral 3 8B, Gemma 4 E2B / E4B and Muse Glimmer 30B
+evaluate a softmax in each decoder layer over a key-value cache that grows with the context, so the encrypted work per
+token grows with its position, and most of their layers rotate queries and keys by position-dependent RoPE angles. Muse
+Glimmer, for instance, has 52 attention layers. In this paper's circuit, making just the 4 attention softmaxes
+polynomial costs 236 more levels and 22 more refreshes per token (`results/final/SUMMARY.md`). Their gated MLPs
+(SwiGLU, GeGLU) also need a second up-projection and one more ciphertext product per layer than an ungated activation.
+
+Nemotron-3-Nano-4B avoids all three costs. Its 21 Mamba-2 layers decode by a linear recurrence,
+`h_t = a_t h_{t-1} + b_t x_t`: with the decay and gates polynomial, a step is rotations, products and additions on a
+fixed-size state, with no growing cache and no softmax. Its 17 MLP layers apply one ungated ReLU², and only 4 layers
+(12, 17, 24 and 32) attend, all without positional embeddings, so there is no rotary embedding to evaluate encrypted.
+
+The hidden state also fits one ciphertext. The ring degree N = 2^16 gives N/2 = 32,768 complex slots. The verifier pads
+the 3,136-wide hidden state to the next power of two, 4,096, so the residual stream repeats with period 4,096 and a
+slot rotation acts as a cyclic shift of the hidden vector, which the diagonal matrix-vector product relies on. That
+leaves 8 periods per ciphertext, which the batched latency row fills with 8 users. A model wider than 4,096, such as
+Muse Spark Open, would need a longer period, fewer users per ciphertext and proportionally more diagonals per
+matrix-vector product. (`results/ckks/receipt_p1c-baseline-rerun-gpu.json`, `results/ckks/OVERNIGHT_SPEED_H100.md`)
 
 ## Method
 
-### 1. A circuit the model can be trained into
+### 1. Adjusting the framework to fit CKKS
 
-- **Soft norms.** Each RMSNorm and Mamba group norm replaces `1/sqrt(v)` with a degree-15 polynomial fitted by weighted
-  least squares so that `sqrt(v) p(v) ≈ 1` across the domain, then one Newton step. 8 levels per norm.
-- **Downstream calibration.** Each layer's intervals are fitted on the activations it sees with every earlier layer
-  already polynomial (`seq_calibrate.py`).
-- **The lowest lossless activation degree.** A pre-registered sweep (finite, ppl within 1%, chat KL within 10%) found
-  degree 127 the lowest that passes for both ReLU² and SiLU on these weights. (`results/full/SUMMARY.md`)
-- **Polynomial attention (P3).** A degree-7 exp kernel on first-key-shifted scores, squared 5 times with a division by
-  the row sum after each squaring (degree-31 1/z plus 2 Newton steps). (`results/final/P3_FULL_POLY_PROBE.md`)
+Each RMSNorm and Mamba group norm becomes a soft norm: `1/sqrt(v)` is replaced by a degree-15 polynomial fitted by
+weighted least squares so that `sqrt(v) p(v) ≈ 1` across the domain, followed by one Newton step, 8 levels per norm.
+Each layer's intervals are then fitted on the activations it sees with every earlier layer already polynomial
+(`seq_calibrate.py`). For the activations, a pre-registered sweep (finite outputs, perplexity within 1%, chat KL within
+10%) found degree 127 the lowest that passes for both ReLU² and SiLU on these weights (`results/full/SUMMARY.md`).
+Attention becomes a degree-7 exp kernel on first-key-shifted scores, squared 5 times with a division by the row sum
+after each squaring (a degree-31 1/z plus 2 Newton steps) (`results/final/P3_FULL_POLY_PROBE.md`).
 
-| Circuit | Polynomial ops | Held exact | CKKS levels | Refreshes / token |
+These pieces nest into three circuits. The headline results use the full polynomial circuit P3, which leaves no exact
+op. The refresh column is a schema estimate at 11 usable levels per refresh;
+[Where the bootstraps go](#ablations-and-negative-results) reconciles it with the verifier's bootstraps.
+
+| Circuit | Polynomial ops | Held exact | CKKS levels | Est. refreshes / token |
 | :-- | :-- | :-- | --: | --: |
 | P1 | 43 block/final norms, 21 Mamba gated norms, 21 Mamba decays | ReLU², SiLU, attention | 689 | 63 |
 | P2 | P1 + ReLU² and SiLU at degree 127 | attention | 955 | 87 |
@@ -85,118 +150,118 @@ stays finite but scores no higher (36.8 / 38.4 at seed 0 for P1 / P2), so the lo
 
 ### 2. Post-training inside Halo (`halo_fhe_distill.py`, `configs/halo_fhe_nemotron4b.yaml`)
 
-`FHECircuitDistillationTrainer` subclasses Halo's `DistributedTeacherDistillationTrainer`, and `train()` is Halo's.
-Halo parses the recipe, loads the student and the frozen teacher (the base model itself), builds AdamW and the cosine
-schedule, and writes the checkpoint. The FHE parts are a `TrainerCallback` (alpha, anchor micro-batches,
-recalibration) and three loss terms added to Halo's forward KL (variance, range and stability penalties).
+I extended Halo in two places and left the rest stock. `FHECircuitDistillationTrainer` subclasses
+`DistributedTeacherDistillationTrainer` and adds variance, range and stability regularizers to its forward-KL loss
+against the frozen base model. A `TrainerCallback` runs the student on the P1 circuit as judged (alpha 1 from step 0,
+no clamps), alternates those micro-batches with stock-op anchor micro-batches against the same teacher to keep the
+plaintext model close to base, and recalibrates the circuit at steps 501, 1001 and 1501. The run used the stock
+`public.ecr.aws/whitecircle/halo:hopper-1.3.1` image on one H200 through HF Jobs: 2,000 steps × 16 conversations, lr
+1.5e-5, training seed 0, 10,330 s, peak 66.24 GiB. (`results/halo_native/FULL_RUN_REPORT.md`)
 
-- **Train as judged.** Alpha 1 from step 0, no clamps, on the P1 circuit. Every second micro-batch runs stock ops
-  against the same teacher instead, which keeps the plaintext model close to base.
-- **Run.** Stock image `public.ecr.aws/whitecircle/halo:hopper-1.3.1`, one H200 on HF Jobs. 2,000 steps × 16
-  conversations, lr 1.5e-5, seed 0, recalibrating at steps 501, 1001 and 1501. 10,330 s, peak 66.24 GiB.
-  (`results/halo_native/FULL_RUN_REPORT.md`)
-- **Parity with the earlier loop.** The same recipe ran earlier in a custom loop (weights `028bf61e`, kept on the Hub
-  as tag `v1-custom-loop`). Halo's step 1 reproduces its circuit statistics to every logged digit. Its training curves
-  track within 2%, and every eval mode agrees within noise (composite deltas −0.5 to +0.3, smallest per-item p 0.13).
-  One difference: 143 of 16,000 circuit rows went non-finite in Halo against 4, almost all before step 1000.
-- P1, P2 and P3 were then recalibrated downstream of themselves on the final weights (`circuits/p1.json`, `p2.json`,
-  `p3.json` on the Hub; sha256 `63f330c2`, `970ac916`, `381d9933`).
+A v1 custom-loop prototype of the same recipe ran before this one and is kept on the Hub as tag `v1-custom-loop`. The
+Halo run's step 1 reproduces its circuit statistics to every logged digit, and its training curves track within 2%. The
+one difference is that 143 of 16,000 circuit rows went non-finite in the Halo run against 4, almost all before step
+1000. P1, P2 and P3 were then recalibrated downstream of themselves on the final weights (`circuits/p1.json`,
+`p2.json`, `p3.json` on the Hub; sha256 `63f330c2`, `970ac916`, `381d9933`).
 
-### 3. A CKKS verifier fast enough for all 42 layers
+### 3. A CKKS verifier for all 42 layers
 
-The verifier (`ckks_verify/`) checks every block against the PyTorch student. It started on HEonGPU (`62fa9b92`) and
-moved to Cheddar (`ddca3f3c`, MIT), on which every headline receipt runs.
+The verifier (`ckks_verify/`) runs every block under real CKKS encryption on H100s and checks each decrypted output
+against the PyTorch student. It runs on Cheddar (`ddca3f3c`, MIT), whose h = 192 modulus chain estimates at 125.5 bits
+under MATZOV; regenerated with `dnum 8` at the same levels, the main key estimates at ≤129.7 bits. Five changes made the
+full circuit tractable: state-major Mamba-2 packing, slim bootstrapping pre-compensated for its deterministic error,
+weights kept on the GPU in bf16 and encoded on the fly, hoisted rotations, and sharding over 8 GPUs, with the SSM state
+refreshed under encryption across decode steps from ranges set on calibration prompts.
 
-- **State-major Mamba-2 packing.** One group's 960 channels × 128 state indices fill 30 ciphertexts instead of 128. A
-  Mamba step went from 3,116 rotations to 657. (`results/ckks/P1C_H100.md`)
-- **Pre-compensated slim bootstrapping.** The slim bootstrap's error is a deterministic gain and cubic term. The
-  verifier fits it per input level on public data and corrects each refresh. Bootstraps per token fell from 765 to
-  175. (`results/ckks/FINAL_MODEL_H100.md`)
-- **Weights resident as bf16.** Pre-encoding every weight diagonal for 42 layers would take about 0.95 TiB. Each
-  matrix stays on the GPU as its bf16 tensor, and a matvec encodes one giant step of diagonals at a time. A check
-  compares this path word for word with the library's encoder before every run. (`results/ckks/FULL_42LAYER_H100.md`)
-- **Cheddar port.** A header implements the slice of HEonGPU's API the verifier calls, so the same source runs on
-  Cheddar. Hoisted rotations and fused giant steps followed. (`results/ckks/CHEDDAR_H100.md`)
-- **Eight GPUs.** Matvec giant steps, the Mamba scan, the SSM-state refresh and long Chebyshev subtrees are sharded;
-  bootstraps, activations, norms and attention stay on GPU 0. Constants are encoded once per device and level, and
-  peers encode ahead. (`MULTIGPU_H100.md`, `TURBO_H100.md`, `OVERNIGHT_SPEED_H100.md`)
-- **A 129.7-bit chain.** The h = 192 chain of the early Cheddar receipts (log PQ 1742.3) estimates at only 125.5 bits.
-  Regenerated with `dnum 8` (log PQ 1680.4, the same levels), it estimates at ≤129.7 bits, at about +5% time.
-  (`results/ckks/OVERNIGHT_SPEED_H100.md`, `security_estimate_*.json`)
-- **Multi-token decode.** `--decode-steps N` carries the encrypted SSM, conv and KV state across steps and refreshes
-  the SSM state under encryption when its levels run out. Refresh ranges come from 12 calibration prompts, never from
-  the test prompt. (`results/ckks/MULTITOKEN_DEMO_H100.md`, `HALO_NATIVE_CKKS_H100.md`)
+Together they bring one token through all 42 full-polynomial layers to 14.1 s on one H100 (measured on the v1
+prototype's weights) and 6.32 s on 8× H100 (6.49 s with the state refresh amortized). An early single-H100 pilot on
+HEonGPU (`62fa9b92`) took 129.3 s for a smaller circuit. A live 92-step encrypted decode matches PyTorch on top-1 and on
+top-5 order at every step. The receipt for each optimization is under `results/ckks/`.
 
-### 4. A clean corpus (`results/data/`)
+### 4. A clean distillation corpus (`results/data/`)
 
-86,974 rows: 85,036 train and 1,938 calibration. 33,306 are Nebius-generated teacher answers (gpt-oss-120b 16,179,
-Nemotron-3-Super-120B 9,414, Nemotron-3-Nano-30B 7,713, prompts written by Qwen3-30B-A3B-Instruct-2507). The rest are
-replayed from the train splits of SmolTalk2, FineWeb-Edu, FineWeb-2, Wikipedia and WikiText-103. `dedup_verify.py`
-audited the corpus against GSM8K, ARC-Challenge, IFEval, WikiText-103 test and the pre-registered fresh_eval_v1. It
-removed 10 rows on 13-gram matches. The final re-audit finds 0 exact, 0 13-gram and 0 Jaccard overlaps.
+The corpus holds 86,974 rows: 33,306 synthetic teacher answers generated through Nebius Token Factory, and replayed
+train splits of public instruction and pretraining data. `dedup_verify.py` audited it against every evaluation set,
+including the pre-registered `fresh_eval_v1`, and removed 10 rows on 13-gram matches before release. The final re-audit
+finds 0 exact, 0 13-gram and 0 Jaccard overlaps.
 
 ## Results
 
 ### Accuracy (`results/halo_native/eval_3seed_halo_native.json`)
 
-`eval_fhe.py`, seeds 0-2: per seed, GSM8K 200, ARC-Challenge 250 and IFEval 100 items and 64 WikiText-103 windows,
-plus the fixed fresh_eval_v1 (250 graded items, so its std is 0). Greedy, reasoning off. Circuit rows: alpha 1, no
-clamps. Composite is the mean of the four accuracies. Mean ± sample std over seeds.
+There is one training run (training seed 0). `eval_fhe.py` scores it, and the base model, on three evaluation
+subsamples drawn with seeds 0, 1 and 2: each subsample has 200 GSM8K, 250 ARC-Challenge and 100 IFEval items and 64
+WikiText-103 windows, plus the fixed fresh_eval_v1 (250 graded items, so its std is 0). Decoding is greedy with
+reasoning off, and circuit rows run at alpha 1 with no clamps. Composite is the mean of the four accuracies. A ± is the
+sample standard deviation over the three subsamples, so it measures item-sampling variance, not training variance.
+Paired deltas compare the two models on the same items in each subsample, and each p is a two-sided exact sign test on
+the items one model gained and the other lost, pooled over subsamples with each item counted once.
 
-| Model / mode | Seeds | GSM8K | ARC-C | IFEval | fresh_eval_v1 | Composite | Levels |
-| :-- | :-: | --: | --: | --: | --: | --: | --: |
-| Base, stock ops | 0-2 | 90.2 ± 1.3 | 84.0 ± 3.2 | 87.0 ± 1.0 | 29.6 | 72.7 ± 1.3 | - |
-| **Halo-native, stock ops** | 0-2 | 88.7 ± 3.3 | 83.1 ± 3.2 | 81.7 ± 4.0 | 29.2 | 70.6 ± 1.9 | - |
-| **Halo-native, P1** | 0-2 | 84.5 ± 1.8 | 79.6 ± 2.8 | 80.3 ± 2.1 | 24.8 | 67.3 ± 1.4 | 689 |
-| **Halo-native, P2** | 0-2 | 84.2 ± 1.0 | 79.6 ± 3.4 | 79.3 ± 3.5 | 25.6 | 67.2 ± 1.4 | 955 |
-| **Halo-native, P3** | 0-2 | 85.2 ± 0.3 | 79.5 ± 3.6 | 79.3 ± 0.6 | 26.0 | **67.5 ± 0.8** | 1191 |
-| Base, P1 | 0-2 | 54.3 ± 5.5 | 50.8 ± 0.7 | 35.3 ± 5.5 | 19.2 | 39.9 ± 1.1 | 689 |
-| Base, P2 | 0-2 | 53.5 ± 4.1 | 51.3 ± 1.4 | 36.7 ± 3.1 | 20.4 | 40.5 ± 1.2 | 955 |
-| Base, P3 | 0-2 | 54.0 ± 2.2 | 51.1 ± 1.0 | 34.0 ± 3.6 | 16.4 | 38.9 ± 1.1 | 1191 |
-| 028bf61e (custom loop), P3 | 0-2 | 84.8 ± 2.4 | 79.9 ± 2.8 | 78.3 ± 5.9 | 25.6 | 67.2 ± 1.5 | 1191 |
+| Model | Composite | GSM8K | ARC-C | IFEval strict | fresh_eval_v1 | WikiText-103 ppl |
+| :-- | --: | --: | --: | --: | --: | --: |
+| **Full polynomial CKKS circuit (42/42 layers, 1,191 levels)** | | | | | | |
+| Base | 38.9 ± 1.1 | 54.0 ± 2.2 | 51.1 ± 1.0 | 34.0 ± 3.6 | 16.4 | undefined |
+| **Post-trained** | **67.5 ± 0.8** | 85.2 ± 0.3 | 79.5 ± 3.6 | 79.3 ± 0.6 | 26.0 | 14.33 ± 0.26 (seeds 0,1) |
+| paired Δ | +28.6 ± 1.6 | +31.2 ± 2.4 | +28.4 ± 4.1 | +45.3 ± 4.0 | +9.6 | - |
+| **Standard PyTorch ops (plaintext ceiling)** | | | | | | |
+| Base | 72.7 ± 1.3 | 90.2 ± 1.3 | 84.0 ± 3.2 | 87.0 ± 1.0 | 29.6 | 13.52 ± 0.17 |
+| Post-trained | 70.6 ± 1.9 | 88.7 ± 3.3 | 83.1 ± 3.2 | 81.7 ± 4.0 | 29.2 | 13.88 ± 0.16 |
+| paired Δ | −2.0 ± 0.9 | −1.5 ± 2.2 | −0.9 ± 0.2 | −5.3 ± 3.8 | −0.4 | +0.36 ± 0.01 |
 
-WikiText-103 ppl: base 13.52 ± 0.17, Halo-native stock 13.88 ± 0.16, P1 14.34 ± 0.19. Under P2 and P3, 1 of 64 windows
-at seed 2 is non-finite, so those means are undefined. P3's finite seeds give 14.14 and 14.51. The base rows ran
-028bf61e's circuit files of the same recipes. Each circuit costs Halo-native 3.2 to 3.5 composite points against its
-own stock ops.
+Base is `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16`; post-trained is `mbdalpha/nemotron-3-nano-4b-fhe` on Hub `main`. The
+intermediate partial-polynomial circuits score 67.3 (polynomial norms and decays only) and 67.2 (plus polynomial
+activations) for the post-trained model. The full JSON receipts, including the v1 custom-loop parity check, are under
+`results/`.
+
+Each circuit costs the post-trained model 3.2 to 3.5 composite points against its own stock ops. Under P2 and P3, 1 of
+64 WikiText windows at seed 2 is non-finite, so those perplexity means are undefined over all three subsamples; P3's
+finite seeds give 14.14 and 14.51. The base rows under P1 and P2 ran the v1 prototype's circuit files of the same
+recipe; base under P3 ran the post-trained model's `circuits/p3.json`.
 
 ### Halo check #4 (stock ops within 3 points of base)
 
-| Task | Halo-native − base (seeds 0-2) | Passes |
-| :-- | --: | :-: |
-| GSM8K | −1.5 ± 2.2 (16 gained / 25 lost, p = 0.21) | yes |
-| ARC-Challenge | −0.9 ± 0.2 (8 / 15, p = 0.21) | yes |
-| IFEval | **−5.3 ± 3.8 (5 / 17, p = 0.017)** | **no** |
-| fresh_eval_v1 | −0.4 (6 / 7, p = 1) | yes |
+Halo's check #4 asks that the post-trained model, run with stock ops, stay within 3 points of base on every benchmark.
+It holds on 3 of 4 tasks and fails on IFEval strict.
 
-Screened on all 510 gradable IFEval items, Halo-native is −2.5 against base (16 / 29, p = 0.072), and 028bf61e −1.8
-(p = 0.23). Three recovery rounds on 028bf61e (checkpoint soups, a 200-step instruction-following run, on-policy
-distillation) did not pass the pre-registered bar either. (`results/final/IFEVAL_RECOVERY.md`)
+| Task | Post-trained − base (pts) | Gained / lost | p | Passes |
+| :-- | --: | --: | --: | :-: |
+| GSM8K | −1.5 ± 2.2 | 16 / 25 | 0.211 | yes |
+| ARC-Challenge | −0.9 ± 0.2 | 8 / 15 | 0.210 | yes |
+| IFEval strict | −5.3 ± 3.8 | 5 / 17 | 0.017 | no |
+| fresh_eval_v1 | −0.4 | 6 / 7 | 1.000 | yes |
+
+Over all 510 gradable IFEval items the post-trained model is −2.5 points against base (16 gained, 29 lost, p = 0.072),
+and the v1 custom-loop prototype −1.8 (p = 0.23). Three recovery rounds on the v1 prototype (checkpoint soups, a
+200-step instruction-following run, on-policy distillation) did not clear the pre-registered bar either.
+(`results/final/IFEVAL_RECOVERY.md`)
 
 ### Encrypted latency (`results/ckks/`)
 
-One token through all 42 layers, Mamba state refresh amortized (every 9 tokens on HEonGPU, every 10 on Cheddar).
-"vs Day 1" compares the refresh-included column.
+Each row times one token through all 42 encrypted layers, with the Mamba state refresh amortized at the measured
+cadence (every 9 tokens on HEonGPU, every 10 on Cheddar). The rows trace how the verifier got faster, so they mix
+circuits, weights and parameter sets.
 
-| Configuration | GPUs | Weights | Chain | Online s/token | + refresh | vs Day 1 | Receipt |
-| :-- | --: | :-- | :-- | --: | --: | --: | :-- |
-| Day 1: P1c pilot, per-layer sum, HEonGPU | 1 | P1c pilot | HEonGPU sec128 preset | 68.6 | 129.3 | 1.0× | `gpu_summary_final.json` |
-| HEonGPU, P3, measured 42-layer run | 1 | 028bf61e | HEonGPU sec128 preset | 38.65 | 43.04 | 3.0× | `receipt_final-p3-42layer-gpu.json` |
-| Cheddar, hoisted rotations | 1 | 028bf61e | 125.5 bits | 23.17 | 24.44 | 5.3× | `overnight_summary_h100.json` |
-| Turbo: constants encoded once | 1 | 028bf61e | 125.5 bits | 18.57 | 19.83 | 6.5× | same |
-| BootReal + batched encode | 1 | 028bf61e | ≤129.7 bits | 13.42 | 14.57 | 8.9× | same |
-| L3: drop unused levels early | 1 | 028bf61e | ≤129.7 bits | 12.94 | 14.10 | 9.2× | `receipt_cheddar_l23_l3_1xh100_d8.json.gz` |
-| 8 GPUs | 8 | 028bf61e | ≤129.7 bits | 5.73 | 5.89 | 21.9× | `overnight_summary_h100.json` |
-| **8 GPUs, submitted weights** | 8 | **Halo-native** | ≤129.7 bits | **6.32** | **6.49** | **19.9×** | `receipt_cheddar_halo_8xh100_42l_d8.json.gz` |
-| 8 GPUs, 8 users per ciphertext (per user) | 8 | 028bf61e | ≤129.7 bits | 1.906 | 2.053 | 63.0× | `overnight_summary_h100.json` |
+| Configuration | GPUs | Weights | Chain | Online s/token | + refresh | Receipt |
+| :-- | --: | :-- | :-- | --: | --: | :-- |
+| HEonGPU pilot, smaller circuit | 1 | pilot circuit | HEonGPU sec128 preset | 68.55 | 129.32 | `gpu_summary_final.json` |
+| HEonGPU, full polynomial, 42 layers | 1 | v1 prototype | HEonGPU sec128 preset | 38.65 | 43.04 | `receipt_final-p3-42layer-gpu.json` |
+| Cheddar port, hoisted rotations | 1 | v1 prototype | 125.5 bits | 23.17 | 24.44 | `overnight_summary_h100.json` |
+| Device-cached constants | 1 | v1 prototype | 125.5 bits | 18.57 | 19.83 | same |
+| Real-part bootstrap, 129.7-bit chain | 1 | v1 prototype | ≤129.7 bits | 13.42 | 14.57 | same |
+| Early level dropping | 1 | v1 prototype | ≤129.7 bits | 12.94 | 14.10 | `receipt_cheddar_l23_l3_1xh100_d8.json.gz` |
+| 8× H100 | 8 | v1 prototype | ≤129.7 bits | 5.73 | 5.89 | `overnight_summary_h100.json` |
+| **8× H100, post-trained weights** | 8 | **Post-trained** | ≤129.7 bits | **6.32** | **6.49** | `receipt_cheddar_halo_8xh100_42l_d8.json.gz` |
+| 8× H100, 8 users per ciphertext (per user) | 8 | v1 prototype | ≤129.7 bits | 1.91 | 2.05 | `overnight_summary_h100.json` |
 
-The 8-user row runs one batch of 8 users in 15.25 s (0.525 tok/s aggregate) and every lane decrypts its own top-1 with
-the top-5 in order. The Halo-native 8× token is 0.59 s slower online than 028bf61e's: the bootstraps are identical to the
-hundredth of a millisecond, and the extra time sits in the phases GPU 0 shares with its peers. Different 8× nodes ran
-the two receipts, so the cause is inferred, not isolated. Day 1 is a different, smaller circuit (P1c) summed per layer,
-so the "vs Day 1" column mixes circuits, weights and chains.
+On one H100 the full 42-layer circuit takes 14.1 s/token (12.94 s online), measured on the v1 prototype's weights. The
+post-trained weights ran on 8× H100 only: 6.32 s online and 6.49 s with the state refresh amortized. The HEonGPU
+pilot's 129.3 s is a smaller circuit summed per layer, a starting point rather than a like-for-like baseline. The
+8-user row runs one batch of 8 users in 15.25 s (0.525 tok/s aggregate), and every lane decrypts its own top-1 with
+the top-5 in order. The post-trained 8× token is 0.59 s slower online than the v1 prototype's: the bootstraps are
+identical to the hundredth of a millisecond, and the extra time sits in the phases GPU 0 shares with its peers.
+Different 8× nodes ran the two receipts, so the cause is inferred, not isolated.
 
-### All 42 layers encrypted, Halo-native (`receipt_cheddar_halo_8xh100_42l_d8.json.gz`)
+### All 42 layers encrypted (`receipt_cheddar_halo_8xh100_42l_d8.json.gz`)
 
 | | measured |
 | :-- | --: |
@@ -204,21 +269,23 @@ so the "vs Day 1" column mixes circuits, weights and chains.
 | SSM state refresh (630 bootstraps over 8 GPUs), every 10 tokens | 1.771 s |
 | Bootstraps per token | 170 × 17.26 ms = 2.935 s, all on GPU 0 |
 | Layers passing the per-block rule (max abs or rel L2 below 1e-4) | 29 of 42 |
-| Layer-41 rel L2 | 1.95e-4 (028bf61e's exact-arithmetic stand-in on the same prompt: 1.92e-4) |
+| Layer-41 rel L2 | 1.95e-4 (the v1 prototype's exact-arithmetic stand-in, same prompt: 1.92e-4) |
 | Next token | ` The`, top-5 in the same order as PyTorch |
 | KL, PyTorch to decrypted | 2.0e-8 |
 
 The error does not compound: rel L2 stays between 6.1e-5 and 2.0e-4 across all 42 layers while the residual stream
-grows to a max abs of 631. On 028bf61e's fixtures the exact-arithmetic stand-in meets the encrypted run on layers 39-41,
-so the final error is set by the float32 reference and the polynomials, not by CKKS noise. No Halo-native single-token
-stand-in was run.
+grows to a max abs of 631. On the v1 prototype's fixtures the exact-arithmetic stand-in meets the encrypted run on
+layers 39-41, so the final error is set by the float32 reference and the polynomials, not by CKKS noise. No
+exact-arithmetic stand-in was run for the post-trained weights.
 
-### Demo v2: 92 encrypted decode steps (`receipt_cheddar_halo_demo2_8xh100_d8.json.gz`)
+### A live encrypted answer (`receipt_cheddar_halo_demo2_8xh100_d8.json.gz`)
 
 Prompt: "A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel
 in total? Answer in two short sentences." It was picked by a rule fixed before the run and is not in the calibration
-set. Of the 58 chat tokens, the client encrypts the state of the 5 public chat-template tokens; the other 53 go through
-the circuit encrypted. The client decrypts only layer 41's output and applies the final norm and `lm_head`.
+set. Of the 58 chat tokens, the client encrypts the state of the 5 public chat-template tokens, and the other 53 enter
+the circuit encrypted: 52 teacher-forced prefill steps, then a generation step that takes the last prompt token and
+emits the first answer token, then 39 more generation steps, for 92 encrypted steps and 40 generated tokens. The client
+decrypts only layer 41's output and applies the final norm and `lm_head`.
 
 | | measured |
 | :-- | --: |
@@ -232,56 +299,69 @@ the circuit encrypted. The client decrypts only layer 41's output and applies th
 The plaintext stand-in of the same verifier matched 92/92 first, with max KL 4.8e-8. The decrypted text equals the
 PyTorch P3 chain's and the HF-generate P3 student's word for word.
 
-## Ablations and what comes next
+## Ablations and negative results
 
-- **Where the 170 bootstraps go.** 149 refresh sites plus 21 corrections. 41 are block-input refreshes, because a soft
-  norm needs more levels than the residual stream arrives with; 42 refresh and correct the gated product before each
-  Mamba group norm; the rest serve activations and attention. By block: Mamba 104, MLP 34, attention 32. They take 2.93 of the 6.32 s, all on GPU 0.
-  (`results/final/NORMFREE_CODESIGN.md`, `receipt_cheddar_halo_8xh100_42l_d8.json.gz`)
-- **Which op costs P3 its accuracy** (leave-one-exact, 028bf61e, seed 0). Holding only the Mamba-2 decay exact closes
-  71% of the P3-to-stock GSM8K+ARC gap and 72% of the ppl gap. Every other family closes at most 8% of the GSM8K+ARC
-  gap.
-  (`results/final/P3_GAP_ABLATION.md`)
-- **A selective decay polynomial.** An unclamped degree-15 `poly_selective` decay (per-head polynomial in the
-  input-dependent step) recovers 74% of the ppl gap but only 45% of GSM8K+ARC, below its pre-registered 50% gate. The
-  pre-registered degree 7 was numerically unstable. (`results/final/P3_SELECTIVE.md`)
-- **Lower activation degrees.** A per-neuron power-of-two rescale of `up_proj` rows and `down_proj` columns leaves
-  stock logits bit-identical and makes degree-31 ReLU² lossless zero-shot on all 17 MLPs, and degree-31 SiLU on 13 of
-  21 Mamba layers. It saves ciphertext products (a projected 1.16×) but no bootstraps. (`results/final/LOWDEG_ACT_PROBE.md`)
-- **Removing norms to remove bootstraps.** A static (degree-0) norm costs no level, so its refresh disappears. Static
-  pre-block norms fail: zero-shot, every pre-norm family breaks the model, and 300 training steps did not save the MLP
-  pre-norms. A static norm passes a token's amplitude r through unchanged. ReLU² then grows it with r² into the residual
-  stream, which compounds layer to layer; Mamba's `y = C(Bx)` grows with r³ until its group norm. A group norm instead
-  feeds `out_proj`, which is linear in r (inferred in the report). Static Mamba group norms survive on 20 of 21 Mamba
-  layers (layer 0 stays soft), modeled at 170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and
-  −3.6 ARC-C against 028bf61e under P3 (one seed). Not yet run encrypted. (`results/final/NORMFREE_CODESIGN.md`)
-- **The memory wall.** Theodosian (Choi et al., ISPASS 2026, [arXiv:2512.18345](https://arxiv.org/abs/2512.18345))
-  finds every CKKS bootstrapping kernel bound by GPU global-memory bandwidth even with a large L2 cache. Our bootstraps
-  run at 17.26 ms each and already take 46% of the token, so the bigger lever is fewer bootstraps through co-design
-  (static norms, cheaper decays) rather than faster ones.
-- **A `log Δ = 35` chain** estimates at 139.5 bits on the main key, but its precision was not measured, so every
-  receipt stays on `log Δ = 40`. (`results/ckks/log35_probe_summary.json`)
+**Where the bootstraps go.** Each token runs 170 bootstraps: Mamba blocks 104, MLP blocks 34 and attention blocks 32.
+They take 2.93 of the 6.32 s, all on GPU 0. The circuit table's 109 refreshes per token is a schema estimate that
+spends all 11 usable levels of every refresh. The verifier refreshes at fixed sites instead, so it needs 149 refresh
+sites, and 21 of them take a second, correcting bootstrap, for 170 in all. 41 sites are block inputs, because a soft
+norm needs more levels than the residual stream arrives with; 21 (42 bootstraps) are the gated product before each
+Mamba group norm; the rest serve activations and attention. (`results/final/NORMFREE_CODESIGN.md`,
+`results/final/P3_FULL_POLY_PROBE.md`)
 
-## Where this sits
+**Which op costs P3 its accuracy.** A leave-one-exact ablation on the v1 prototype (seed 0) holds one op family exact
+under P3. Holding only the Mamba-2 decay exact closes 71% of the P3-to-stock GSM8K+ARC gap and 72% of the ppl gap;
+every other family closes at most 8% of the GSM8K+ARC gap. (`results/final/P3_GAP_ABLATION.md`)
 
-Encrypted LLM inference so far takes the model as given and speeds up the cryptography:
+**A selective decay polynomial.** An unclamped degree-15 `poly_selective` decay (a per-head polynomial in the
+input-dependent step) recovers 74% of the ppl gap but only 45% of GSM8K+ARC, below its pre-registered 50% gate. The
+pre-registered degree 7 was numerically unstable. (`results/final/P3_SELECTIVE.md`)
 
-- **Cheddar** (Choi, Kim and Ahn, [arXiv:2407.13055](https://arxiv.org/abs/2407.13055)) is a CUDA CKKS library. Our
-  verifier runs on it.
-- **Cerium** (Jayashankar et al., SOSP 2026, [arXiv:2512.11269](https://arxiv.org/abs/2512.11269)) is a multi-GPU CKKS
-  compiler and runtime. It reports BERT-Base and the first Llama-3-8B prefill under FHE.
-- **Odin** ([arXiv:2609.12378](https://arxiv.org/abs/2609.12378)) is an open-source GPU CKKS pipeline for Llama-3-8B.
-- **Cachemir** (Yu et al., IEEE S&P 2027, [arXiv:2602.11470](https://arxiv.org/abs/2602.11470)) packs a growing KV cache
-  for encrypted decoding.
+**Lower activation degrees.** A per-neuron power-of-two rescale of `up_proj` rows and `down_proj` columns leaves stock
+logits bit-identical and makes degree-31 ReLU² lossless zero-shot on all 17 MLPs, and degree-31 SiLU on 13 of 21 Mamba
+layers. It saves ciphertext products (a projected 1.16×) but no bootstraps. (`results/final/LOWDEG_ACT_PROBE.md`)
 
-Those systems evaluate a frozen model's nonlinearities with whatever approximations it tolerates. We change the
-weights so that a cheap, fixed polynomial circuit stays accurate, on a hybrid architecture whose recurrence suits CKKS.
-The closest model-side work, fine-tuning a Transformer under HE ([Rho et al., ICLR 2025,
-arXiv:2410.02486](https://arxiv.org/abs/2410.02486)), works on a BERT-style model and replaces softmax attention with a
-Gaussian kernel. We keep the stock Nemotron architecture and its state-dict keys. Numbers across these papers are not
-comparable to ours (models, phases, GPUs and parameters differ), and the approaches compose.
+**Removing norms to remove bootstraps.** A static (degree-0) norm costs no level, so its refresh disappears. Static
+pre-block norms fail: zero-shot, every pre-norm family breaks the model, and 300 training steps did not save the MLP
+pre-norms. A static norm passes a token's amplitude r through unchanged. ReLU² then grows it with r² into the residual
+stream, which compounds layer to layer, and Mamba's `y = C(Bx)` grows with r³ until its group norm. A group norm instead
+feeds `out_proj`, which is linear in r (inferred in the report). Static Mamba group norms survive on 20 of 21 Mamba
+layers (layer 0 stays soft), modeled at 170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and
+−3.6 ARC-C against the v1 prototype under P3 (one evaluation subsample). Not yet run encrypted.
+(`results/final/NORMFREE_CODESIGN.md`)
 
-## Disclosures
+**The memory wall.** Theodosian (Choi et al., ISPASS 2026, [arXiv:2512.18345](https://arxiv.org/abs/2512.18345)) finds
+every CKKS bootstrapping kernel bound by GPU global-memory bandwidth even with a large L2 cache. The bootstraps here run
+at 17.26 ms each and already take 46% of the token, so the bigger lever is fewer bootstraps through co-design (static
+norms, cheaper decays) rather than faster ones.
+
+**A smaller scale factor.** A `log Δ = 35` chain estimates at 139.5 bits on the main key, but its precision was not
+measured, so every receipt stays on `log Δ = 40`. (`results/ckks/log35_probe_summary.json`)
+
+## Related work
+
+Changing a network so that encryption can evaluate it is an old idea. CryptoNets (Gilad-Bachrach et al., ICML 2016)
+trained a small CNN with square activations to run under leveled HE. THE-X (Chen et al., Findings of ACL 2022) replaced
+BERT's softmax, GELU and LayerNorm with HE-friendly approximations and fine-tuned the model around them, and MPCFormer
+(Li et al., ICLR 2023) distilled BERT into a student with MPC-friendly quadratic approximations of GELU and softmax.
+Fine-tuning a Transformer under HE ([Rho et al., ICLR 2025, arXiv:2410.02486](https://arxiv.org/abs/2410.02486)) works
+on a BERT-style model and replaces softmax attention with a Gaussian kernel. Those works target encoders or small CNNs,
+and most keep some nonlinearity outside the encrypted circuit or change the architecture.
+
+Encrypted LLM inference so far takes the model as given and speeds up the cryptography. Cheddar (Choi, Kim and Ahn,
+[arXiv:2407.13055](https://arxiv.org/abs/2407.13055)) is a CUDA CKKS library, and the verifier here runs on it. Cerium
+(Jayashankar et al., SOSP 2026, [arXiv:2512.11269](https://arxiv.org/abs/2512.11269)) is a multi-GPU CKKS compiler and
+runtime that reports BERT-Base and the first Llama-3-8B prefill under FHE. Odin
+([arXiv:2609.12378](https://arxiv.org/abs/2609.12378)) is an open-source GPU CKKS pipeline for Llama-3-8B, and Cachemir
+(Yu et al., IEEE S&P 2027, [arXiv:2602.11470](https://arxiv.org/abs/2602.11470)) packs a growing KV cache for encrypted
+decoding. They evaluate a frozen model's nonlinearities with whatever approximations it tolerates.
+
+This paper's contribution is narrower than either line: it post-trains a 4B hybrid Mamba-2/attention decoder so that
+all 42 of its 42 layers run as one all-polynomial CKKS circuit, keeps the stock Nemotron architecture and state-dict
+keys, and verifies that circuit end to end under encryption. Numbers across these papers are not comparable to these
+(models, phases, GPUs and parameters differ), and the approaches compose.
+
+## Limitations and disclosures
 
 - **Security.** Estimated ≤129.7 bits (lattice-estimator, MATZOV; MITM hybrids not run on main key; h=32
   encapsulation key estimated 166.0 bits; Cheddar test-only randomness; secret key in-process for verification).
@@ -289,24 +369,28 @@ comparable to ours (models, phases, GPUs and parameters differ), and the approac
   client from public state. Token embedding, and the final norm and `lm_head` after decryption, run on the client.
   Weights are plaintext to the server.
 - **Per-layer parity.** 29 of 42 layers pass the per-block rule (max abs or rel L2 below 1e-4). Layer 41 is at 1.95e-4,
-  against a 1.92e-4 float32 floor measured on 028bf61e's fixtures. The decision-level checks are the headline:
-  92/92 top-1 and 92/92 top-5 in Demo v2, and KL 2.0e-8 on the single token.
-- **IFEval** is a reimplementation without the language-detection check. Check #4 fails on it over seeds 0-2 (above);
-  the 510-item screen gives −2.5 (p = 0.07) for Halo-native and −1.8 (p = 0.23) for 028bf61e.
-- **Non-finite window.** Under P2 and P3, 1 of 64 WikiText windows at seed 2 is non-finite (0 under P1).
-- **Base circuits.** Base under P3 ran the Halo-native `circuits/p3.json`; base under P1 and P2 ran 028bf61e's circuit files.
-- **Scope of the encrypted receipts.** One 26-token prompt for the single token, one 58-token prompt for Demo v2. The
-  8-user and 1-GPU rows ran the earlier 028bf61e weights.
+  against a 1.92e-4 float32 floor measured on the v1 prototype's fixtures. The decision-level checks lead: 92/92 top-1
+  and 92/92 top-5 in the encrypted decode, and KL 2.0e-8 on the single token.
+- **IFEval.** IFEval is a reimplementation without the language-detection check. With stock ops the post-trained model
+  trails base on IFEval by −5.3 ± 3.8 points on the three evaluation subsamples (5 items gained, 17 lost, two-sided
+  exact sign test p = 0.017), more than Halo check #4's 3-point allowance. Over all 510 gradable items the gap is −2.5
+  (p = 0.07); the v1 prototype's is −1.8 (p = 0.23).
+- **Non-finite window.** Under P2 and P3, 1 of 64 WikiText windows at seed 2 is non-finite for the post-trained model
+  (0 under P1).
+- **Base circuits.** Base under P3 ran the post-trained model's `circuits/p3.json`; base under P1 and P2 ran the v1
+  prototype's circuit files.
+- **Scope of the encrypted receipts.** One 26-token prompt for the single token, one 58-token prompt for the encrypted
+  decode. The 8-user and 1-GPU rows ran the v1 prototype's weights.
 - **Spend figures** are list price; Modal job costs come from client wall time and are upper bounds.
 
 ## Platforms used
 
 | Platform | What ran there | Spend | Source |
 | :-- | :-- | --: | :-- |
-| **Modal** | Gate experiments, the first full training run (028bf61e), every 3-seed eval of 028bf61e and base, IFEval recovery, ablations (one GPU container at a time) | $99.15 over 144 job launches, estimated from client wall time | `results/gate/modal_ledger.jsonl` |
-| **Modal** | Every CKKS verifier receipt: HEonGPU and Cheddar on 1× H100, the 8× H100 receipts, the 8-user batch, Demo v2 and the Halo-native receipts | Itemized per report from `modal billing report`, e.g. Halo-native $13.78, overnight $22.70, Turbo $19.60, Lever 1 $8.74, Demo v2 $7.61, multi-token $4.54, final push $4.35 | `results/ckks/*.md` |
+| **Modal** | Gate experiments, the v1 custom-loop prototype's training run, every 3-subsample eval of the prototype and base, IFEval recovery, ablations (one GPU container at a time) | $99.15 over 144 job launches, estimated from client wall time | `results/gate/modal_ledger.jsonl` |
+| **Modal** | Every CKKS verifier receipt: HEonGPU and Cheddar on 1× H100, the 8× H100 receipts, the 8-user batch, the encrypted decode and the post-trained model's receipts | Itemized per report from `modal billing report`: post-trained receipts $13.78, verifier speed rounds $22.70 and $19.60, encrypted decode $7.61, multi-token decode $4.54, closing verification $4.35 | `results/ckks/*.md` |
 | **Nebius Token Factory** | Teacher answers for the corpus: 54,479 requests to gpt-oss-120b, Nemotron-3-Super-120B, Nemotron-3-Nano-30B, DeepSeek-V4.1-Flash (24 test requests, no rows kept) and Qwen3-30B-A3B (prompt authoring) | $39.39 of a $42 cap (cached input billed at full price, an upper bound) | `results/data/nebius_receipt.json` |
-| **Hugging Face (Hub, Jobs)** | The Halo-native run in the stock Halo 1.3.1 image on 1× H200: smoke ($1.18), 2,000-step training ($14.67), calibration + 3-seed eval + IFEval screen ($8.53), two failed starts ($0.18). Private model and dataset repos until release | $24.56 | `results/halo_native/SUMMARY.md`, `FULL_RUN_REPORT.md` |
+| **Hugging Face (Hub, Jobs)** | The post-training run in the stock Halo 1.3.1 image on 1× H200: smoke ($1.18), 2,000-step training ($14.67), calibration + 3-subsample eval + IFEval screen ($8.53), two failed starts ($0.18). Private model and dataset repos until release | $24.56 | `results/halo_native/SUMMARY.md`, `FULL_RUN_REPORT.md` |
 | **NVIDIA Brev** | Backup GPU platform. An 8× H100 run kit (build, fixture export, teardown watchdog) was written but not used; no receipt in this writeup ran on Brev | $0 | branch `fhe/ws5-brev-scale` |
 | Baseten, Daytona | Probed as training backends: Baseten training returned 403, Daytona had no GPU credits. Nothing ran | $0 | `results/final/normfree/compute_probe.json` |
 
@@ -316,7 +400,7 @@ Inside the Halo 1.3.1 image (`whitehalo shell -- <command>`), from a checkout of
 
 ```bash
 G=competition/fhe_nemotron
-REV=3d9fb7e8e820020c27c9c151d4630aab616914b6   # mbdalpha/nemotron-3-nano-4b-fhe, Halo-native weights + circuits
+REV=3d9fb7e8e820020c27c9c151d4630aab616914b6   # mbdalpha/nemotron-3-nano-4b-fhe, post-trained weights + circuits
 
 # The headline eval: P3 at seed 0 (repeat with --seed 1 and 2; --mode both adds stock ops)
 P3=$(python -c "from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='$REV'))")
@@ -340,5 +424,5 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the <articl
 - Replay data: `HuggingFaceTB/smoltalk2` (SFT `*_no_think` splits), `HuggingFaceFW/fineweb-edu` (`sample-10BT`),
   `HuggingFaceFW/fineweb-2`, `wikimedia/wikipedia` (`20231101.en`), `Salesforce/wikitext` (`wikitext-103-raw-v1`, train).
 - Eval data: `openai/gsm8k` @ `740312ad`, `allenai/ai2_arc` (ARC-Challenge) @ `210d026f`, IFEval, `Salesforce/wikitext`
-  test @ `b08601e0`, and our pre-registered `fresh_eval_v1` (`eval_data_prereg/`).
-- Code: Cheddar `ddca3f3c` (MIT) with our verifier adapter, HEonGPU `62fa9b92`, lattice-estimator `67e4e7d7`.
+  test @ `b08601e0`, and my pre-registered `fresh_eval_v1` (`eval_data_prereg/`).
+- Code: Cheddar `ddca3f3c` (MIT) with my verifier adapter, HEonGPU `62fa9b92`, lattice-estimator `67e4e7d7`.

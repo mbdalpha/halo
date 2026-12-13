@@ -58,7 +58,7 @@ def test_an_updated_eval_changes_the_page(tmp_path: Path) -> None:
 def test_the_base_p3_abstract_and_disclosure_follow_its_seeds_and_circuit(tmp_path: Path) -> None:
     page, bundle = _build(_copy_receipts(tmp_path))
     assert "to 38.9 ± 1.1 (seeds 0,1,2) under the all-polynomial circuit" in page
-    assert "base P3 ran the Halo-native calibration." in " ".join(bundle["disclosures"])
+    assert "base P3 ran the post-trained model's calibration." in " ".join(bundle["disclosures"])
 
     package_dir = _copy_receipts(tmp_path / "seed0")
 
@@ -70,7 +70,7 @@ def test_the_base_p3_abstract_and_disclosure_follow_its_seeds_and_circuit(tmp_pa
     page, bundle = _build(package_dir)
     assert "(seed 0 only)" in page
     disclosure = " ".join(bundle["disclosures"])
-    assert "Base P1, P2 and P3 ran 028bf61e's circuit files of the same recipe." in disclosure
+    assert "Base P1, P2 and P3 ran the v1 prototype's circuit files of the same recipe." in disclosure
     assert "Base under P3 ran seed 0, P1 and P2 seeds 0,1,2." in disclosure
 
 
@@ -84,10 +84,27 @@ def test_latency_rows_follow_the_receipts(tmp_path: Path) -> None:
     page, bundle = _build(package_dir)
     rows = {r["key"]: r for r in bundle["latency"]}
 
-    assert rows["day1"]["speedup"] == 1.0
     assert rows["halo_8x"]["online_s"] == 4.321
-    assert rows["halo_8x"]["speedup"] == pytest.approx(rows["day1"]["s"] / 4.5)
-    assert "4.32 s/token" in page
+    assert rows["halo_8x"]["s"] == 4.5
+    assert "4.32 s on 8× H100 (4.50 s with the state refresh amortized)" in page
+
+
+def test_the_headline_accuracy_table_is_base_against_post_trained() -> None:
+    page, _ = _build(build_dashboard.PACKAGE_DIR)
+    table = page[page.index('id="tab-accuracy"') :]
+    table = table[: table.index("</table>")]
+
+    assert table.count("<td>Base</td>") == 2 and table.count("<td>Post-trained</td>") == 2
+    assert "prototype" not in table and "028bf61e" not in table and "P1" not in table and "P2" not in table
+    for value in ("38.9 ± 1.1", "67.5 ± 0.8", "+28.6 ± 1.6", "72.7 ± 1.3", "70.6 ± 1.9"):
+        assert value in table
+
+
+def test_a_candidate_model_fact_missing_from_its_doc_fails_the_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    wrong = build_dashboard.Candidate("Mistral Small 4 119B", "mistral4.md", "MLA attention", "SwiGLU", True, 96, 4)
+    monkeypatch.setattr(build_dashboard, "CANDIDATES", [*build_dashboard.CANDIDATES, wrong])
+    with pytest.raises(ValueError, match=r"Mistral Small 4 119B: \['96'\] not in agent-docs/models/mistral4.md"):
+        _build(build_dashboard.PACKAGE_DIR)
 
 
 def test_a_receipt_read_through_its_stack_amortizes_the_refresh_at_the_measured_cadence() -> None:

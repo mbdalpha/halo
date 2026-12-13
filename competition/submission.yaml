@@ -34,7 +34,7 @@ partner_tracks: ["modal", "nebius"]
 title: "Nemotron-3-Nano-4B post-trained in Halo to run fully encrypted under CKKS: every op polynomial, 92/92 tokens match on 8x H100"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "CKKS homomorphic encryption evaluates only additions and multiplications, so a model runs encrypted only if every nonlinear op is a fixed polynomial; swapping Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention softmaxes for polynomials halves the base model's accuracy. We post-trained it inside Halo 1.3.1: competition/fhe_nemotron/halo_fhe_distill.py subclasses Halo's DistributedTeacherDistillationTrainer, distills the frozen base model into a student that runs its polynomial circuit exactly as judged (no clamps) on half the micro-batches and stock ops on the other half, and recalibrates the circuit during training (configs/halo_fhe_nemotron4b.yaml). Under P3, the circuit with all 42 layers polynomial and no exact op, the trained model scores composite 67.49 over 3 seeds against the base model's 38.87 under the same circuit and seeds; with stock ops it stays at 70.65 against 72.70. The same weights then run encrypted end to end on GPUs (Cheddar CKKS, estimated <=129.7-bit chain): 6.495 s per token through all 42 layers on 8x H100, and a 92-step encrypted prefill-and-generate run whose decrypted tokens match the plaintext circuit 92/92 in top-1 and top-5. Code, eval, CKKS verifier and receipts are under competition/fhe_nemotron/."
+description: "CKKS homomorphic encryption evaluates only additions and multiplications, so a model runs encrypted only if every nonlinear op is a fixed polynomial; swapping Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention softmaxes for polynomials halves the base model's accuracy. I post-trained it inside Halo 1.3.1: competition/fhe_nemotron/halo_fhe_distill.py subclasses Halo's DistributedTeacherDistillationTrainer, distills the frozen base model into a student that runs its polynomial circuit exactly as judged (no clamps) on half the micro-batches and stock ops on the other half, and recalibrates the circuit during training (configs/halo_fhe_nemotron4b.yaml). Under P3, the circuit with all 42 layers polynomial and no exact op, the trained model scores composite 67.49 over 3 seeds against the base model's 38.87 under the same circuit and seeds; with stock ops it stays at 70.65 against 72.70. The same weights then run encrypted end to end on GPUs (Cheddar CKKS, estimated <=129.7-bit chain): 6.495 s per token through all 42 layers on 8x H100, and a 92-step encrypted prefill-and-generate run whose decrypted tokens match the plaintext circuit 92/92 in top-1 and top-5. Code, eval, CKKS verifier and receipts are under competition/fhe_nemotron/."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -75,7 +75,7 @@ result:
   value: 67.49  # the same WITH it
   repeats: 3  # how many times you measured each side. At least 3.
   seed: 0
-  conditions: "eval_fhe.py judged (alpha 1, no clamp), greedy, reasoning off, FHE_FUSED_CHEBYSHEV=1, bf16, batch 64; per seed GSM8K 200, ARC-Challenge 250 and IFEval 100 items drawn by the seed, the fixed fresh_eval_v1 (250 graded items) and 64 WikiText-103 windows of 1024 tokens. Trained model and base model under P3: seeds 0,1,2 on 1x H200 (HF Jobs), the same circuits/p3.json (sha256 381d9933) on the same items per seed; paired delta +28.6 +/- 1.6 composite points. Base under P1/P2 ran 028bf61e's circuits of the same recipe; base stock ops and P1/P2: seeds 0,1,2. result.seed is the training seed. Values on our side are rounded down and base values rounded up."  # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "eval_fhe.py judged (alpha 1, no clamp), greedy, reasoning off, FHE_FUSED_CHEBYSHEV=1, bf16, batch 64; per seed GSM8K 200, ARC-Challenge 250 and IFEval 100 items drawn by the seed, the fixed fresh_eval_v1 (250 graded items) and 64 WikiText-103 windows of 1024 tokens. Trained model and base model under P3: seeds 0,1,2 on 1x H200 (HF Jobs), the same circuits/p3.json (sha256 381d9933) on the same items per seed; paired delta +28.6 +/- 1.6 composite points. Base under P1/P2 ran 028bf61e's circuits of the same recipe; base stock ops and P1/P2: seeds 0,1,2. result.seed is the training seed. Values on my side are rounded down and base values rounded up."  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
@@ -151,7 +151,7 @@ final_review: false
 #      for example trajectories.tar.gz.
 trajectories: []
 builds_on:  # anyone else's published work you reused. You only get credit for what you add on top.
-  - "Halo 1.3.1 (https://github.com/whitecircle/halo @ f46dfdbb, Halo License). We subclass DistributedTeacherDistillationTrainer."
+  - "Halo 1.3.1 (https://github.com/whitecircle/halo @ f46dfdbb, Halo License). I subclass DistributedTeacherDistillationTrainer."
   - "PyTorch, NumPy and Hugging Face Transformers (Nemotron-H), Datasets, Tokenizers and huggingface_hub for training, calibration and evaluation."
   - "Modal SDK and Hugging Face Jobs for remote runs, Requests for Nebius API calls and PyYAML for manifest checks."
   - "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 @ dfaf35de (NVIDIA Nemotron Open Model License). Base model, tokenizer, student initialization and frozen teacher."
@@ -161,18 +161,18 @@ builds_on:  # anyone else's published work you reused. You only get credit for w
   - "Salesforce/wikitext (wikitext-103-raw-v1, CC BY-SA 3.0). Train for replay and calibration, test @ b08601e0 for perplexity."
   - "HuggingFaceH4/ultrachat_200k (MIT). Pilot training, calibration, held-out chat checks and encrypted prompts."
   - "openai/gsm8k (main, MIT) and allenai/ai2_arc (ARC-Challenge, CC BY-SA 4.0). Train splits for pilots and calibration, test splits @ 740312ad and 210d026f respectively for evaluation."
-  - "google/IFEval @ 966cd895 (train, Apache-2.0) and Google Research instruction_following_eval (Zhou et al., arXiv:2311.07911). We reimplemented strict checks without language detection."
+  - "google/IFEval @ 966cd895 (train, Apache-2.0) and Google Research instruction_following_eval (Zhou et al., arXiv:2311.07911). I reimplemented strict checks without language detection."
   - "Broder's MinHash (https://doi.org/10.1109/SEQUEN.1997.666900) with locality-sensitive hashing for near-duplicate removal."
-  - "Dao and Gu, Mamba-2 (arXiv:2405.21060). We adapt the chunked SSD scan to polynomial decays."
-  - "Zimerman et al. (ICML 2024, https://proceedings.mlr.press/v235/zimerman24a.html). We use variance-range regularization for polynomial normalization. The weighted least-squares soft-norm fit is ours."
-  - "P3 softmax uses the square-and-normalize identity in Cho et al. (arXiv:2410.11184, Eq. 4) with our per-stage polynomial reciprocals."
+  - "Dao and Gu, Mamba-2 (arXiv:2405.21060). I adapt the chunked SSD scan to polynomial decays."
+  - "Zimerman et al. (ICML 2024, https://proceedings.mlr.press/v235/zimerman24a.html). I use variance-range regularization for polynomial normalization. The weighted least-squares soft-norm fit is ours."
+  - "P3 softmax uses the square-and-normalize identity in Cho et al. (arXiv:2410.11184, Eq. 4) with my per-stage polynomial reciprocals."
   - "Kanavalau et al., TaperNorm (arXiv:2602.10408). Gradual norm replacement in the norm-removal ablation only."
   - "Cheon et al., CKKS (https://eprint.iacr.org/2016/421). Approximate encrypted arithmetic."
   - "Halevi and Shoup (https://eprint.iacr.org/2018/244). Diagonal matrix products with baby-step giant-step decomposition and hoisted rotations."
   - "Chebyshev evaluation by Clenshaw recurrence in PyTorch (https://doi.org/10.1090/S0025-5718-1955-0071856-0) and Paterson-Stockmeyer in Lattigo (https://doi.org/10.1137/0202007)."
   - "Lattigo v6.2.0 (https://github.com/tuneinsight/lattigo, Apache-2.0). Go CKKS verifier, polynomial evaluation and bootstrapping parameters."
   - "HEonGPU (https://github.com/Alisah-Ozcan/HEonGPU @ 62fa9b92, Apache-2.0). Original GPU verifier backend and timing baseline."
-  - "Cheddar (Choi et al., ASPLOS 2026, arXiv:2407.13055, https://github.com/scale-snu/cheddar-fhe @ ddca3f3c, MIT). GPU CKKS backend with our verifier adapter and patches."
+  - "Cheddar (Choi et al., ASPLOS 2026, arXiv:2407.13055, https://github.com/scale-snu/cheddar-fhe @ ddca3f3c, MIT). GPU CKKS backend with my verifier adapter and patches."
   - "NVIDIA CUDA and cuFFT for GPU encoding, RAPIDS RMM (https://github.com/rapidsai/rmm, Apache-2.0) for device memory and nlohmann/json v3.11.3 (https://github.com/nlohmann/json, MIT) for verifier I/O."
   - "Homomorphic Encryption Standard (2018, Table 1, https://homomorphicencryption.org/standard/) and OpenFHE HEStd_128_classic (https://github.com/openfheorg/openfhe-development). Parameter bounds for the Go verifier."
   - "lattice-estimator (https://github.com/malb/lattice-estimator @ 67e4e7d7, LGPL-3.0-or-later) on SageMath 10.4 with the MATZOV cost model for key security estimates."

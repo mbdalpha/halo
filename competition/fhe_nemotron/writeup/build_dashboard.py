@@ -37,14 +37,14 @@ PACKAGE_DIR = Path(__file__).resolve().parents[1]
 REPO_DIR = PACKAGE_DIR.parents[1]
 
 RECEIPTS = {
-    # Accuracy: the Halo-native 3-seed eval, with the 028bf61e and base arms it is paired against.
+    # Accuracy: the post-trained model's 3-subsample eval, with the v1 prototype (028bf61e) and base arms.
     "eval": "results/halo_native/eval_3seed_halo_native.json",
-    # Halo-native CKKS: compact summary, the 8x H100 single-token receipt and the 92-step Demo v2 (+ its stand-in).
+    # Post-trained CKKS: compact summary, the 8x H100 single-token receipt and the 92-step decode (+ its stand-in).
     "ckks": "results/ckks/halo_native_ckks_summary.json",
     "run42": "results/ckks/receipt_cheddar_halo_8xh100_42l_d8.json.gz",
     "demo": "results/ckks/receipt_cheddar_halo_demo2_8xh100_d8.json.gz",
     "demo_standin": "results/ckks/receipt_plaintext_halo_demo2.json.gz",
-    # Per-layer references on 028bf61e's P3 fixtures: the same 8x chain, and the exact-arithmetic stand-in.
+    # Per-layer references on the v1 prototype's P3 fixtures: the same 8x chain, and the exact-arithmetic stand-in.
     "run42_ref": "results/ckks/receipt_cheddar_overnight_8xh100_42l_d8.json",
     "exact42_ref": "results/ckks/receipt_final-p3-42layer-plaintext.json",
     # Latency progression.
@@ -65,6 +65,8 @@ RECEIPTS = {
     "nebius": "results/data/nebius_receipt.json",
     # Spend: one line per Modal training and eval job.
     "ledger": "results/gate/modal_ledger.jsonl",
+    # The pilot's block dimensions (the hidden size the slot layout pads).
+    "pilot": "results/ckks/receipt_p1c-baseline-rerun-gpu.json",
 }
 # (label, file relative to the repo root, assignment whose quoted value is the pin)
 SOURCE_PINS = [
@@ -81,11 +83,11 @@ METRICS = {
     "fresh_prereg_acc": ("fresh_eval_v1", "%", True),
     "wikitext103_ppl": ("WikiText-103 ppl", "", False),
 }
-# Arm-name prefix -> (series, legend name, CSS class). Halo-native leads every chart.
+# Arm-name prefix -> (series, legend name, short name, CSS class). The post-trained model leads every chart.
 SERIES = {
-    "halo": ("halo", "Halo-native (this submission)", "s1"),
-    "028bf61e": ("ref", "028bf61e (same recipe, custom loop)", "s3"),
-    "base": ("base", "Base model", "s2"),
+    "halo": ("halo", "Post-trained (this submission)", "Post-trained", "s1"),
+    "028bf61e": ("ref", "v1 custom-loop prototype", "v1 prototype", "s3"),
+    "base": ("base", "Base model", "Base", "s2"),
 }
 CIRCUIT_NAMES = {"p1": "P1", "p2": "P2", "p3": "P3"}
 GAP_ARM_NAMES = {
@@ -95,6 +97,39 @@ GAP_ARM_NAMES = {
     "exact_acts": "ReLU² and SiLU",
     "exact_attn": "attention softmax",
 }
+MODEL_DOCS_DIR = "agent-docs/models"
+
+
+class Candidate(NamedTuple):
+    """A Halo-supported model weighed against Nemotron-3-Nano-4B. Every number in its text must appear in its doc."""
+
+    name: str
+    doc: str  # file under MODEL_DOCS_DIR
+    layers: str
+    mlp: str
+    moe: bool
+    experts: int | None = None  # routed experts per MoE layer, when the doc states it
+    top_k: int | None = None  # experts a token uses in plaintext, when the doc states it
+
+
+CANDIDATES = [
+    Candidate("Nemotron 3.5 Lightning 30B-A3B", "nemotron-h.md", "52 layers: 23 Mamba-2, 23 MoE, 6 attention",
+              "gateless experts + 1 shared, hidden 2688", True, 128, 6),
+    Candidate("Nemotron 3.5 Super VL 120B-A12B", "nemotron-h.md", "88 layers: 40 Mamba-2, 40 MoE, 8 attention",
+              "gateless experts + 1 shared, hidden 4096", True, 512, 22),
+    Candidate("GPT-OSS-20B", "gpt-oss.md", "attention with sinks, RoPE",
+              "clamped SwiGLU experts (2 per rank at EP=16)", True, 32),
+    Candidate("Gemma 4 26B-A4B", "gemma4.md", "sliding and global attention, RoPE; 30 MoE layers",
+              "tanh-GeGLU experts + a dense GeGLU MLP per layer", True),
+    Candidate("Mistral Small 4 119B", "mistral4.md", "MLA attention, YaRN RoPE",
+              "SwiGLU experts + 1 shared", True, 128, 4),
+    Candidate("Muse Spark Open 816B-A42B", "muse-spark.md", "62 MoE layers", "experts, no shared, hidden 8192", True, 256, 8),
+    Candidate("Ministral 3 8B", "ministral3.md", "GQA attention in every layer, YaRN RoPE", "SwiGLU", False),
+    Candidate("Gemma 4 E2B / E4B", "gemma4.md", "sliding and global attention, RoPE", "tanh-GeGLU", False),
+    Candidate("Muse Glimmer 30B", "muse-glimmer.md",
+              "52 attention layers: 3 of every 4 sliding-window with RoPE, 13 NoPE", "SwiGLU", False),
+]
+
 NORMFREE_SCENARIOS = {
     "attention": "static attention pre-norms",
     "mlp": "static MLP pre-norms",
@@ -132,6 +167,12 @@ def load_receipts(package_dir: Path) -> tuple[dict[str, Any], list[dict[str, str
         sources.append(
             {"path": f"competition/fhe_nemotron/{rel}", "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
         )
+    data["model_docs"] = {}
+    for doc in sorted({c.doc for c in CANDIDATES}):
+        rel = f"{MODEL_DOCS_DIR}/{doc}"
+        raw = (REPO_DIR / rel).read_bytes()
+        data["model_docs"][doc] = raw.decode("utf-8")
+        sources.append({"path": rel, "sha256": hashlib.sha256(raw).hexdigest()})
     return data, sources
 
 
@@ -243,14 +284,14 @@ def resolve_arms(evaluation: dict[str, Any]) -> list[dict[str, Any]]:
     rows = []
     for name, arm in evaluation["arms"].items():
         prefix, _, mode = name.rpartition("_")
-        series, legend, cls = SERIES[prefix]
+        series, legend, short, cls = SERIES[prefix]
         rows.append(
             {
                 "arm": name,
                 "series": series,
                 "legend": legend,
                 "cls": cls,
-                "label": arm["label"],
+                "label": f"{short}, " + ("stock ops" if mode == "stock" else f"{CIRCUIT_NAMES[mode]} circuit"),
                 "circuit": None if mode == "stock" else mode,
                 "seeds": arm["seeds"],
                 # Seeds whose perplexity is finite; a non-finite window leaves a seed's perplexity undefined.
@@ -358,24 +399,89 @@ def render_pareto_svg(arms: list[dict[str, Any]], metric: str) -> str:
 
 
 def _accuracy_cell(arm: dict[str, Any], metric: str) -> str:
-    value = _pm(arm["mean"].get(metric), arm["std"].get(metric), 2)
+    digits = 2 if metric == "wikitext103_ppl" else 1
+    value = _pm(arm["mean"].get(metric), arm["std"].get(metric) or None, digits)
     if metric == "wikitext103_ppl" and arm["mean"].get(metric) is not None and arm["ppl_seeds"] != arm["seeds"]:
         value += f" (seed{'s' if len(arm['ppl_seeds']) > 1 else ''} {','.join(map(str, arm['ppl_seeds']))})"
     return f'<td class="num">{value}</td>'
 
 
-def render_accuracy_table(arms: list[dict[str, Any]]) -> str:
+ACCURACY_SETTINGS = [
+    # (circuit, heading, paired-delta key in the eval receipt)
+    ("p3", "Full polynomial CKKS circuit ({layers}/{layers} layers, {levels} levels)", "halo_p3_vs_base_p3"),
+    ("stock", "Standard PyTorch ops (plaintext ceiling)", "halo_stock_vs_base_stock"),
+]
+
+
+def _delta_cell(delta: dict[str, Any] | None, digits: int) -> str:
+    if delta is None or delta.get("mean_delta") is None:
+        return '<td class="num">-</td>'
+    std = delta.get("std_delta")
+    return f'<td class="num">{_signed(delta["mean_delta"], digits)}{f" ± {std:.{digits}f}" if std else ""}</td>'
+
+
+def render_accuracy_table(evaluation: dict[str, Any], arms: list[dict[str, Any]], layers: int) -> str:
+    """Base against the post-trained model, under the full polynomial circuit and under stock ops."""
     head = "".join(f'<th class="num">{_esc(METRICS[m][0])}</th>' for m in METRICS)
-    body = "".join(
-        f"{_row_open(a['series'] == 'halo')}<td>{_esc(a['label'])}</td>"
-        f'<td>{",".join(map(str, a["seeds"]))}</td><td class="num">{a["levels"] or "-"}</td>'
-        + "".join(_accuracy_cell(a, m) for m in METRICS)
-        + "</tr>"
-        for a in arms
-    )
+    body = []
+    for circuit, heading, paired_key in ACCURACY_SETTINGS:
+        base, post = _arm(arms, f"base_{circuit}"), _arm(arms, f"halo_{circuit}")
+        title = heading.format(layers=layers, levels=f"{post['levels']:,}" if post["levels"] else "")
+        body.append(f'<tr class="total"><th colspan="{len(METRICS) + 1}">{_esc(title)}</th></tr>')
+        for arm, name, lead in ((base, "Base", False), (post, "Post-trained", circuit == "p3")):
+            body.append(
+                f"{_row_open(lead)}<td>{name}</td>" + "".join(_accuracy_cell(arm, m) for m in METRICS) + "</tr>"
+            )
+        paired = evaluation["paired"][paired_key]["metrics"]
+        body.append(
+            '<tr><td class="muted">paired Δ</td>' + "".join(_delta_cell(paired.get(m), 2 if m == "wikitext103_ppl" else 1) for m in METRICS) + "</tr>"
+        )
+    return f'<table><thead><tr><th>Model</th>{head}</tr></thead><tbody>{"".join(body)}</tbody></table>'
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Why this model: the other Halo models against the CKKS constraints
+
+
+def _expert_cell(c: Candidate) -> str:
+    if not c.moe:
+        return "dense"
+    if c.experts and c.top_k:
+        return f"{c.top_k} of {c.experts} → all {c.experts} ({c.experts / c.top_k:.0f}×)"
+    if c.experts:
+        return f"top-k of {c.experts} → all {c.experts}"
+    return "top-k → all experts"
+
+
+def render_candidates_table(data: dict[str, Any], layers: list[dict[str, Any]], hidden: int) -> str:
+    """Nemotron-3-Nano-4B from the receipts, the other Halo models from their agent-docs pages.
+
+    The build fails when a number in a candidate's row is absent from the doc it cites.
+    """
+    problems = []
+    for c in CANDIDATES:
+        doc = data["model_docs"][c.doc]
+        text = f"{c.layers} {c.mlp} {c.experts or ''} {c.top_k or ''}"
+        missing = [n for n in CITED_NUMBER.findall(text) if n not in doc and n.replace(",", "") not in doc]
+        if missing:
+            problems.append(f"{c.name}: {missing} not in {MODEL_DOCS_DIR}/{c.doc}")
+    if problems:
+        raise ValueError("candidate model facts without a doc:\n  " + "\n  ".join(problems))
+    counts = Counter(r["type"] for r in layers)
+    rows = [
+        '<tr class="lead"><td>Nemotron-3-Nano-4B (this paper)</td><td>receipts</td>'
+        f"<td>{len(layers)} layers: {counts['mamba']} Mamba-2, {counts['mlp']} MLP, {counts['attention']} NoPE attention</td>"
+        f"<td>ungated ReLU², hidden {hidden:,}</td><td>dense</td></tr>"
+    ]
+    rows += [
+        f"<tr><td>{_esc(c.name)}</td><td><code>{_esc(c.doc)}</code></td><td>{_esc(c.layers)}</td>"
+        f"<td>{_esc(c.mlp)}</td><td>{_esc(_expert_cell(c))}</td></tr>"
+        for c in CANDIDATES
+    ]
     return (
-        '<table><thead><tr><th>Model / mode</th><th>Seeds</th><th class="num">CKKS levels</th>'
-        f"{head}</tr></thead><tbody>{body}</tbody></table>"
+        "<table><thead><tr><th>Model</th><th>Source</th><th>Token mixing</th><th>MLP</th>"
+        "<th>Expert FFNs per token: plaintext → oblivious</th></tr></thead>"
+        f"<tbody>{''.join(rows)}</tbody></table>"
     )
 
 
@@ -425,7 +531,7 @@ def _cheddar_tokens_per_refresh(demo: dict[str, Any]) -> int:
     after = demo["summary"]["state_refresh_after_steps"]
     gaps = {b - a for a, b in pairwise(after)}
     if len(gaps) != 1:
-        raise ValueError(f"Demo v2 refreshes are not evenly spaced: {after}")
+        raise ValueError(f"the encrypted decode's refreshes are not evenly spaced: {after}")
     return gaps.pop()
 
 
@@ -449,8 +555,8 @@ class LatencySpec(NamedTuple):
 LATENCY_ROWS = [
     LatencySpec(
         "day1",
-        "Day 1: P1c pilot, channel-major Mamba",
-        "P1c pilot",
+        "HEonGPU pilot, smaller circuit",
+        "pilot circuit",
         "heongpu",
         "HEonGPU",
         1,
@@ -464,8 +570,8 @@ LATENCY_ROWS = [
     ),
     LatencySpec(
         "heongpu_p3",
-        "HEonGPU, P3, 42 layers",
-        "028bf61e",
+        "HEonGPU, full polynomial, 42 layers",
+        "v1 prototype",
         "heongpu",
         "HEonGPU",
         1,
@@ -476,7 +582,7 @@ LATENCY_ROWS = [
     LatencySpec(
         "cheddar_1x",
         "Cheddar port, hoisted rotations",
-        "028bf61e",
+        "v1 prototype",
         "old",
         "Cheddar",
         1,
@@ -486,8 +592,8 @@ LATENCY_ROWS = [
     ),
     LatencySpec(
         "turbo_1x",
-        "Turbo: constants encoded once",
-        "028bf61e",
+        "Device-cached constants",
+        "v1 prototype",
         "old",
         "Cheddar",
         1,
@@ -497,8 +603,8 @@ LATENCY_ROWS = [
     ),
     LatencySpec(
         "d8_1x",
-        "BootReal + batched encode, 129.7-bit",
-        "028bf61e",
+        "Real-part bootstrap, 129.7-bit chain",
+        "v1 prototype",
         "d8",
         "Cheddar",
         1,
@@ -508,8 +614,8 @@ LATENCY_ROWS = [
     ),
     LatencySpec(
         "l3_1x",
-        "L3: drop unused levels early",
-        "028bf61e",
+        "Early level dropping",
+        "v1 prototype",
         "d8",
         "Cheddar",
         1,
@@ -519,8 +625,8 @@ LATENCY_ROWS = [
     ),
     LatencySpec(
         "d8_8x_ref",
-        "8× H100, 028bf61e weights",
-        "028bf61e",
+        "8× H100",
+        "v1 prototype",
         "d8",
         "Cheddar",
         8,
@@ -530,8 +636,8 @@ LATENCY_ROWS = [
     ),
     LatencySpec(
         "halo_8x",
-        "8× H100, Halo-native weights",
-        "Halo-native",
+        "8× H100, post-trained weights",
+        "Post-trained",
         "d8",
         "Cheddar",
         8,
@@ -546,7 +652,7 @@ LATENCY_ROWS = [
     LatencySpec(
         "b8_8x",
         "8× H100, 8 users per ciphertext",
-        "028bf61e",
+        "v1 prototype",
         "d8",
         "Cheddar",
         8,
@@ -563,7 +669,7 @@ LATENCY_ROWS = [
 
 
 def resolve_latency_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
-    """s/token per configuration, online and with the Mamba state refresh amortized; speedup on the refresh basis."""
+    """s/token per configuration, online and with the Mamba state refresh amortized."""
     cadence = {
         "heongpu": _heongpu_tokens_per_refresh(data["day1"]),
         "cheddar": _cheddar_tokens_per_refresh(data["demo"]),
@@ -584,9 +690,6 @@ def resolve_latency_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
                 **spec.resolve(data, cadence),
             }
         )
-    for row in rows:
-        row["speedup"] = rows[0]["s"] / row["s"]
-        row["online_speedup"] = rows[0]["online_s"] / row["online_s"]
     return rows
 
 
@@ -607,14 +710,14 @@ def render_latency_svg(rows: list[dict[str, Any]]) -> str:
     )
     for i, r in enumerate(rows):
         y0, bar_h = top + i * row_h + 6, row_h - 12
-        lead = r["weights"] == "Halo-native"
+        lead = r["weights"] == "Post-trained"
         cls = "s1" if lead else ("s3" if r["library"] == "Cheddar" else "s4")
         tip = _tip(
             r["name"],
             f"{r['library']}, {r['gpus']}× H100, {r['users']} user{'s' if r['users'] > 1 else ''}, {r['weights']} weights",
             r["chain"],
             f"{r['online_s']:.2f} s online, {r['s']:.2f} s with state refresh ({r['kind']})",
-            f"{r['bootstraps']:.0f} bootstraps/token, {r['speedup']:.1f}× Day 1 (both with refresh)",
+            f"{r['bootstraps']:.0f} bootstraps/token",
         )
         body = (
             f'<text class="label{" strong" if lead else ""}" x="{left - 10}" y="{y0 + bar_h / 2 + 4:.1f}" '
@@ -625,7 +728,7 @@ def render_latency_svg(rows: list[dict[str, Any]]) -> str:
             body += f'<rect fill="url(#hatch)" x="{left}" y="{y0}" width="{x(r["s"]) - left:.1f}" height="{bar_h}" rx="3"/>'
         body += (
             f'<text class="value{" strong" if lead else ""}" x="{x(r["s"]) + 8:.1f}" y="{y0 + bar_h / 2 + 4:.1f}">'
-            f"{r['s']:.2f} s · {r['speedup']:.1f}×</text>"
+            f"{r['s']:.2f} s</text>"
         )
         out.append(_mark(tip, body))
     out.append(
@@ -638,22 +741,21 @@ def render_latency_svg(rows: list[dict[str, Any]]) -> str:
 
 def render_latency_table(rows: list[dict[str, Any]]) -> str:
     body = "".join(
-        f"{_row_open(r['weights'] == 'Halo-native')}<td>{_esc(r['name'])}</td><td>{r['library']}</td>"
+        f"{_row_open(r['weights'] == 'Post-trained')}<td>{_esc(r['name'])}</td><td>{r['library']}</td>"
         f'<td class="num">{r["gpus"]}</td><td class="num">{r["users"]}</td><td>{_esc(r["weights"])}</td><td>{_esc(r["chain"])}</td>'
-        f'<td class="num">{r["online_s"]:.2f}</td><td class="num">{r["s"]:.2f}</td><td class="num">{r["bootstraps"]:.0f}</td>'
-        f'<td class="num">{r["speedup"]:.1f}×</td></tr>'
+        f'<td class="num">{r["online_s"]:.2f}</td><td class="num">{r["s"]:.2f}</td><td class="num">{r["bootstraps"]:.0f}</td></tr>'
         for r in rows
     )
     return (
         '<table><thead><tr><th>Configuration</th><th>Library</th><th class="num">H100s</th><th class="num">users</th>'
         '<th>Weights</th><th>Chain</th><th class="num">online s</th><th class="num">+ refresh s</th>'
-        '<th class="num">boots/token</th><th class="num">vs Day 1</th></tr></thead>'
+        '<th class="num">boots/token</th></tr></thead>'
         f"<tbody>{body}</tbody></table>"
     )
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Per-layer error of the Halo-native 42-layer run
+# Per-layer error of the post-trained 42-layer run
 
 
 def resolve_layer_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -697,9 +799,9 @@ def render_layer_svg(rows: list[dict[str, Any]], tolerance: float) -> str:
         cx = x(r["layer"])
         tip = _tip(
             f"layer {r['layer']} ({r['type']}): {'within' if r['passed'] else 'over'} the 1e-4 rule",
-            f"Halo-native, 8× H100: {_sci(r['rel_l2'])}",
-            f"028bf61e, 8× H100: {_sci(r['ref028_rel_l2'])}",
-            f"028bf61e, exact-arithmetic stand-in: {_sci(r['exact028_rel_l2'])}",
+            f"post-trained, 8× H100: {_sci(r['rel_l2'])}",
+            f"v1 prototype, 8× H100: {_sci(r['ref028_rel_l2'])}",
+            f"v1 prototype, exact-arithmetic stand-in: {_sci(r['exact028_rel_l2'])}",
             f"GPU 0 {r['latency_s']:.3f} s, {r['bootstraps']} bootstraps",
         )
         body = (
@@ -732,8 +834,8 @@ def render_layer_table(rows: list[dict[str, Any]]) -> str:
         for r in rows
     )
     return (
-        '<table><thead><tr><th class="num">Layer</th><th>Type</th><th class="num">rel L2, Halo-native</th>'
-        '<th class="num">rel L2, 028bf61e</th><th class="num">rel L2, exact (028bf61e)</th><th class="num">max abs</th>'
+        '<table><thead><tr><th class="num">Layer</th><th>Type</th><th class="num">rel L2, post-trained</th>'
+        '<th class="num">rel L2, v1 prototype</th><th class="num">rel L2, exact (v1 prototype)</th><th class="num">max abs</th>'
         '<th class="num">output max abs</th><th class="num">GPU 0 s</th><th class="num">boots</th><th>≤ 1e-4</th></tr></thead>'
         f"<tbody>{body}</tbody></table>"
     )
@@ -753,7 +855,7 @@ def render_next_token(data: dict[str, Any]) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Demo v2: 92 encrypted decode steps
+# The 92-step encrypted decode
 
 
 def resolve_demo_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -785,7 +887,7 @@ def render_demo_svg(rows: list[dict[str, Any]], metric: str) -> str:
     x = Scale((0, len(rows) - 1), (left + 6, width - right - 6))
     y = Scale((10.0**lo, 10.0**hi), (height - bottom, top), log=True)
     name = "KL, PyTorch to decrypted" if metric == "kl" else "layer-41 rel L2"
-    out = [_svg_open(width, height, f"Demo v2 {name} per encrypted step")]
+    out = [_svg_open(width, height, f"Encrypted decode: {name} per step")]
     first_gen = next(r["step"] for r in rows if r["phase"] != "prefill")
     out.append(
         f'<rect class="shade" x="{x(first_gen) - 3:.1f}" y="{top}" width="{width - right - x(first_gen) + 3:.1f}" height="{height - bottom - top}"/>'
@@ -887,12 +989,15 @@ def render_demo_table(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
 def render_demo_intro(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     demo, gpus = data["ckks"]["demo2_8x_h100"], data["ckks"]["single_token_8x_h100"]["gpus"]
     prefill = sum(r["phase"] == "prefill" for r in rows)
+    gen = len(rows) - prefill
+    encrypted_prompt = demo["chat_tokens"] - demo["public_prefix"]
     return _esc(
-        f"The submitted model answers a word problem under encryption on {gpus}× H100: {prefill} encrypted prefill "
-        f"steps, then {len(rows) - prefill} generated tokens, with the SSM state refreshed under encryption every "
-        f"{_cheddar_tokens_per_refresh(data['demo'])} steps. Of the {demo['chat_tokens']} chat tokens, the client "
-        f"encrypts the state of the {demo['public_prefix']} public chat-template tokens; the other "
-        f"{demo['chat_tokens'] - demo['public_prefix']} go through the circuit encrypted."
+        f"The submitted model answers a word problem under encryption on {gpus}× H100. Of the {demo['chat_tokens']} "
+        f"chat tokens, the client encrypts the state of the {demo['public_prefix']} public chat-template tokens, and "
+        f"the other {encrypted_prompt} enter the circuit encrypted: {prefill} teacher-forced prefill steps, then a "
+        f"generation step that takes the last prompt token and emits the first answer token, then {gen - 1} more "
+        f"generation steps, for {len(rows)} encrypted steps and {gen} generated tokens. The SSM state is refreshed "
+        f"under encryption every {_cheddar_tokens_per_refresh(data['demo'])} steps."
     )
 
 
@@ -1009,7 +1114,7 @@ def render_single_token_table(data: dict[str, Any], layers: list[dict[str, Any]]
             ),
             (
                 f"Layer-{last['layer']} rel L2",
-                f"{_sci(last['rel_l2'], 2)} (028bf61e's exact-arithmetic stand-in, same prompt: "
+                f"{_sci(last['rel_l2'], 2)} (the v1 prototype's exact-arithmetic stand-in, same prompt: "
                 f"{_sci(last['exact028_rel_l2'], 2)})",
             ),
             ("Next token", f"<code>{_esc(repr(top1)[1:-1])}</code>, top-5 {order} PyTorch"),
@@ -1048,7 +1153,7 @@ def render_gap_table(gap: dict[str, Any]) -> str:
     )
     run = gap["run"]
     return (
-        f'<p class="note">{_esc(run["model"])}@{_short(run["revision"])}, seed {run["seed"]}, P3 circuit '
+        f'<p class="note">v1 prototype ({_esc(run["model"])}@{_short(run["revision"])}), seed {run["seed"]}, P3 circuit '
         f"{_short(run['circuit']['file_sha256'])}; recovery = share of the P3-to-stock gap closed.</p>"
         '<table><thead><tr><th>Arm</th><th class="num">GSM8K</th><th class="num">ARC-C</th><th class="num">WikiText ppl</th>'
         f'<th class="num">gap closed: GSM8K+ARC / ppl</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
@@ -1059,7 +1164,7 @@ def render_normfree_table(normfree: dict[str, Any]) -> str:
     model = normfree["bootstrap_model"]
     receipt = model["receipt"]
     rows = [
-        f'<tr><td>receipt (028bf61e, 8× H100)</td><td class="num">{receipt["bootstraps"]}</td>'
+        f'<tr><td>measured (v1 prototype, 8× H100)</td><td class="num">{receipt["bootstraps"]}</td>'
         f'<td class="num">{receipt["with_refresh_s_per_token"]:.2f}</td></tr>'
     ]
     for key, label in NORMFREE_SCENARIOS.items():
@@ -1084,7 +1189,7 @@ def render_security_table(data: dict[str, Any]) -> str:
     finite = {k: v["rop_log2"] for k, v in attacks.items() if math.isfinite(v["rop_log2"])}
     rows = [
         (
-            "main key, dnum 8 (every Halo-native receipt)",
+            "main key, dnum 8 (every post-trained receipt)",
             f"log PQ {main['log_pq']:.1f}, h = {main['dense_hamming_weight']}",
             f"≤{_security_bits(main):.1f}",
         ),
@@ -1146,30 +1251,31 @@ def _check4_verdict(check: dict[str, Any]) -> str:
     )
 
 
-def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], latency: list[dict[str, Any]]) -> str:
+def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], layers: int) -> str:
     metric = "composite_fhe_accuracy"
-    p3, base_p3, base_stock = _arm(arms, "halo_p3"), _arm(arms, "base_p3"), _arm(arms, "base_stock")
+    p3, base_p3 = _arm(arms, "halo_p3"), _arm(arms, "base_p3")
+    stock, base_stock = _arm(arms, "halo_stock"), _arm(arms, "base_stock")
     paired = data["eval"]["paired"]["halo_p3_vs_base_p3"]["metrics"][metric]
     st, demo = data["ckks"]["single_token_8x_h100"], data["ckks"]["demo2_8x_h100"]
     nt = data["run42"]["stack"]["next_token"]
-    halo = next(r for r in latency if r["key"] == "halo_8x")
     top5 = "matches the PyTorch reference in order" if nt["top5"]["same_order"] else "differs from the PyTorch reference"
     return _esc(
         "CKKS homomorphic encryption evaluates only additions and multiplications, so a language model runs encrypted "
         "only if every nonlinear op is a fixed polynomial. Substituting such polynomials into "
         f"{data['eval']['reference']['base']['id']} drops its composite accuracy from "
         f"{_pm(base_stock['mean'][metric], base_stock['std'][metric])} with stock ops to "
-        f"{_base_p3_text(base_p3, metric)} under the all-polynomial circuit P3. We post-train the model inside Halo, with "
-        "Halo's own distillation trainer, to stay accurate as that circuit. Under P3 "
-        f"({p3['levels']} CKKS levels per token) it scores {_pm(p3['mean'][metric], p3['std'][metric])} composite over "
-        f"seeds {','.join(map(str, p3['seeds']))}, {_signed(paired['mean_delta'])} ± {paired['std_delta']:.1f} points "
-        f"over the base model under the same circuit. Encrypted on {st['gpus']}× H100 at an estimated "
-        f"≤{_security_bits(data['sec_main']):.1f}-bit security, one token through all {st['layers']} layers takes "
-        f"{st['warm_s_per_token']:.2f} s/token ({st['warm_s_per_token_with_refresh']:.2f} s with the Mamba state "
-        f"refresh amortized, {halo['speedup']:.1f}× our first measurement on the same basis), and the decrypted top-5 "
-        f"{top5} at KL {_sci(nt['kl_pytorch_to_decrypted'])}. A live encrypted decode of {demo['steps']} steps "
-        f"matches PyTorch on top-1 at {demo['total_match']} and on top-5 order at {demo['top5_same_order']}. Halo check "
-        f"#4, stock ops within 3 points of base, {_check4_verdict(data['eval']['halo_check_4'])}."
+        f"{_base_p3_text(base_p3, metric)} under the all-polynomial circuit, which leaves no exact op in any of its "
+        f"{layers} layers. I post-train the model inside Halo, extending its distillation trainer, so that it stays "
+        f"accurate as that circuit. One training run, scored on {len(p3['seeds'])} evaluation subsamples, reaches "
+        f"{_pm(p3['mean'][metric], p3['std'][metric])} composite under the full polynomial circuit "
+        f"({p3['levels']:,} CKKS levels per token), {_signed(paired['mean_delta'])} ± {paired['std_delta']:.1f} points "
+        "over the base model on the same items, and keeps "
+        f"{_pm(stock['mean'][metric], stock['std'][metric])} with stock ops. Encrypted on {st['gpus']}× H100 at an "
+        f"estimated ≤{_security_bits(data['sec_main']):.1f}-bit security, one token through all {st['layers']} layers "
+        f"takes {st['warm_s_per_token']:.2f} s ({st['warm_s_per_token_with_refresh']:.2f} s with the Mamba state "
+        f"refresh amortized), and the decrypted top-5 {top5} at KL {_sci(nt['kl_pytorch_to_decrypted'])}. A live "
+        f"encrypted decode of {demo['steps']} steps matches PyTorch on top-1 at {demo['total_match']} and on top-5 "
+        f"order at {demo['top5_same_order']}."
     )
 
 
@@ -1183,7 +1289,7 @@ def render_check4_table(check: dict[str, Any]) -> str:
             f'<td class="num">{v["sign_test_p"]:.3f}</td><td class="pass">{"yes" if v["passes_3pt"] else "no"}</td></tr>'
         )
     return (
-        '<table><thead><tr><th>Task</th><th class="num">trained − base (pts)</th><th class="num">gained</th>'
+        '<table><thead><tr><th>Task</th><th class="num">post-trained − base (pts)</th><th class="num">gained</th>'
         f'<th class="num">lost</th><th class="num"><i>p</i></th><th>Passes</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
     )
 
@@ -1192,9 +1298,9 @@ def render_ifeval_screen(evaluation: dict[str, Any]) -> str:
     screen = evaluation["ifeval_screen"]["arms"]
     halo, ref = screen["halo_native"]["all"], screen["028bf61e (round 3 screen)"]["all"]
     return _esc(
-        f"Screened on all {halo['n']} gradable IFEval items, the trained model is {_signed(halo['delta_vs_base'])} "
-        f"points against base ({halo['gained']} gained, {halo['lost']} lost, p = {halo['sign_test_p']:.3f}), and "
-        f"028bf61e {_signed(ref['delta_vs_base'])} (p = {ref['sign_test_p']:.2f})."
+        f"Over all {halo['n']} gradable IFEval items the post-trained model is {_signed(halo['delta_vs_base'])} "
+        f"points against base ({halo['gained']} gained, {halo['lost']} lost, p = {halo['sign_test_p']:.3f}), and the "
+        f"v1 custom-loop prototype {_signed(ref['delta_vs_base'])} (p = {ref['sign_test_p']:.2f})."
     )
 
 
@@ -1207,7 +1313,7 @@ def render_ppl_text(evaluation: dict[str, Any], arms: list[dict[str, Any]]) -> s
     complete = [a for a in circuits if a["ppl_seeds"] == a["seeds"]]
     partial = [a for a in circuits if a["ppl_seeds"] != a["seeds"]]
     text = (
-        f"WikiText-103 perplexity is {ppl('base_stock')} for base and {ppl('halo_stock')} for the trained model with "
+        f"WikiText-103 perplexity is {ppl('base_stock')} for base and {ppl('halo_stock')} for the post-trained model with "
         "stock ops" + "".join(f", {ppl(a['arm'])} under {CIRCUIT_NAMES[a['circuit']]}" for a in complete) + "."
     )
     groups: dict[str, list[str]] = {}
@@ -1234,15 +1340,19 @@ def render_circuit_cost(arms: list[dict[str, Any]]) -> str:
 
 def render_latency_text(data: dict[str, Any], latency: list[dict[str, Any]]) -> str:
     rows = {r["key"]: r for r in latency}
-    batch, halo, ref = rows["b8_8x"], rows["halo_8x"], rows["d8_8x_ref"]
+    pilot, one, batch, halo, ref = rows["day1"], rows["l3_1x"], rows["b8_8x"], rows["halo_8x"], rows["d8_8x_ref"]
     lanes = data["speed"]["batched"]["overnight_8x_h100_b8_d8"]
     agree = lanes["all_lanes_top1_agree"] and lanes["all_lanes_top5_same_order"]
     return _esc(
-        f"The {batch['users']}-user row runs one batch of {lanes['lanes']} users in {lanes['online_s_per_batch']:.2f} s "
-        f"({lanes['tok_per_s_aggregate']:.3f} tok/s aggregate), and "
+        f"On one H100 the full {len(data['run42']['stack']['layers'])}-layer circuit takes {one['s']:.1f} s/token "
+        f"({one['online_s']:.2f} s online), measured on the v1 prototype's weights. The post-trained weights ran on "
+        f"{halo['gpus']}× H100 only: {halo['online_s']:.2f} s online and {halo['s']:.2f} s with the state refresh "
+        f"amortized. The HEonGPU pilot's {pilot['s']:.1f} s is a smaller circuit summed per layer, a starting point "
+        f"rather than a like-for-like baseline. The {batch['users']}-user row runs one batch of {lanes['lanes']} users "
+        f"in {lanes['online_s_per_batch']:.2f} s ({lanes['tok_per_s_aggregate']:.3f} tok/s aggregate), and "
         + ("every lane decrypts its own top-1 with the top-5 in order." if agree else "not every lane matched.")
-        + f" The Halo-native {halo['gpus']}× token is {halo['online_s'] - ref['online_s']:.2f} s slower online than "
-        "028bf61e's."
+        + f" The post-trained {halo['gpus']}× token is {halo['online_s'] - ref['online_s']:.2f} s slower online than "
+        "the v1 prototype's."
     )
 
 
@@ -1309,8 +1419,8 @@ def render_pins_table(data: dict[str, Any], pins: list[dict[str, str]]) -> str:
     halo, base = evaluation["halo_native"], evaluation["reference"]["base"]
     rows = [
         ("Base model", f"<code>{_esc(base['id'])}@{base['revision']}</code>"),
-        ("Halo-native weights", f"<code>{_esc(halo['repo'])}@{halo['weights_commit']}</code>"),
-        ("Halo-native circuits", f"<code>{_esc(halo['repo'])}@{halo['circuits_commit']}</code>"),
+        ("Post-trained weights", f"<code>{_esc(halo['repo'])}@{halo['weights_commit']}</code>"),
+        ("Post-trained circuits", f"<code>{_esc(halo['repo'])}@{halo['circuits_commit']}</code>"),
         ("P3 circuit (sha256)", f"<code>{data['ckks']['model']['circuit_sha256']}</code>"),
         ("Distillation dataset", f"<code>{_esc(manifest['hf']['repo_id'])}@{manifest['hf']['revision_sha']}</code>"),
         (
@@ -1343,9 +1453,9 @@ def _base_circuit_disclosure(source: dict[str, str], base_p3: dict[str, Any], ba
     for c, src in source.items():
         groups.setdefault(src, []).append(CIRCUIT_NAMES[c])
     files = {src: "files" if len(cs) > 1 else "file" for src, cs in groups.items()}
-    names = {"halo": "the Halo-native calibration",
-             "028bf61e": f"028bf61e's circuit {files.get('028bf61e')} of the same recipe",
-             "other": f"circuit {files.get('other')} matching neither the Halo-native nor 028bf61e's calibration"}
+    names = {"halo": "the post-trained model's calibration",
+             "028bf61e": f"the v1 prototype's circuit {files.get('028bf61e')} of the same recipe",
+             "other": f"circuit {files.get('other')} matching neither the post-trained nor the v1 prototype's calibration"}
     def listed(cs: list[str]) -> str:
         return cs[0] if len(cs) == 1 else ", ".join(cs[:-1]) + " and " + cs[-1]
 
@@ -1386,6 +1496,7 @@ def resolve_disclosures(
     passed = sum(r["passed"] for r in layers)
     under_rel = sum(r["rel_l2"] < data["run42"]["tolerance_max_abs"] for r in layers)
     single_prompt = data["run42"]["stack"]["layers"][0]["input"]["prompt_tokens"]
+    ifeval = check["ifeval_strict_acc"]
     out = [
         f"Security: estimated ≤{_security_bits(data['sec_main']):.1f} bits (lattice-estimator, MATZOV; MITM hybrids not run on "
         f"main key; h={encap_h} encapsulation key estimated {_security_bits(data['sec_encap']):.1f} bits; Cheddar test-only "
@@ -1395,22 +1506,25 @@ def resolve_disclosures(
         f"Per-layer parity: {passed}/{len(layers)} layers pass the per-block rule (max abs or rel L2 below 1e-4) against "
         f"the PyTorch P3 reference, {under_rel}/{len(layers)} on rel L2 alone. Layer 41 is {floor41['rel_l2']:.2e} rel L2, "
         f"against {floor41['exact028_rel_l2']:.2e} for the exact-arithmetic (fp32) stand-in on "
-        "028bf61e's fixtures of the same prompt (no Halo-native single-token stand-in was run). The decision-level checks "
-        f"lead: Demo v2 {data['ckks']['demo2_8x_h100']['total_match']} top-1 and {data['ckks']['demo2_8x_h100']['top5_same_order']} "
-        f"top-5, single-token KL {_sci(st['next_token']['kl_pytorch_to_decrypted'])}.",
+        "the v1 prototype's fixtures of the same prompt (no stand-in was run for the post-trained weights). The "
+        f"decision-level checks lead: the encrypted decode matches {data['ckks']['demo2_8x_h100']['total_match']} on "
+        f"top-1 and {data['ckks']['demo2_8x_h100']['top5_same_order']} on top-5 order, and the single token's KL is "
+        f"{_sci(st['next_token']['kl_pytorch_to_decrypted'])}.",
         "IFEval is a reimplementation without the language-detection check.",
-        f"Halo check #4 fails on IFEval over seeds 0-2: {check['ifeval_strict_acc']['mean_delta']:+.1f} ± "
-        f"{check['ifeval_strict_acc']['std_delta']:.1f} pts vs base ({check['ifeval_strict_acc']['gained']} gained, "
-        f"{check['ifeval_strict_acc']['lost']} lost, p = {check['ifeval_strict_acc']['sign_test_p']:.3f}). The {halo_all['n']}-item "
-        f"screen gives {halo_all['delta_vs_base']:+.1f} pts (p = {halo_all['sign_test_p']:.2f}) for Halo-native and "
-        f"{ref_all['delta_vs_base']:+.1f} pts (p = {ref_all['sign_test_p']:.2f}) for 028bf61e.",
-        f"Non-finite WikiText windows for Halo-native: {window_text or 'none'}. A non-finite window makes that seed's ppl undefined.",
+        f"With stock ops the post-trained model trails base on IFEval by {_signed(ifeval['mean_delta'])} ± "
+        f"{ifeval['std_delta']:.1f} points on the three evaluation subsamples ({ifeval['gained']} items gained, "
+        f"{ifeval['lost']} lost, two-sided exact sign test p = {ifeval['sign_test_p']:.3f}), more than Halo check #4's "
+        f"3-point allowance. Over all {halo_all['n']} gradable items the gap is {_signed(halo_all['delta_vs_base'])} "
+        f"(p = {halo_all['sign_test_p']:.2f}); the v1 prototype's is {_signed(ref_all['delta_vs_base'])} "
+        f"(p = {ref_all['sign_test_p']:.2f}).",
+        f"Non-finite WikiText windows for the post-trained model: {window_text or 'none'}. A non-finite window makes "
+        "that subsample's perplexity undefined.",
         _base_circuit_disclosure(circuit_source, base_p3, base_p1),
-        f"The latency rows mix circuits, weights and chains: Day 1 is a P1c per-layer sum on HEonGPU, the Cheddar 1× rows and "
-        f"the {next(r for r in latency if r['key'] == 'b8_8x')['users']}-user row use 028bf61e weights, and only the Halo-native "
-        "8× row and Demo v2 use the submitted weights. Speedups compare seconds per token with the state refresh amortized on both sides.",
+        "The latency rows mix circuits, weights and chains: the HEonGPU pilot is a smaller circuit summed per layer, the "
+        f"1× rows and the {next(r for r in latency if r['key'] == 'b8_8x')['users']}-user row use the v1 prototype's "
+        "weights, and only the post-trained 8× row and the encrypted decode use the submitted weights.",
         f"The encrypted receipts cover one {single_prompt}-token prompt (single token) and one "
-        f"{demo['prompt']['tokens']}-token prompt (Demo v2). Weights are plaintext to the server.",
+        f"{demo['prompt']['tokens']}-token prompt (encrypted decode). Weights are plaintext to the server.",
     ]
     return out
 
@@ -1445,7 +1559,7 @@ def build_page(
                 m,
                 label,
                 f'<p class="note">{_esc(label)}, {"higher" if higher else "lower"} is better. Mean ± sample std over seeds.</p>'
-                + render_pareto_svg(arms, m),
+                + render_pareto_svg([a for a in arms if a["series"] != "ref"], m),
             )
             for m, (label, _, higher) in METRICS.items()
         ],
@@ -1471,6 +1585,10 @@ def build_page(
         raise ValueError(f"halo_native_ckks_summary.json chain names no dnum: {data['ckks']['chain']!r}")
     pin = {p["label"]: p["value"] for p in pins}
     halo, base = data["eval"]["halo_native"], data["eval"]["reference"]["base"]
+    lat = {r["key"]: r for r in latency}
+    hidden = data["pilot"]["blocks"][0]["dims"]["hidden_size"]
+    slots = data["run42"]["backend"]["slots"]
+    block = 1 << (hidden - 1).bit_length()  # the hidden vector's slot block: the next power of two
     bundle = {
         "sources": sources,
         "pins": pins,
@@ -1490,7 +1608,7 @@ def build_page(
         "WEIGHTS_COMMIT": _short(halo["weights_commit"]),
         "DATASET": f"{_esc(data['manifest']['hf']['repo_id'])} @ {_short(data['manifest']['hf']['revision_sha'])}",
         "HALO_BASE_COMMIT": pin["Halo base_commit"],
-        "ABSTRACT": render_abstract(data, arms, latency),
+        "ABSTRACT": render_abstract(data, arms, len(layers)),
         # Background and model
         "BOOT_MS_SHORT": f"{st['bootstrap_ms_mean']:.1f}",
         "BASE_STOCK": _pm(_arm(arms, "base_stock")["mean"][composite], _arm(arms, "base_stock")["std"][composite]),
@@ -1506,6 +1624,12 @@ def build_page(
         "N_MLP": str(counts["mlp"]),
         "N_ATTN": str(counts["attention"]),
         "ATTN_LAYERS": _listed([str(i) for i in attention]),
+        "HIDDEN": f"{hidden:,}",
+        "BLOCK_SLOTS": f"{block:,}",
+        "SLOTS": f"{slots:,}",
+        "LOG_N": str(int(data["run42"]["backend"]["log_n"])),
+        "LANES": str(slots // block),
+        "CANDIDATES_TABLE": render_candidates_table(data, layers, hidden),
         # Method
         **{f"LEVELS_{c.upper()}": str(_arm(arms, f"halo_{c}")["levels"]) for c in CIRCUIT_NAMES},
         **{f"REFRESH_{c.upper()}": str(_arm(arms, f"halo_{c}")["refreshes"]) for c in CIRCUIT_NAMES},
@@ -1527,7 +1651,17 @@ def build_page(
         "P3_VS_BASE": f"{_signed(paired['mean_delta'])} ± {paired['std_delta']:.1f}",
         "CIRCUIT_COST": render_circuit_cost(arms),
         "PPL_TEXT": render_ppl_text(data["eval"], arms),
-        "ACCURACY_TABLE": render_accuracy_table(arms),
+        "ACCURACY_TABLE": render_accuracy_table(data["eval"], arms, len(layers)),
+        **{
+            f"HALO_{c.upper()}": _fmt(_arm(arms, f"halo_{c}")["mean"][composite]) for c in CIRCUIT_NAMES
+        },
+        "LAT_PILOT": f"{lat['day1']['s']:.1f}",
+        "LAT_1X": f"{lat['l3_1x']['s']:.1f}",
+        "LAT_8X_ONLINE": f"{lat['halo_8x']['online_s']:.2f}",
+        "LAT_8X": f"{lat['halo_8x']['s']:.2f}",
+        "DEMO_STEPS": str(len(demo_rows)),
+        "DEMO_PREFILL": str(sum(r["phase"] == "prefill" for r in demo_rows)),
+        "DEMO_GEN": str(sum(r["phase"] != "prefill" for r in demo_rows)),
         "CHECK4_TEXT": _esc(f"It {_check4_verdict(data['eval']['halo_check_4'])}."),
         "CHECK4_TABLE": render_check4_table(data["eval"]["halo_check_4"]),
         "IFEVAL_SCREEN": render_ifeval_screen(data["eval"]),
@@ -1626,7 +1760,7 @@ def check_cited_numbers(template: str, package_dir: Path) -> None:
     """Fail unless every number written into the template's prose appears in the results files its element cites.
 
     Numbers the builder fills in (placeholders) come from the loaded receipts and are not checked here. ``data-src``
-    lists files relative to the package; ``data-src="-"`` marks text whose numbers are not measurements (section and
+    lists files relative to the package (``agent-docs/models/...`` relative to the repository); ``data-src="-"`` marks text whose numbers are not measurements (section and
     figure labels, dates, citations). Code, commands and links are skipped.
     """
     parser = _CitedText()
@@ -1643,9 +1777,10 @@ def check_cited_numbers(template: str, package_dir: Path) -> None:
             continue
         for rel in src.split():
             if rel not in texts:
-                path = package_dir / rel
+                # Model docs live at the repository root; everything else is relative to the package.
+                path = (package_dir.parents[1] if rel.startswith(MODEL_DOCS_DIR + "/") else package_dir) / rel
                 if not path.is_file():
-                    raise FileNotFoundError(f"data-src {rel} is missing under {package_dir}")
+                    raise FileNotFoundError(f"data-src {rel} is missing under {path.parent}")
                 texts[rel] = _read(path).decode("utf-8", "replace")
         cited = "".join(texts[rel] for rel in src.split())
         missing = [

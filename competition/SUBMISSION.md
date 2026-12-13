@@ -17,7 +17,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 CKKS homomorphic encryption evaluates only additions and multiplications, so a model runs encrypted only if every
 nonlinear op is a fixed polynomial. Swapping Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention
-softmaxes for polynomials costs the base model about half its accuracy. We post-trained the model inside Halo 1.3.1:
+softmaxes for polynomials costs the base model about half its accuracy. I post-trained the model inside Halo 1.3.1:
 `competition/fhe_nemotron/halo_fhe_distill.py` subclasses Halo's `DistributedTeacherDistillationTrainer`, distills the
 frozen base model into a student that runs its polynomial circuit exactly as judged (no clamps) on half the
 micro-batches and stock ops on the other half, and recalibrates the circuit during training. The recipe is
@@ -43,7 +43,7 @@ greedy, reasoning off; 1× H200; training seed 0.
 | Stock-ops fresh_eval_v1 | 29.6 | 29.2 |
 | Stock-ops WikiText-103 ppl (lower is better) | 13.52 | 13.89 |
 | P3 GSM8K / ARC-Challenge / IFEval / fresh_eval_v1 | 54.0 / 51.07 / 34.0 / 16.4 | 85.16 / 79.46 / 79.33 / 26.0 |
-| Encrypted s/token, 42 layers (Day 1 on 1× H100 vs Halo-native P3 on 8× H100) | 129.31 | 6.495 |
+| Encrypted s/token, 42 layers (early HEonGPU pilot, smaller circuit, on 1× H100 vs post-trained P3 on 8× H100) | 129.31 | 6.495 |
 
 ## How to reproduce
 
@@ -62,12 +62,12 @@ base model or ours at any seed with the same P3 circuit, without `--limit`; the 
   initialized the student and supplied the tokenizer and frozen teacher. On Nebius, Qwen3-30B-A3B wrote prompts
   and GPT-OSS-120B, Nemotron-3-Super-120B and Nemotron-3-Nano-30B answered them.
 - Replay used SmolTalk2, FineWeb-Edu, FineWeb-2, English Wikipedia and WikiText-103, with MinHash deduplication.
-  Pilots and calibration also used UltraChat, GSM8K and ARC-Challenge. We scored GSM8K, ARC-Challenge and
+  Pilots and calibration also used UltraChat, GSM8K and ARC-Challenge. I scored GSM8K, ARC-Challenge and
   WikiText-103 on test data and reimplemented Zhou et al.'s strict checks for Google's IFEval.
-- We adapted the Mamba-2 scan and used variance regularization as in Zimerman et al. P3 softmax uses the identity in
-  Cho et al. We tested TaperNorm only in an ablation. Chebyshev evaluation used Clenshaw in PyTorch
+- I adapted the Mamba-2 scan and used variance regularization as in Zimerman et al. P3 softmax uses the identity in
+  Cho et al. I tested TaperNorm only in an ablation. Chebyshev evaluation used Clenshaw in PyTorch
   and Paterson-Stockmeyer in Lattigo.
-- CKKS verification used Lattigo, HEonGPU and Cheddar with our adapter and patches, Halevi-Shoup matrix products
+- CKKS verification used Lattigo, HEonGPU and Cheddar with my adapter and patches, Halevi-Shoup matrix products
   and hoisted rotations, CUDA, cuFFT, RAPIDS RMM and nlohmann/json. Parameter checks used the HE Standard,
   OpenFHE tables and lattice-estimator with SageMath. [The manifest](submission.yaml) lists sources and revisions.
 - Coding agents were Claude Code (`claude-opus-5-5`), Antigravity (`gemini-4-neon`) and Codex (`gpt-6.3-astra`).
