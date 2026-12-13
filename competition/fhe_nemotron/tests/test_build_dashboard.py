@@ -183,7 +183,9 @@ def test_the_blog_fragment_is_the_paper_with_its_own_style_and_script() -> None:
     fragment = build_dashboard.extract_article(page)
 
     assert fragment.startswith('<article class="journal-paper"') and fragment.rstrip().endswith("</article>")
-    assert "<style>" in fragment and "<script>" in fragment and "<head>" not in fragment
+    assert fragment.count("<article") == 1
+    assert "<style>" in fragment and "<script>" in fragment
+    assert "<body" not in fragment and "</head>" not in fragment
     assert "67.5 ± 0.8" in fragment
 
 
