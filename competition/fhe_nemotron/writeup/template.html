@@ -409,7 +409,7 @@ body { margin: 0; background: #fbfaf6; }
   for both ReLU² and SiLU on these weights. Attention becomes a degree-7 exp kernel on first-key-shifted scores, squared 5
   times with a division by the row sum after each squaring (a degree-31 1/<i>z</i> plus 2 Newton steps).</p>
   <p>These pieces nest into three circuits (<a class="xref" href="#tab-circuits">Table 2</a>). The headline results use
-  the full polynomial circuit P3, which leaves no exact op.</p>
+  the full polynomial circuit, which leaves no exact op; the other two are partial-polynomial intermediate checks.</p>
   <figure class="jp-table" id="tab-circuits">
     <figcaption data-src="results/final/P3_FULL_POLY_PROBE.md"><span class="fig-label" data-src="-">Table 2.</span>The three nested circuits. Levels and estimated
     refreshes are per token, from the evaluated circuit files; the estimate assumes 11 usable levels per refresh
@@ -417,9 +417,9 @@ body { margin: 0; background: #fbfaf6; }
     <div class="scroll"><table>
       <thead><tr><th>Circuit</th><th>Polynomial ops</th><th>Held exact</th><th class="num">CKKS levels</th><th class="num">Est. refreshes / token</th></tr></thead>
       <tbody data-src="results/final/SUMMARY.md results/full/SUMMARY.md">
-        <tr><td>P1</td><td>43 block/final norms, 21 Mamba gated norms, 21 Mamba decays</td><td>ReLU², SiLU, attention</td><td class="num">{{LEVELS_P1}}</td><td class="num">{{REFRESH_P1}}</td></tr>
-        <tr><td>P2</td><td>P1 + ReLU² and SiLU at degree 127</td><td>attention</td><td class="num">{{LEVELS_P2}}</td><td class="num">{{REFRESH_P2}}</td></tr>
-        <tr><td>P3</td><td>P2 + the {{N_ATTN}} attention softmaxes</td><td>none</td><td class="num">{{LEVELS_P3}}</td><td class="num">{{REFRESH_P3}}</td></tr>
+        <tr><td>Partial: norms + decays</td><td>43 block/final norms, 21 Mamba gated norms, 21 Mamba decays</td><td>ReLU², SiLU, attention</td><td class="num">{{LEVELS_P1}}</td><td class="num">{{REFRESH_P1}}</td></tr>
+        <tr><td>Partial: + activations</td><td>the above + ReLU² and SiLU at degree 127</td><td>attention</td><td class="num">{{LEVELS_P2}}</td><td class="num">{{REFRESH_P2}}</td></tr>
+        <tr><td><strong>Full polynomial</strong></td><td>the above + the {{N_ATTN}} attention softmaxes</td><td>none</td><td class="num">{{LEVELS_P3}}</td><td class="num">{{REFRESH_P3}}</td></tr>
       </tbody>
     </table></div>
   </figure>
@@ -429,7 +429,7 @@ body { margin: 0; background: #fbfaf6; }
   left the rest stock. <code>FHECircuitDistillationTrainer</code> (<code>halo_fhe_distill.py</code>, recipe
   <code>configs/halo_fhe_nemotron4b.yaml</code>) subclasses <code>DistributedTeacherDistillationTrainer</code> and adds
   variance, range and stability regularizers to its forward-KL loss against the frozen base model. A
-  <code>TrainerCallback</code> runs the student on the P1 circuit as judged (alpha 1 from step 0, no clamps), alternates
+  <code>TrainerCallback</code> runs the student on the norms-and-decays partial-polynomial circuit as judged (alpha 1 from step 0, no clamps), alternates
   those micro-batches with stock-op anchor micro-batches against the same teacher to keep the plaintext model close to
   base, and recalibrates the circuit at steps 501, 1001 and 1501. The run used the stock
   <code>public.ecr.aws/whitecircle/halo:hopper-1.3.1</code> image on one H200 through HF Jobs: 2,000 steps × 16
@@ -437,9 +437,9 @@ body { margin: 0; background: #fbfaf6; }
   <p data-src="results/halo_native/FULL_RUN_REPORT.md results/halo_native/SUMMARY.md">A v1 custom-loop prototype of
   the same recipe ran before this one and is kept on the Hub as tag <code>v1-custom-loop</code>. The Halo run's step 1
   reproduces its circuit statistics to every logged digit, and its training curves track within 2%. The one difference
-  is that 143 of 16,000 circuit rows went non-finite in the Halo run against 4, almost all before step 1000. P1, P2 and
-  P3 were then recalibrated downstream of themselves on the final weights (<code>circuits/p1.json</code>,
-  <code>p2.json</code>, <code>p3.json</code> on the Hub; the P3 file's sha256 is <code>{{P3_SHA}}</code>).</p>
+  is that 143 of 16,000 circuit rows went non-finite in the Halo run against 4, almost all before step 1000. All three
+  circuits were then recalibrated downstream of themselves on the final weights (<code>circuits/p1.json</code>,
+  <code>p2.json</code>, <code>p3.json</code> on the Hub; the full polynomial file's sha256 is <code>{{P3_SHA}}</code>).</p>
 
   <h3 id="verifier"><span class="secno" data-src="-">4.3</span>A CKKS verifier for all {{N_LAYERS}} layers</h3>
   <p data-src="results/ckks/FULL_42LAYER_H100.md results/ckks/halo_native_ckks_summary.json">The verifier (<code>ckks_verify/</code>) runs every block under real CKKS encryption on H100s and checks each
@@ -493,16 +493,16 @@ body { margin: 0; background: #fbfaf6; }
   exact sign test) and {{IFEVAL_SUB_DELTA}} across the three 100-item evaluation subsamples (<i>p</i> =
   {{IFEVAL_SUB_P}}).</p>
   <p>Under the full polynomial circuit the post-trained model scores {{P3_COMPOSITE}} composite, {{P3_VS_BASE}} points
-  over the base model on the same items. Each circuit costs it {{CIRCUIT_COST}} composite points against its own stock
-  ops. {{PPL_TEXT}}</p>
+  over the base model on the same items. {{SCOPE}} Each circuit costs the post-trained model {{CIRCUIT_COST}} composite
+  points against its own stock ops. {{PPL_TEXT}}</p>
   <figure id="fig-accuracy">
     <div class="jp-controls" role="tablist" aria-label="Accuracy metric" data-label="Metric">{{PARETO_TABS}}</div>
     <div class="legend"><span class="k1">Post-trained (this submission)</span><span class="k2">Base model</span><span class="dash">Stock ops ± std</span><span class="hollow">one subsample</span></div>
     {{PARETO_PANES}}
     <figcaption><span class="fig-label" data-src="-">Figure 1.</span>Accuracy against CKKS depth. Each point is one model
     under one polynomial circuit, judged with no clamps, mean ± std over evaluation subsamples. Dashed lines are stock
-    (non-polynomial) ops, which CKKS cannot evaluate. More levels means more of the network is polynomial: P3 has no
-    exact op left. Hover or focus a point for its values.</figcaption>
+    (non-polynomial) ops, which CKKS cannot evaluate. More levels means more of the network is polynomial: the full polynomial circuit
+    has no exact op left. Hover or focus a point for its values.</figcaption>
   </figure>
 
   <h3 id="latency"><span class="secno" data-src="-">5.2</span>Encrypted latency, from one H100 to eight</h3>
@@ -539,7 +539,7 @@ body { margin: 0; background: #fbfaf6; }
     <div class="legend"><span class="k1">Post-trained, {{GPUS}}× H100</span><span class="k3">v1 prototype, {{GPUS}}× H100</span><span class="dashk">v1 prototype, exact-arithmetic stand-in</span><span class="dash">per-block rule</span></div>
     <div class="chart-box">{{LAYER_SVG}}</div>
     <figcaption><span class="fig-label" data-src="-">Figure 3.</span>Relative L2 error of each decrypted layer output
-    against the PyTorch P3 reference (log scale). The v1 prototype lines show the same prompt on the earlier weights,
+    against the PyTorch full-polynomial reference (log scale). The v1 prototype lines show the same prompt on the earlier weights,
     encrypted and in exact arithmetic. {{LAYER_FACTS}}</figcaption>
   </figure>
   <p>{{LAYER_TEXT}} <span data-src="results/ckks/FULL_42LAYER_H100.md results/ckks/P3_42LAYER_H100.md">On the v1
@@ -605,9 +605,9 @@ body { margin: 0; background: #fbfaf6; }
   <h4>Closing the remaining accuracy gap</h4>
   <p>The full polynomial circuit costs the post-trained model {{P3_GAP}} composite points against its own stock ops
   (<a class="xref" href="#accuracy">Section 5.1</a>). A leave-one-exact ablation on the v1 prototype holds one op
-  family exact under P3 and measures the share of the P3-to-stock gap it closes. {{GAP_TEXT}}</p>
+  family exact under the full polynomial circuit and measures the share of its gap to stock ops that this closes. {{GAP_TEXT}}</p>
   <figure class="jp-table" id="tab-gap">
-    <figcaption><span class="fig-label" data-src="-">Table 9.</span>Leave-one-exact ablation under P3.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 9.</span>Leave-one-exact ablation under the full polynomial circuit.</figcaption>
     <div class="scroll">{{GAP_TABLE}}</div>
   </figure>
   <p><span data-src="results/final/P3_SELECTIVE.md">An unclamped degree-15 <code>poly_selective</code> decay (a per-head
@@ -626,8 +626,8 @@ body { margin: 0; background: #fbfaf6; }
   <i>r</i>² into the residual stream, which compounds layer to layer; Mamba's <i>y</i> = <i>C</i>(<i>Bx</i>) grows with
   <i>r</i>³ until its group norm. A group norm instead feeds <code>out_proj</code>, which is linear in <i>r</i>
   (inferred in the report). Static Mamba group norms survive on 20 of 21 Mamba layers (layer 0 stays soft), modeled at
-  170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and −3.6 ARC-C against the v1 prototype under P3
-  (one evaluation subsample). Not yet run encrypted.</p>
+  170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and −3.6 ARC-C against the v1 prototype under the full
+  polynomial circuit (one evaluation subsample). Not yet run encrypted.</p>
   <figure class="jp-table" id="tab-normfree">
     <figcaption data-src="results/final/normfree_results.json"><span class="fig-label" data-src="-">Table 10.</span>Static norms, modeled bootstraps and latency on the
     v1 prototype's 8× H100 receipt.</figcaption>
@@ -713,10 +713,10 @@ body { margin: 0; background: #fbfaf6; }
 <pre><code>G=competition/fhe_nemotron
 REV=3d9fb7e8e820020c27c9c151d4630aab616914b6   # mbdalpha/nemotron-3-nano-4b-fhe, post-trained weights + circuits
 
-# The headline eval: P3 at seed 0 (repeat with --seed 1 and 2; --mode both adds stock ops)
-P3=$(python -c "from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='$REV'))")
+# The headline eval: the full polynomial circuit at seed 0 (repeat with --seed 1 and 2; --mode both adds stock ops)
+CIRCUIT=$(python -c "from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='$REV'))")
 FHE_FUSED_CHEBYSHEV=1 python $G/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-fhe --revision $REV \
-  --seed 0 --mode fhe --fhe-config "$P3" --out /tmp/fhe_nemotron_eval/p3_s0.json
+  --seed 0 --mode fhe --fhe-config "$CIRCUIT" --out /tmp/fhe_nemotron_eval/p3_s0.json
 
 # The training run (1x H200, about 2.9 h)
 python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron4b.yaml
@@ -739,11 +739,11 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the &lt;art
   <figure class="jp-table wide" id="tab-platforms">
     <figcaption><span class="fig-label" data-src="-">Table 13.</span>Where each part ran and what it cost.</figcaption>
     <div class="scroll"><table>
-      <thead><tr><th>Platform</th><th>What ran there</th><th>Spend</th><th>Source</th></tr></thead>
+      <thead><tr><th>Platform</th><th>What ran there</th><th>Why there</th><th>Spend</th><th>Source</th></tr></thead>
       <tbody>
-        <tr data-src="results/gate/modal_ledger.jsonl results/ckks/overnight_summary_h100.json results/ckks/OVERNIGHT_SPEED_H100.md results/ckks/TURBO_H100.md results/ckks/DEMO_V2_H100.md results/ckks/MULTITOKEN_DEMO_H100.md results/ckks/FINAL_PUSH_PHASE1.md"><td><strong>Modal</strong></td><td>Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, every 3-subsample eval of the prototype and base, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this paper, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs</td><td>training and evaluation {{MODAL_LEDGER}}; encrypted verification itemized per report: post-trained receipts {{CKKS_SPEND}}, verifier speed rounds $22.70 and $19.60, encrypted decode $7.61, multi-token decode $4.54, closing verification $4.35</td><td><code>results/gate/modal_ledger.jsonl</code>, <code>results/ckks/*.md</code></td></tr>
-        <tr><td><strong>Nebius Token Factory</strong></td><td>Teacher answers for the corpus, and prompt authoring</td><td>{{NEBIUS_SPEND}}</td><td><code>results/data/nebius_receipt.json</code></td></tr>
-        <tr data-src="results/halo_native/SUMMARY.md results/halo_native/FULL_RUN_REPORT.md"><td><strong>Hugging Face (Hub, Jobs)</strong></td><td>The post-training run in the stock Halo 1.3.1 image on 1× H200; private model and dataset repos until release</td><td>smoke $1.18, training $14.67, calibration and 3-seed eval $8.53, two failed starts $0.02 and $0.16</td><td><code>results/halo_native/</code></td></tr>
+        <tr data-src="results/gate/modal_ledger.jsonl results/ckks/overnight_summary_h100.json results/ckks/OVERNIGHT_SPEED_H100.md results/ckks/TURBO_H100.md results/ckks/DEMO_V2_H100.md results/ckks/MULTITOKEN_DEMO_H100.md results/ckks/FINAL_PUSH_PHASE1.md"><td><strong>Modal</strong></td><td>Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, the prototype's 3-subsample evals and the base model's stock-ops and partial-polynomial evals, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this paper, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs</td><td>Fast on-demand 1× and 8× H100 containers for CKKS verification and ablations, billed per second</td><td>{{MODAL_SPEND}}</td><td><code>results/gate/modal_ledger.jsonl</code>, <code>results/ckks/*.md</code></td></tr>
+        <tr><td><strong>Nebius Token Factory</strong></td><td>Teacher answers for the corpus, and prompt authoring</td><td>High-throughput open-weight teacher synthesis</td><td>{{NEBIUS_SPEND}}</td><td><code>results/data/nebius_receipt.json</code></td></tr>
+        <tr data-src="results/halo_native/SUMMARY.md results/halo_native/FULL_RUN_REPORT.md results/final/AUDIT_PREFLIGHT.md"><td><strong>Hugging Face (Hub, Jobs)</strong></td><td>The post-training run, its calibration and 3-subsample evals, the base model's full-polynomial 3-subsample eval and the clean-clone audit, in the stock Halo 1.3.1 image on 1× H200; model and dataset hosted on Hugging Face Hub</td><td>Native Halo 1.3.1 H200 training jobs, and public model and dataset hosting</td><td>{{HF_SPEND}}</td><td><code>results/halo_native/</code>, <code>results/final/AUDIT_PREFLIGHT.md</code></td></tr>
       </tbody>
     </table></div>
   </figure>
@@ -761,8 +761,10 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the &lt;art
     <li>Replay data: <code>HuggingFaceTB/smoltalk2</code> (SFT <code>*_no_think</code> splits), <code>HuggingFaceFW/fineweb-edu</code>
     (<code>sample-10BT</code>), <code>HuggingFaceFW/fineweb-2</code>, <code>wikimedia/wikipedia</code> (<code>20231101.en</code>),
     <code>Salesforce/wikitext</code> (<code>wikitext-103-raw-v1</code>, train).</li>
+    <li>Pilot, calibration and held-out chat data: <code>HuggingFaceH4/ultrachat_200k</code> (MIT), also the source of the
+    encrypted prompts; <code>openai/gsm8k</code> and <code>allenai/ai2_arc</code> train splits for pilots and calibration.</li>
     <li>Eval data: <code>openai/gsm8k</code> @ <code>740312ad</code>, <code>allenai/ai2_arc</code> (ARC-Challenge) @
-    <code>210d026f</code>, IFEval, <code>Salesforce/wikitext</code> test @ <code>b08601e0</code>, and my pre-registered
+    <code>210d026f</code>, <code>google/IFEval</code> @ <code>966cd895</code> (strict checks reimplemented without language detection), <code>Salesforce/wikitext</code> test @ <code>b08601e0</code>, and my pre-registered
     <code>fresh_eval_v1</code> (<code>eval_data_prereg/</code>).</li>
     <li>Code: Cheddar <code>{{CHEDDAR_COMMIT}}</code> (MIT) with my verifier adapter, HEonGPU <code>{{HEONGPU_COMMIT}}</code>,
     lattice-estimator <code>{{ESTIMATOR_COMMIT}}</code>, Halo <code>{{HALO_BASE_COMMIT}}</code>.</li>

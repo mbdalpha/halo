@@ -44,7 +44,7 @@ RECEIPTS = {
     "run42": "results/ckks/receipt_cheddar_halo_8xh100_42l_d8.json.gz",
     "demo": "results/ckks/receipt_cheddar_halo_demo2_8xh100_d8.json.gz",
     "demo_standin": "results/ckks/receipt_plaintext_halo_demo2.json.gz",
-    # Per-layer references on the v1 prototype's P3 fixtures: the same 8x chain, and the exact-arithmetic stand-in.
+    # Per-layer references on the v1 prototype's full-polynomial fixtures: the same 8x chain, and the exact-arithmetic stand-in.
     "run42_ref": "results/ckks/receipt_cheddar_overnight_8xh100_42l_d8.json",
     "exact42_ref": "results/ckks/receipt_final-p3-42layer-plaintext.json",
     # Latency progression.
@@ -88,7 +88,13 @@ SERIES = {
     "028bf61e": ("ref", "v1 custom-loop prototype", "v1 prototype", "s3"),
     "base": ("base", "Base model", "Base", "s2"),
 }
-CIRCUIT_NAMES = {"p1": "P1", "p2": "P2", "p3": "P3"}
+# Plain names for the three nested circuits (files circuits/p1.json, p2.json, p3.json), and short chart labels.
+CIRCUIT_NAMES = {
+    "p1": "norms-and-decays partial-polynomial",
+    "p2": "activations partial-polynomial",
+    "p3": "full polynomial",
+}
+CIRCUIT_TAGS = {"p1": "norms + decays", "p2": "+ activations", "p3": "full"}
 GAP_ARM_NAMES = {
     "exact_mamba_decay": "Mamba-2 decay",
     "exact_mamba_norm": "Mamba gated norms",
@@ -391,7 +397,7 @@ def render_pareto_svg(arms: list[dict[str, Any]], metric: str) -> str:
             )
         body += f'<circle class="dot {p["cls"]}{" hollow" if n == 1 else ""}" cx="{cx:.1f}" cy="{cy:.1f}" r="{6 if p["series"] == "halo" else 4.5}"/>'
         if p["series"] == "halo":
-            body += f'<text class="direct strong" x="{cx + 11:.1f}" y="{cy + 4:.1f}">{CIRCUIT_NAMES[p["circuit"]]}</text>'
+            body += f'<text class="direct strong" x="{cx + 11:.1f}" y="{cy + 4:.1f}">{CIRCUIT_TAGS[p["circuit"]]}</text>'
         out.append(_mark(tip, body))
     out.append("</svg>")
     if skipped:
@@ -558,7 +564,7 @@ LATENCY_ROWS = [
     LatencySpec(
         "l3_1x",
         "Final optimized, 1× H100",
-        "full polynomial (P3), 42 layers",
+        "full polynomial, 42 layers",
         "v1 prototype",
         "d8",
         "Cheddar",
@@ -570,7 +576,7 @@ LATENCY_ROWS = [
     LatencySpec(
         "halo_8x",
         "Final 8× H100, single user",
-        "full polynomial (P3), 42 layers",
+        "full polynomial, 42 layers",
         "Post-trained",
         "d8",
         "Cheddar",
@@ -585,7 +591,7 @@ LATENCY_ROWS = [
     LatencySpec(
         "b8_8x",
         "Final 8× H100, 8 users per ciphertext",
-        "full polynomial (P3), 42 layers",
+        "full polynomial, 42 layers",
         "v1 prototype",
         "d8",
         "Cheddar",
@@ -812,7 +818,7 @@ def render_next_token(data: dict[str, Any]) -> str:
     return (
         '<ul class="facts">'
         f"<li>Decrypted top-5, in order: {toks}</li>"
-        f"<li>PyTorch P3 chain: {'the same five, same order' if nt['top5']['same_order'] else 'different order'}. "
+        f"<li>PyTorch full-polynomial chain: {'the same five, same order' if nt['top5']['same_order'] else 'different order'}. "
         f"Its top-1 margin is {nt['top1_logit_margin_pytorch']:.3f} logits.</li></ul>"
     )
 
@@ -971,9 +977,9 @@ def render_demo_text(data: dict[str, Any]) -> str:
         f"The plaintext stand-in of the same verifier matched {standin['total_match']} first, with max KL "
         f"{_sci(standin['max_kl'])}. The decrypted text "
         + (
-            "equals the PyTorch P3 chain's and the HF-generate P3 student's word for word."
+            "equals the PyTorch full-polynomial chain's and the HF-generate full-polynomial student's word for word."
             if same
-            else "differs from the PyTorch P3 chain's or the HF-generate P3 student's."
+            else "differs from the PyTorch full-polynomial chain's or the HF-generate full-polynomial student's."
         )
     )
 
@@ -1098,7 +1104,7 @@ def render_gap_table(gap: dict[str, Any]) -> str:
     arms = gap["arms"]
     base, stock = arms["p3_all"], arms["stock"]
     rows = [
-        f'<tr><td>all 42 layers polynomial (P3)</td><td class="num">{base["gsm8k_acc"]:.1f}</td>'
+        f'<tr><td>all 42 layers polynomial</td><td class="num">{base["gsm8k_acc"]:.1f}</td>'
         f'<td class="num">{base["arc_challenge_acc"]:.1f}</td><td class="num">{base["wikitext103_ppl"]:.3f}</td><td class="num">0%</td></tr>'
     ]
     best = max(GAP_ARM_NAMES, key=lambda k: arms[k]["recovery_pct_of_p3_to_stock_gap"]["mean_gsm8k_arc"])
@@ -1116,8 +1122,8 @@ def render_gap_table(gap: dict[str, Any]) -> str:
     )
     run = gap["run"]
     return (
-        f'<p class="note">v1 prototype ({_esc(run["model"])}@{_short(run["revision"])}), seed {run["seed"]}, P3 circuit '
-        f"{_short(run['circuit']['file_sha256'])}; recovery = share of the P3-to-stock gap closed.</p>"
+        f'<p class="note">v1 prototype ({_esc(run["model"])}@{_short(run["revision"])}), seed {run["seed"]}, full polynomial circuit '
+        f"{_short(run['circuit']['file_sha256'])}; recovery = share of the full-polynomial-to-stock gap closed.</p>"
         '<table><thead><tr><th>Arm</th><th class="num">GSM8K</th><th class="num">ARC-C</th><th class="num">WikiText ppl</th>'
         f'<th class="num">gap closed: GSM8K+ARC / ppl</th></tr></thead><tbody>{"".join(rows)}</tbody></table>'
     )
@@ -1248,6 +1254,21 @@ def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], layers: in
     )
 
 
+def render_scope(data: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    """What the headline gain and the encrypted decode do and do not establish."""
+    metric = "composite_fhe_accuracy"
+    paired = data["eval"]["paired"]["halo_p3_vs_base_p3"]["metrics"][metric]
+    demo = data["ckks"]["demo2_8x_h100"]
+    prefill = sum(r["phase"] == "prefill" for r in rows)
+    return (
+        f"The {_signed(paired['mean_delta'])}-point benchmark gain measures plaintext execution of the fixed full "
+        "polynomial circuit, calibrated on the post-trained model and applied identically to both models (base "
+        "self-calibration was tested on the partial-polynomial stages only). The encrypted verifier establishes "
+        f"{demo['total_match']} decision-level parity on one {len(rows)}-step trajectory ({prefill} prefill + "
+        f"{len(rows) - prefill} generated tokens); benchmark-wide encrypted accuracy remains unmeasured."
+    )
+
+
 def render_teaser(data: dict[str, Any], arms: list[dict[str, Any]], rows: list[dict[str, Any]]) -> str:
     """The hairline strip under the front matter: three headline numbers and the decrypted answer."""
     metric = "composite_fhe_accuracy"
@@ -1296,7 +1317,7 @@ def render_ppl_text(evaluation: dict[str, Any], arms: list[dict[str, Any]]) -> s
     partial = [a for a in circuits if a["ppl_seeds"] != a["seeds"]]
     text = (
         f"WikiText-103 perplexity is {ppl('base_stock')} for base and {ppl('halo_stock')} for the post-trained model with "
-        "stock ops" + "".join(f", {ppl(a['arm'])} under {CIRCUIT_NAMES[a['circuit']]}" for a in complete) + "."
+        "stock ops" + "".join(f", {ppl(a['arm'])} under the {CIRCUIT_NAMES[a['circuit']]} circuit" for a in complete) + "."
     )
     groups: dict[str, list[str]] = {}
     for a in partial:
@@ -1309,7 +1330,7 @@ def render_ppl_text(evaluation: dict[str, Any], arms: list[dict[str, Any]]) -> s
             f"{','.join(bad)} leave{'s' if windows == 1 else ''} that perplexity undefined; the finite seeds give {finite}"
         )
         groups.setdefault(clause, []).append(CIRCUIT_NAMES[a["circuit"]])
-    text += "".join(f" Under {_listed(names)}, {clause}." for clause, names in groups.items())
+    text += "".join(f" Under the {_listed(names)} circuit{'s' if len(names) > 1 else ''}, {clause}." for clause, names in groups.items())
     return _esc(text)
 
 
@@ -1406,7 +1427,7 @@ def render_pins_table(data: dict[str, Any], pins: list[dict[str, str]]) -> str:
         ("Base model", f"<code>{_esc(base['id'])}@{base['revision']}</code>"),
         ("Post-trained weights", f"<code>{_esc(halo['repo'])}@{halo['weights_commit']}</code>"),
         ("Post-trained circuits", f"<code>{_esc(halo['repo'])}@{halo['circuits_commit']}</code>"),
-        ("P3 circuit (sha256)", f"<code>{data['ckks']['model']['circuit_sha256']}</code>"),
+        ("Full polynomial circuit, circuits/p3.json (sha256)", f"<code>{data['ckks']['model']['circuit_sha256']}</code>"),
         ("Distillation dataset", f"<code>{_esc(manifest['hf']['repo_id'])}@{manifest['hf']['revision_sha']}</code>"),
         (
             "fresh_eval_v1 (normalized sha256)",
@@ -1419,6 +1440,55 @@ def render_pins_table(data: dict[str, Any], pins: list[dict[str, str]]) -> str:
 def render_modal_ledger(ledger: list[dict[str, Any]]) -> str:
     usd = sum(job["est_cost_usd"] for job in ledger if job.get("est_cost_usd") is not None)
     return f"${usd:.2f} over {len(ledger)} job launches, estimated from client wall time"
+
+
+# Modal encrypted-verification spend by report (besides the post-trained receipts in the CKKS summary).
+MODAL_CKKS_USD = [
+    ("verifier speed rounds", 22.70, "results/ckks/OVERNIGHT_SPEED_H100.md"),
+    ("", 19.60, "results/ckks/TURBO_H100.md"),
+    ("encrypted decode", 7.61, "results/ckks/DEMO_V2_H100.md"),
+    ("multi-token decode", 4.54, "results/ckks/MULTITOKEN_DEMO_H100.md"),
+    ("closing verification", 4.35, "results/ckks/FINAL_PUSH_PHASE1.md"),
+]
+
+
+def _checked_items(items: list[tuple[str, float, str]], package_dir: Path) -> str:
+    parts = []
+    for label, usd, rel in items:
+        if f"${usd:.2f}" not in _read(package_dir / rel).decode("utf-8"):
+            raise ValueError(f"spend item {label or usd!r}: ${usd:.2f} not found in {rel}")
+        parts.append(f"{label} ${usd:.2f}" if label else f"${usd:.2f}")
+    return re.sub(r"\$(\d+\.\d\d), \$", r"$\1 and $", ", ".join(parts))
+
+
+def render_modal_spend(data: dict[str, Any], package_dir: Path) -> str:
+    """Modal's itemized spend: the training/eval ledger, then encrypted verification per report, and the total."""
+    ledger = sum(job["est_cost_usd"] for job in data["ledger"] if job.get("est_cost_usd") is not None)
+    receipts = data["ckks"]["modal_spend_usd"]["total"]
+    ckks = receipts + sum(usd for _, usd, _ in MODAL_CKKS_USD)
+    return _esc(
+        f"about ${ledger + ckks:.0f} in all: training and evaluation {render_modal_ledger(data['ledger'])}; encrypted "
+        f"verification ${ckks:.2f}, itemized per report: post-trained receipts ${receipts:.2f}, "
+        + _checked_items(MODAL_CKKS_USD, package_dir)
+    )
+
+
+# Hugging Face Jobs spend, one item per job group; each "$amount" must appear in the report it cites.
+HF_JOBS_USD = [
+    ("smoke", 1.18, "results/halo_native/SUMMARY.md"),
+    ("2,000-step training", 14.67, "results/halo_native/FULL_RUN_REPORT.md"),
+    ("calibration + 3-seed eval + IFEval screen", 8.53, "results/halo_native/FULL_RUN_REPORT.md"),
+    ("two failed starts", 0.02, "results/halo_native/FULL_RUN_REPORT.md"),
+    ("", 0.16, "results/halo_native/FULL_RUN_REPORT.md"),
+    ("base full-polynomial 3-seed eval", 2.43, "results/halo_native/FULL_RUN_REPORT.md"),
+    ("clean-clone Halo 1.3.1 audit", 1.37, "results/final/AUDIT_PREFLIGHT.md"),
+]
+
+
+def render_hf_spend(package_dir: Path) -> str:
+    """The itemized HF Jobs spend and its total; fails if an item's amount is missing from its report."""
+    total = sum(usd for _, usd, _ in HF_JOBS_USD)
+    return _esc(f"${total:.2f}: " + _checked_items(HF_JOBS_USD, package_dir))
 
 
 def render_nebius_spend(nebius: dict[str, Any]) -> str:
@@ -1447,9 +1517,10 @@ def _base_circuit_disclosure(source: dict[str, str], base_p3: dict[str, Any], ba
     def seeds_of(arm: dict[str, Any]) -> str:
         return ("seed " if len(arm["seeds"]) == 1 else "seeds ") + ",".join(map(str, arm["seeds"]))
 
-    text = "; ".join(f"base {listed(cs)} ran {names[src]}" for src, cs in groups.items())
+    text = "; ".join(f"base under the {listed(cs)} circuit{'s' if len(cs) > 1 else ''} ran {names[src]}" for src, cs in groups.items())
     seeds = "" if base_p3["seeds"] == base_p1["seeds"] else (
-        f" Base under P3 ran {seeds_of(base_p3)}, P1 and P2 {seeds_of(base_p1)}."
+        f" Base under the full polynomial circuit ran {seeds_of(base_p3)}, under the partial-polynomial circuits "
+        f"{seeds_of(base_p1)}."
     )
     return text[0].upper() + text[1:] + "." + seeds
 
@@ -1489,7 +1560,7 @@ def resolve_disclosures(
         f"Client side: the {demo['prompt']['public_prefix']}-token public chat-template prefix ({prefix_text!r}) is encrypted "
         "by the client from public state; token embedding, and the final norm and lm_head after decryption, run on the client.",
         f"Per-layer parity: {passed}/{len(layers)} layers pass the per-block rule (max abs or rel L2 below 1e-4) against "
-        f"the PyTorch P3 reference, {under_rel}/{len(layers)} on rel L2 alone. Layer 41 is {floor41['rel_l2']:.2e} rel L2, "
+        f"the PyTorch full-polynomial reference, {under_rel}/{len(layers)} on rel L2 alone. Layer 41 is {floor41['rel_l2']:.2e} rel L2, "
         f"against {floor41['exact028_rel_l2']:.2e} for the exact-arithmetic (fp32) stand-in on "
         "the v1 prototype's fixtures of the same prompt (no stand-in was run for the post-trained weights). The "
         f"decision-level checks lead: the encrypted decode matches {data['ckks']['demo2_8x_h100']['total_match']} on "
@@ -1498,8 +1569,8 @@ def resolve_disclosures(
         "IFEval is a reimplementation without the language-detection check.",
         f"With stock ops the post-trained model trails base on IFEval by {_signed(ifeval['mean_delta'])} ± "
         f"{ifeval['std_delta']:.1f} points on the three evaluation subsamples ({ifeval['gained']} items gained, "
-        f"{ifeval['lost']} lost, two-sided exact sign test p = {ifeval['sign_test_p']:.3f}), more than Halo check #4's "
-        f"3-point allowance. Over all {halo_all['n']} gradable items the gap is {_signed(halo_all['delta_vs_base'])} "
+        f"{ifeval['lost']} lost, two-sided exact sign test p = {ifeval['sign_test_p']:.3f}), more than my internal 3-point threshold for the "
+        f"general regression check. Over all {halo_all['n']} gradable items the gap is {_signed(halo_all['delta_vs_base'])} "
         f"(p = {halo_all['sign_test_p']:.2f}); the v1 prototype's is {_signed(ref_all['delta_vs_base'])} "
         f"(p = {ref_all['sign_test_p']:.2f}).",
         f"Non-finite WikiText windows for the post-trained model: {window_text or 'none'}. A non-finite window makes "
@@ -1596,7 +1667,8 @@ def build_page(
         "WEIGHTS_COMMIT": _short(halo["weights_commit"]),
         "DATASET": f"{_esc(data['manifest']['hf']['repo_id'])} @ {_short(data['manifest']['hf']['revision_sha'])}",
         "HALO_BASE_COMMIT": pin["Halo base_commit"],
-        "ABSTRACT": render_abstract(data, arms, len(layers)),
+        "ABSTRACT": render_abstract(data, arms, len(layers)) + " " + _esc(render_scope(data, demo_rows)),
+        "SCOPE": _esc(render_scope(data, demo_rows)),
         "TEASER": render_teaser(data, arms, demo_rows),
         # Background and model
         "BOOT_MS_SHORT": f"{st['bootstrap_ms_mean']:.1f}",
@@ -1695,8 +1767,8 @@ def build_page(
         "SOURCES": "".join(
             f'<li><code>{_esc(s["path"])}</code> sha256 {s["sha256"][:12]}</li>' for s in sources
         ),
-        "MODAL_LEDGER": render_modal_ledger(data["ledger"]),
-        "CKKS_SPEND": f"${data['ckks']['modal_spend_usd']['total']:.2f}",
+        "HF_SPEND": render_hf_spend(PACKAGE_DIR),
+        "MODAL_SPEND": render_modal_spend(data, PACKAGE_DIR),
         "NEBIUS_SPEND": render_nebius_spend(data["nebius"]),
         "DATA_JSON": json.dumps(bundle, separators=(",", ":"), allow_nan=False).replace("</", "<\\/"),
     }

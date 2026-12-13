@@ -70,7 +70,7 @@ def test_stock_ops_against_base_is_one_sentence_under_the_accuracy_table() -> No
 def test_the_base_p3_abstract_and_disclosure_follow_its_seeds_and_circuit(tmp_path: Path) -> None:
     page, bundle = _build(_copy_receipts(tmp_path))
     assert "to 38.9 ± 1.1 (seeds 0,1,2) under the all-polynomial circuit" in page
-    assert "base P3 ran the post-trained model's calibration." in " ".join(bundle["disclosures"])
+    assert "base under the full polynomial circuit ran the post-trained model's calibration." in " ".join(bundle["disclosures"])
 
     package_dir = _copy_receipts(tmp_path / "seed0")
 
@@ -82,8 +82,11 @@ def test_the_base_p3_abstract_and_disclosure_follow_its_seeds_and_circuit(tmp_pa
     page, bundle = _build(package_dir)
     assert "(seed 0 only)" in page
     disclosure = " ".join(bundle["disclosures"])
-    assert "Base P1, P2 and P3 ran the v1 prototype's circuit files of the same recipe." in disclosure
-    assert "Base under P3 ran seed 0, P1 and P2 seeds 0,1,2." in disclosure
+    assert (
+        "Base under the norms-and-decays partial-polynomial, activations partial-polynomial and full polynomial "
+        "circuits ran the v1 prototype's circuit files of the same recipe."
+    ) in disclosure
+    assert "Base under the full polynomial circuit ran seed 0, under the partial-polynomial circuits seeds 0,1,2." in disclosure
 
 
 def test_latency_rows_follow_the_receipts(tmp_path: Path) -> None:

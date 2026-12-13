@@ -9,8 +9,7 @@
 **Halo base commit:** `f46dfdbb0bd1217101ed308fd449485d0602d01e` (Halo 1.3.1).
 **Paper (HTML):** `writeup/index.html`, rebuilt from the receipts by `python3 competition/fhe_nemotron/writeup/build_dashboard.py`;
 `--fragment PATH` writes the self-contained `<article class="journal-paper">` alone for a blog post. This file is the
-Markdown version of the same paper.
-Public URL: TBD at final publish.
+Markdown version of the same paper. Model and dataset are hosted on Hugging Face Hub.
 
 Every number here comes from a receipt under `competition/fhe_nemotron/results/`, or from Halo's model docs under
 `agent-docs/models/`, named next to it.
@@ -30,9 +29,15 @@ One training run, scored on three evaluation subsamples, reaches composite **67.
 polynomial, **+28.6 ± 1.6** points over the base model on the same items, and keeps 70.6 ± 1.9 with stock ops.
 (`results/halo_native/eval_3seed_halo_native.json`)
 
+The +28.6-point benchmark gain measures plaintext execution of the fixed full-polynomial circuit, calibrated on the
+post-trained model and applied identically to both models (base self-calibration was tested on the partial-polynomial
+stages only). The encrypted verifier establishes 92/92 decision-level parity on one 92-step trajectory (52 prefill + 40
+generated tokens); benchmark-wide encrypted accuracy remains unmeasured.
+
 Encrypted on 8× H100 at an estimated ≤129.7-bit security, one token through all 42 layers takes **6.32 s** (6.49 s
 with the Mamba state refresh amortized), and the decrypted next token and its top-5 order equal the PyTorch reference
-at KL 2.0e-8. On one H100 the same full circuit takes 14.1 s/token. (`results/ckks/halo_native_ckks_summary.json`)
+at KL 2.0e-8. On one H100 the same full circuit takes 14.1 s/token, measured on the v1 prototype's weights.
+(`results/ckks/halo_native_ckks_summary.json`)
 
 A live encrypted decode runs 92 encrypted steps, 52 prefill steps and 40 generation steps, and matches the PyTorch run
 of the same circuit on **92/92 top-1 and 92/92 top-5 order**, across 9 encrypted SSM-state refreshes, at 6.617
@@ -143,21 +148,21 @@ Each layer's intervals are then fitted on the activations it sees with every ear
 Attention becomes a degree-7 exp kernel on first-key-shifted scores, squared 5 times with a division by the row sum
 after each squaring (a degree-31 1/z plus 2 Newton steps) (`results/final/P3_FULL_POLY_PROBE.md`).
 
-These pieces nest into three circuits. The headline results use the full polynomial circuit P3, which leaves no exact
-op. The refresh column is a schema estimate at 11 usable levels per refresh;
+These pieces nest into three circuits. The headline results use the full polynomial circuit, which leaves no exact
+op; the other two are partial-polynomial intermediate checks. The refresh column is a schema estimate at 11 usable levels per refresh;
 [Where the bootstraps go](#deeper-software-and-co-design-optimizations) reconciles it with the verifier's bootstraps.
 
 | Circuit | Polynomial ops | Held exact | CKKS levels | Est. refreshes / token |
 | :-- | :-- | :-- | --: | --: |
-| P1 | 43 block/final norms, 21 Mamba gated norms, 21 Mamba decays | ReLU², SiLU, attention | 689 | 63 |
-| P2 | P1 + ReLU² and SiLU at degree 127 | attention | 955 | 87 |
-| P3 | P2 + the 4 attention softmaxes | none | 1191 | 109 |
+| Partial: norms + decays | 43 block/final norms, 21 Mamba gated norms, 21 Mamba decays | ReLU², SiLU, attention | 689 | 63 |
+| Partial: + activations | the above + ReLU² and SiLU at degree 127 | attention | 955 | 87 |
+| **Full polynomial** | the above + the 4 attention softmaxes | none | 1191 | 109 |
 
 ### 2. Post-training inside Halo (`halo_fhe_distill.py`, `configs/halo_fhe_nemotron4b.yaml`)
 
 I extended Halo in two places and left the rest stock. `FHECircuitDistillationTrainer` subclasses
 `DistributedTeacherDistillationTrainer` and adds variance, range and stability regularizers to its forward-KL loss
-against the frozen base model. A `TrainerCallback` runs the student on the P1 circuit as judged (alpha 1 from step 0,
+against the frozen base model. A `TrainerCallback` runs the student on the norms-and-decays partial-polynomial circuit as judged (alpha 1 from step 0,
 no clamps), alternates those micro-batches with stock-op anchor micro-batches against the same teacher to keep the
 plaintext model close to base, and recalibrates the circuit at steps 501, 1001 and 1501. The run used the stock
 `public.ecr.aws/whitecircle/halo:hopper-1.3.1` image on one H200 through HF Jobs: 2,000 steps × 16 conversations, lr
@@ -166,7 +171,7 @@ plaintext model close to base, and recalibrates the circuit at steps 501, 1001 a
 A v1 custom-loop prototype of the same recipe ran before this one and is kept on the Hub as tag `v1-custom-loop`. The
 Halo run's step 1 reproduces its circuit statistics to every logged digit, and its training curves track within 2%. The
 one difference is that 143 of 16,000 circuit rows went non-finite in the Halo run against 4, almost all before step
-1000. P1, P2 and P3 were then recalibrated downstream of themselves on the final weights (`circuits/p1.json`,
+1000. All three circuits were then recalibrated downstream of themselves on the final weights (`circuits/p1.json`,
 `p2.json`, `p3.json` on the Hub; sha256 `63f330c2`, `970ac916`, `381d9933`).
 
 ### 3. A CKKS verifier for all 42 layers
@@ -222,10 +227,11 @@ Under standard PyTorch ops, the post-trained model stays within 1.5 points of ba
 fresh_eval_v1, while IFEval differs by −2.5 across all 510 gradable items (p = 0.072, two-sided exact sign test) and
 −5.3 ± 3.8 across the three 100-item evaluation subsamples (p = 0.017).
 
-Each circuit costs the post-trained model 3.2 to 3.5 composite points against its own stock ops. Under P2 and P3, 1 of
-64 WikiText windows at seed 2 is non-finite, so those perplexity means are undefined over all three subsamples; P3's
-finite seeds give 14.14 and 14.51. The base rows under P1 and P2 ran the v1 prototype's circuit files of the same
-recipe; base under P3 ran the post-trained model's `circuits/p3.json`.
+Each circuit costs the post-trained model 3.2 to 3.5 composite points against its own stock ops. Under the
+activations partial-polynomial and full polynomial circuits, 1 of 64 WikiText windows at seed 2 is non-finite, so those
+perplexity means are undefined over all three subsamples; the full polynomial circuit's finite seeds give 14.14 and
+14.51. The base rows under the partial-polynomial circuits ran the v1 prototype's circuit files of the same recipe;
+base under the full polynomial circuit ran the post-trained model's `circuits/p3.json`.
 
 ### Encrypted latency (`results/ckks/`)
 
@@ -238,9 +244,9 @@ share a ciphertext. Each cell gives the online figure, then the figure with the 
 | Configuration | Circuit | Weights | Security | Per-user latency (s) | Per-user tok/s | Aggregate tok/s |
 | :-- | :-- | :-- | :-- | --: | --: | --: |
 | Initial naive baseline, 1× H100 | smaller pilot circuit, summed per layer | pilot circuit | HEonGPU sec128 preset | 68.55 / 129.32 | 0.015 / 0.008 | 0.015 / 0.008 |
-| Final optimized, 1× H100 | full polynomial (P3), 42 layers | v1 prototype | ≤129.7 bits | 12.94 / 14.10 | 0.077 / 0.071 | 0.077 / 0.071 |
-| **Final 8× H100, single user** | full polynomial (P3), 42 layers | **Post-trained** | ≤129.7 bits | **6.32 / 6.49** | **0.158 / 0.154** | **0.158 / 0.154** |
-| Final 8× H100, 8 users per ciphertext | full polynomial (P3), 42 layers | v1 prototype | ≤129.7 bits | 15.25 / 16.43 | 0.066 / 0.061 | **0.525 / 0.487** |
+| Final optimized, 1× H100 | full polynomial, 42 layers | v1 prototype | ≤129.7 bits | 12.94 / 14.10 | 0.077 / 0.071 | 0.077 / 0.071 |
+| **Final 8× H100, single user** | full polynomial, 42 layers | **Post-trained** | ≤129.7 bits | **6.32 / 6.49** | **0.158 / 0.154** | **0.158 / 0.154** |
+| Final 8× H100, 8 users per ciphertext | full polynomial, 42 layers | v1 prototype | ≤129.7 bits | 15.25 / 16.43 | 0.066 / 0.061 | **0.525 / 0.487** |
 
 Receipts: `gpu_summary_final.json` (pilot), `receipt_cheddar_l23_l3_1xh100_d8.json.gz` (1× H100),
 `halo_native_ckks_summary.json` (8× H100, single user), `overnight_summary_h100.json` (8 users), all under
@@ -292,7 +298,7 @@ decrypts only layer 41's output and applies the final norm and `lm_head`.
 | Smallest PyTorch top-1 margin | 0.104 (step 40), decrypted correctly |
 
 The plaintext stand-in of the same verifier matched 92/92 first, with max KL 4.8e-8. The decrypted text equals the
-PyTorch P3 chain's and the HF-generate P3 student's word for word.
+PyTorch full-polynomial chain's and the HF-generate full-polynomial student's word for word.
 
 ## What I achieved and what comes next
 
@@ -311,8 +317,8 @@ Mamba group norm; the rest serve activations and attention. (`results/final/NORM
 `results/final/P3_FULL_POLY_PROBE.md`)
 
 **Closing the remaining accuracy gap.** The full polynomial circuit costs the post-trained model 3.2 composite points
-against its own stock ops. A leave-one-exact ablation on the v1 prototype (seed 0) holds one op family exact under P3.
-Holding only the Mamba-2 decay exact closes 71% of the P3-to-stock GSM8K+ARC gap and 72% of the ppl gap; every other
+against its own stock ops. A leave-one-exact ablation on the v1 prototype (seed 0) holds one op family exact under the
+full polynomial circuit. Holding only the Mamba-2 decay exact closes 71% of its GSM8K+ARC gap to stock ops and 72% of the ppl gap; every other
 family closes at most 8% of the GSM8K+ARC gap. (`results/final/P3_GAP_ABLATION.md`) An unclamped degree-15
 `poly_selective` decay (a per-head polynomial in the input-dependent step) fitted to the trained weights recovers 74%
 of the ppl gap but only 45% of GSM8K+ARC, below its pre-registered 50% gate; the pre-registered degree 7 was
@@ -329,7 +335,7 @@ pre-norms. A static norm passes a token's amplitude r through unchanged. ReLU² 
 stream, which compounds layer to layer, and Mamba's `y = C(Bx)` grows with r³ until its group norm. A group norm instead
 feeds `out_proj`, which is linear in r (inferred in the report). Static Mamba group norms survive on 20 of 21 Mamba
 layers (layer 0 stays soft), modeled at 170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and
-−3.6 ARC-C against the v1 prototype under P3 (one evaluation subsample). Not yet run encrypted.
+−3.6 ARC-C against the v1 prototype under the full polynomial circuit (one evaluation subsample). Not yet run encrypted.
 (`results/final/NORMFREE_CODESIGN.md`) Both results point the same way: a longer norm-free co-design run, trained with
 the lower-degree activations in the circuit from the start, would cut multiplicative depth and remove bootstraps
 directly instead of making each one cheaper.
@@ -403,23 +409,23 @@ keys, and verifies that circuit end to end under encryption. Numbers across thes
   and 92/92 top-5 in the encrypted decode, and KL 2.0e-8 on the single token.
 - **IFEval.** IFEval is a reimplementation without the language-detection check. With stock ops the post-trained model
   trails base on IFEval by −5.3 ± 3.8 points on the three evaluation subsamples (5 items gained, 17 lost, two-sided
-  exact sign test p = 0.017), more than Halo check #4's 3-point allowance. Over all 510 gradable items the gap is −2.5
+  exact sign test p = 0.017), more than my internal 3-point threshold for the general regression check. Over all 510 gradable items the gap is −2.5
   (p = 0.07); the v1 prototype's is −1.8 (p = 0.23).
-- **Non-finite window.** Under P2 and P3, 1 of 64 WikiText windows at seed 2 is non-finite for the post-trained model
-  (0 under P1).
-- **Base circuits.** Base under P3 ran the post-trained model's `circuits/p3.json`; base under P1 and P2 ran the v1
-  prototype's circuit files.
+- **Non-finite window.** Under the activations partial-polynomial and full polynomial circuits, 1 of 64 WikiText
+  windows at seed 2 is non-finite for the post-trained model (0 under the norms-and-decays circuit).
+- **Base circuits.** Base under the full polynomial circuit ran the post-trained model's `circuits/p3.json`; base
+  under the partial-polynomial circuits ran the v1 prototype's circuit files.
 - **Scope of the encrypted receipts.** One 26-token prompt for the single token, one 58-token prompt for the encrypted
   decode. The 8-user and 1-GPU rows ran the v1 prototype's weights.
 - **Spend figures** are list price; Modal job costs come from client wall time and are upper bounds.
 
 ## Platforms used
 
-| Platform | What ran there | Spend | Source |
-| :-- | :-- | --: | :-- |
-| **Modal** | Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, every 3-subsample eval of the prototype and base, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this paper, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs | Training and evaluation $99.15 over 144 job launches, estimated from client wall time; encrypted verification itemized per report from `modal billing report`: post-trained receipts $13.78, verifier speed rounds $22.70 and $19.60, encrypted decode $7.61, multi-token decode $4.54, closing verification $4.35 | `results/gate/modal_ledger.jsonl`, `results/ckks/*.md` |
-| **Nebius Token Factory** | Teacher answers for the corpus: 54,479 requests to gpt-oss-120b, Nemotron-3-Super-120B, Nemotron-3-Nano-30B, DeepSeek-V4.1-Flash (24 test requests, no rows kept) and Qwen3-30B-A3B (prompt authoring) | $39.39 of a $42 cap (cached input billed at full price, an upper bound) | `results/data/nebius_receipt.json` |
-| **Hugging Face (Hub, Jobs)** | The post-training run in the stock Halo 1.3.1 image on 1× H200: smoke ($1.18), 2,000-step training ($14.67), calibration + 3-subsample eval + IFEval screen ($8.53), two failed starts ($0.18). Private model and dataset repos until release | $24.56 | `results/halo_native/SUMMARY.md`, `FULL_RUN_REPORT.md` |
+| Platform | What ran there | Why there | Spend | Source |
+| :-- | :-- | :-- | --: | :-- |
+| **Modal** | Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, the prototype's 3-subsample evals and the base model's stock-ops and partial-polynomial evals, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this paper, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs | Fast on-demand 1× and 8× H100 containers for CKKS verification and ablations, billed per second | About $172 in all: training and evaluation $99.15 over 144 job launches, estimated from client wall time; encrypted verification $72.58, itemized per report from `modal billing report`: post-trained receipts $13.78, verifier speed rounds $22.70 and $19.60, encrypted decode $7.61, multi-token decode $4.54, closing verification $4.35 | `results/gate/modal_ledger.jsonl`, `results/ckks/*.md` |
+| **Nebius Token Factory** | Teacher answers for the corpus: 54,479 requests to gpt-oss-120b, Nemotron-3-Super-120B, Nemotron-3-Nano-30B, DeepSeek-V4.1-Flash (24 test requests, no rows kept) and Qwen3-30B-A3B (prompt authoring) | High-throughput open-weight teacher synthesis | $39.39 of a $42 cap (cached input billed at full price, an upper bound) | `results/data/nebius_receipt.json` |
+| **Hugging Face (Hub, Jobs)** | The post-training run, its calibration and 3-subsample evals, the base model's full-polynomial 3-subsample eval and the clean-clone audit, in the stock Halo 1.3.1 image on 1× H200: smoke ($1.18), 2,000-step training ($14.67), calibration + 3-subsample eval + IFEval screen ($8.53), two failed starts ($0.18), base full-polynomial 3-seed eval ($2.43), clean-clone Halo 1.3.1 audit ($1.37). Model and dataset hosted on Hugging Face Hub | Native Halo 1.3.1 H200 training jobs, and public model and dataset hosting | $28.36 | `results/halo_native/SUMMARY.md`, `FULL_RUN_REPORT.md`, `results/final/AUDIT_PREFLIGHT.md` |
 
 ## Reproduce
 
@@ -429,10 +435,10 @@ Inside the Halo 1.3.1 image (`whitehalo shell -- <command>`), from a checkout of
 G=competition/fhe_nemotron
 REV=3d9fb7e8e820020c27c9c151d4630aab616914b6   # mbdalpha/nemotron-3-nano-4b-fhe, post-trained weights + circuits
 
-# The headline eval: P3 at seed 0 (repeat with --seed 1 and 2; --mode both adds stock ops)
-P3=$(python -c "from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='$REV'))")
+# The headline eval: the full polynomial circuit at seed 0 (repeat with --seed 1 and 2; --mode both adds stock ops)
+CIRCUIT=$(python -c "from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='$REV'))")
 FHE_FUSED_CHEBYSHEV=1 python $G/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-fhe --revision $REV \
-  --seed 0 --mode fhe --fhe-config "$P3" --out /tmp/fhe_nemotron_eval/p3_s0.json
+  --seed 0 --mode fhe --fhe-config "$CIRCUIT" --out /tmp/fhe_nemotron_eval/p3_s0.json
 
 # The training run (1x H200, about 2.9 h)
 python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron4b.yaml
@@ -451,5 +457,9 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the <articl
 - Replay data: `HuggingFaceTB/smoltalk2` (SFT `*_no_think` splits), `HuggingFaceFW/fineweb-edu` (`sample-10BT`),
   `HuggingFaceFW/fineweb-2`, `wikimedia/wikipedia` (`20231101.en`), `Salesforce/wikitext` (`wikitext-103-raw-v1`, train).
 - Eval data: `openai/gsm8k` @ `740312ad`, `allenai/ai2_arc` (ARC-Challenge) @ `210d026f`, IFEval, `Salesforce/wikitext`
-  test @ `b08601e0`, and my pre-registered `fresh_eval_v1` (`eval_data_prereg/`).
-- Code: Cheddar `ddca3f3c` (MIT) with my verifier adapter, HEonGPU `62fa9b92`, lattice-estimator `67e4e7d7`.
+  test @ `b08601e0`, and my pre-registered `fresh_eval_v1` (`eval_data_prereg/`). IFEval is `google/IFEval` @
+  `966cd895`, with the strict checks reimplemented without language detection.
+- Pilot, calibration and held-out chat data: `HuggingFaceH4/ultrachat_200k` (MIT), also the source of the encrypted
+  prompts; `openai/gsm8k` and `allenai/ai2_arc` train splits for pilots and calibration.
+- Code: Cheddar `ddca3f3c` (MIT) with my verifier adapter, HEonGPU `62fa9b92`, lattice-estimator `67e4e7d7`, Halo
+  `f46dfdbb` (Halo 1.3.1).
