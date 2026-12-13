@@ -302,6 +302,12 @@ body { margin: 0; background: #fbfaf6; }
 
 <section id="introduction">
   <h2><span class="secno" data-src="-">1</span>Introduction</h2>
+  <p>Running a language model under homomorphic encryption lets a client query a remote model without the host ever
+  seeing the prompt or the reply. That enables private cloud inference in fields where plaintext data cannot leave
+  a boundary (clinical records, legal discovery, regulated finance, and proprietary code), backed by lattice cryptography
+  rather than a provider's privacy policy or hardware enclave. It also opens the door to distributed inference across
+  untrusted compute nodes, where layers or requests can be farmed out to third-party or decentralized GPUs without
+  trusting any node operator with the user's data.</p>
   <p>CKKS computes additions and multiplications on encrypted vectors. A language model runs under it only if every
   nonlinear op is a fixed polynomial of bounded degree on a bounded interval: the norms, the activations, the Mamba-2
   decays and the attention softmax. Substituting such polynomials into a stock model collapses its accuracy. Most
