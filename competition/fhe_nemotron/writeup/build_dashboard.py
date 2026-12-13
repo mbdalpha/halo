@@ -478,7 +478,7 @@ def render_candidates_table(data: dict[str, Any], layers: list[dict[str, Any]], 
         raise ValueError("candidate model facts without a doc:\n  " + "\n  ".join(problems))
     counts = Counter(r["type"] for r in layers)
     rows = [
-        '<tr class="lead"><td>Nemotron-3-Nano-4B (this paper)</td><td>receipts</td>'
+        '<tr class="lead"><td>Nemotron-3-Nano-4B (this project)</td><td>receipts</td>'
         f"<td>{len(layers)} layers: {counts['mamba']} Mamba-2, {counts['mlp']} MLP, {counts['attention']} NoPE attention</td>"
         f"<td>ungated ReLU², hidden {hidden:,}</td><td>dense</td></tr>"
     ]

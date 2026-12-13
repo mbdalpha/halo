@@ -7,9 +7,9 @@
 `halo-native` @ `261af3bc`; weights commit `1a9985b6`).
 **Distillation corpus:** `mbdalpha/nemotron-4b-fhe-distill` (data at `b55c8ee8b92937ddf5533fd90e77efc7f3699095`).
 **Halo base commit:** `f46dfdbb0bd1217101ed308fd449485d0602d01e` (Halo 1.3.1).
-**Paper (HTML):** `writeup/index.html`, rebuilt from the receipts by `python3 competition/fhe_nemotron/writeup/build_dashboard.py`;
+**Writeup (HTML):** `writeup/index.html`, rebuilt from the receipts by `python3 competition/fhe_nemotron/writeup/build_dashboard.py`;
 `--fragment PATH` writes the self-contained `<article class="journal-paper">` alone for a blog post. This file is the
-Markdown version of the same paper. Model and dataset are hosted on Hugging Face Hub.
+Markdown version of the same writeup. Model and dataset are hosted on Hugging Face Hub.
 
 Every number here comes from a receipt under `competition/fhe_nemotron/results/`, or from Halo's model docs under
 `agent-docs/models/`, named next to it.
@@ -46,7 +46,7 @@ In total, it travels 260 km." (`results/ckks/receipt_cheddar_halo_demo2_8xh100_d
 
 ## Introduction
 
-Most encrypted-inference work takes the model as given and makes the cryptography faster. This paper changes the
+Most encrypted-inference work takes the model as given and makes the cryptography faster. This project changes the
 weights instead. I post-train Nemotron-3-Nano-4B inside Halo so that it stays accurate when every one of its 42 layers
 runs as the polynomial circuit CKKS evaluates, then run that circuit encrypted on H100s and check each decrypted output
 against the PyTorch run of the same circuit. The method section builds the circuit, trains the model into it by
@@ -97,7 +97,7 @@ branch.
 
 | Model | Source | Token mixing | MLP | Expert FFNs per token: plaintext → oblivious |
 | :-- | :-- | :-- | :-- | :-- |
-| **Nemotron-3-Nano-4B (this paper)** | receipts | 42 layers: 21 Mamba-2, 17 MLP, 4 NoPE attention | ungated ReLU², hidden 3,136 | dense |
+| **Nemotron-3-Nano-4B (this project)** | receipts | 42 layers: 21 Mamba-2, 17 MLP, 4 NoPE attention | ungated ReLU², hidden 3,136 | dense |
 | Nemotron 3.5 Lightning 30B-A3B | `nemotron-h.md` | 52 layers: 23 Mamba-2, 23 MoE, 6 attention | gateless experts + 1 shared, hidden 2688 | 6 of 128 → all 128 (21×) |
 | Nemotron 3.5 Super VL 120B-A12B | `nemotron-h.md` | 88 layers: 40 Mamba-2, 40 MoE, 8 attention | gateless experts + 1 shared, hidden 4096 | 22 of 512 → all 512 (23×) |
 | GPT-OSS-20B | `gpt-oss.md` | attention with sinks, RoPE | clamped SwiGLU experts (2 per rank at EP=16) | top-k of 32 → all 32 |
@@ -120,7 +120,7 @@ models, whose Mamba-2 layers would otherwise suit CKKS.
 The dense models avoid routing but attend in every layer. Ministral 3 8B, Gemma 4 E2B / E4B and Muse Glimmer 30B
 evaluate a softmax in each decoder layer over a key-value cache that grows with the context, so the encrypted work per
 token grows with its position, and most of their layers rotate queries and keys by position-dependent RoPE angles. Muse
-Glimmer, for instance, has 52 attention layers. In this paper's circuit, making just the 4 attention softmaxes
+Glimmer, for instance, has 52 attention layers. In this project's circuit, making just the 4 attention softmaxes
 polynomial costs 236 more levels and 22 more refreshes per token (`results/final/SUMMARY.md`). Their gated MLPs
 (SwiGLU, GeGLU) also need a second up-projection and one more ciphertext product per layer than an ungated activation.
 
@@ -392,7 +392,7 @@ runtime that reports BERT-Base and the first Llama-3-8B prefill under FHE. Odin
 (Yu et al., IEEE S&P 2027, [arXiv:2602.11470](https://arxiv.org/abs/2602.11470)) packs a growing KV cache for encrypted
 decoding. They evaluate a frozen model's nonlinearities with whatever approximations it tolerates.
 
-This paper's contribution is narrower than either line: it post-trains a 4B hybrid Mamba-2/attention decoder so that
+This project's contribution is narrower than either line: it post-trains a 4B hybrid Mamba-2/attention decoder so that
 all 42 of its 42 layers run as one all-polynomial CKKS circuit, keeps the stock Nemotron architecture and state-dict
 keys, and verifies that circuit end to end under encryption. Numbers across these papers are not comparable to these
 (models, phases, GPUs and parameters differ), and the approaches compose.
@@ -423,7 +423,7 @@ keys, and verifies that circuit end to end under encryption. Numbers across thes
 
 | Platform | What ran there | Why there | Spend | Source |
 | :-- | :-- | :-- | --: | :-- |
-| **Modal** | Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, the prototype's 3-subsample evals and the base model's stock-ops and partial-polynomial evals, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this paper, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs | Fast on-demand 1× and 8× H100 containers for CKKS verification and ablations, billed per second | About $172 in all: training and evaluation $99.15 over 144 job launches, estimated from client wall time; encrypted verification $72.58, itemized per report from `modal billing report`: post-trained receipts $13.78, verifier speed rounds $22.70 and $19.60, encrypted decode $7.61, multi-token decode $4.54, closing verification $4.35 | `results/gate/modal_ledger.jsonl`, `results/ckks/*.md` |
+| **Modal** | Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, the prototype's 3-subsample evals and the base model's stock-ops and partial-polynomial evals, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this project, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs | Fast on-demand 1× and 8× H100 containers for CKKS verification and ablations, billed per second | About $172 in all: training and evaluation $99.15 over 144 job launches, estimated from client wall time; encrypted verification $72.58, itemized per report from `modal billing report`: post-trained receipts $13.78, verifier speed rounds $22.70 and $19.60, encrypted decode $7.61, multi-token decode $4.54, closing verification $4.35 | `results/gate/modal_ledger.jsonl`, `results/ckks/*.md` |
 | **Nebius Token Factory** | Teacher answers for the corpus: 54,479 requests to gpt-oss-120b, Nemotron-3-Super-120B, Nemotron-3-Nano-30B, DeepSeek-V4.1-Flash (24 test requests, no rows kept) and Qwen3-30B-A3B (prompt authoring) | High-throughput open-weight teacher synthesis | $39.39 of a $42 cap (cached input billed at full price, an upper bound) | `results/data/nebius_receipt.json` |
 | **Hugging Face (Hub, Jobs)** | The post-training run, its calibration and 3-subsample evals, the base model's full-polynomial 3-subsample eval and the clean-clone audit, in the stock Halo 1.3.1 image on 1× H200: smoke ($1.18), 2,000-step training ($14.67), calibration + 3-subsample eval + IFEval screen ($8.53), two failed starts ($0.18), base full-polynomial 3-seed eval ($2.43), clean-clone Halo 1.3.1 audit ($1.37). Model and dataset hosted on Hugging Face Hub | Native Halo 1.3.1 H200 training jobs, and public model and dataset hosting | $28.36 | `results/halo_native/SUMMARY.md`, `FULL_RUN_REPORT.md`, `results/final/AUDIT_PREFLIGHT.md` |
 
@@ -444,9 +444,9 @@ FHE_FUSED_CHEBYSHEV=1 python $G/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-
 python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron4b.yaml
 
 # Encrypted receipts (Modal, 8x H100): plans and commands in results/ckks/HALO_NATIVE_CKKS_H100.md
-# This paper
-python3 $G/writeup/build_dashboard.py                              # index.html
-python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the <article> only, for a blog
+# This writeup
+python3 $G/writeup/build_dashboard.py                                # index.html
+python3 $G/writeup/build_dashboard.py --fragment /tmp/writeup.html   # the <article> only, for a blog
 ```
 
 ## Third-party models, datasets and code

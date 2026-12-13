@@ -273,7 +273,7 @@ body { margin: 0; background: #fbfaf6; }
     <dt>Post-trained model</dt><dd><code>{{MODEL_ID}}</code>, branch <code>{{HALO_BRANCH}}</code> @ <code>{{CIRCUITS_COMMIT}}</code> (weights commit <code>{{WEIGHTS_COMMIT}}</code>)</dd>
     <dt>Dataset</dt><dd><code>{{DATASET}}</code></dd>
     <dt>Halo base</dt><dd><code>{{HALO_BASE_COMMIT}}</code> <span data-src="-">(Halo 1.3.1)</span></dd>
-    <dt>Code</dt><dd><code>competition/fhe_nemotron/</code> in the submission's Halo fork; this page is rebuilt from its receipts by <code>writeup/build_dashboard.py</code></dd>
+    <dt>Code</dt><dd><code>competition/fhe_nemotron/</code> in the submission's Halo fork</dd>
   </dl>
   {{TEASER}}
   <div class="jp-abstract">
@@ -306,7 +306,7 @@ body { margin: 0; background: #fbfaf6; }
   <p>CKKS computes additions and multiplications on encrypted vectors. A language model runs under it only if every
   nonlinear op is a fixed polynomial of bounded degree on a bounded interval: the norms, the activations, the Mamba-2
   decays and the attention softmax. Substituting such polynomials into a stock model collapses its accuracy. Most
-  encrypted-inference work takes the model as given and makes the cryptography faster. This paper changes the weights
+  encrypted-inference work takes the model as given and makes the cryptography faster. This project changes the weights
   instead.</p>
   <p>I post-train Nemotron-3-Nano-4B inside Halo so that it stays accurate when every one of its {{N_LAYERS}} layers runs
   as the polynomial circuit CKKS evaluates, then run that circuit encrypted on H100s and check each decrypted output
@@ -322,11 +322,11 @@ body { margin: 0; background: #fbfaf6; }
   output of the last layer, which it decrypts before applying the final norm and <code>lm_head</code>. The server holds
   the weights in plaintext and evaluates all {{N_LAYERS}} layers on ciphertexts; it is assumed honest-but-curious and
   learns the prompt's length and the timing, not its content or the answer. The weights are not hidden from the
-  server, and the client encrypts a short public chat-template prefix from public state. The receipts in this paper are
+  server, and the client encrypts a short public chat-template prefix from public state. The receipts in this writeup are
   verification runs: the secret key sits in the same process so every step can be checked against PyTorch, and Cheddar
   draws test-only randomness. Security is a lattice-estimator figure for the parameter set (≤{{SEC_MAIN_BITS}} bits,
   <a class="xref" href="#tab-security">Table 11</a>), not a deployment audit.</p>
-  <p>Every number in this paper is read from a receipt under <code>competition/fhe_nemotron/results/</code>, or from
+  <p>Every number in this writeup is read from a receipt under <code>competition/fhe_nemotron/results/</code>, or from
   Halo's model docs under <code>agent-docs/models/</code>, when the page is built. The receipt files and their hashes
   are listed in <a class="xref" href="#reproduce">Section 9</a>.</p>
 </section>
@@ -379,7 +379,7 @@ body { margin: 0; background: #fbfaf6; }
   dense models avoid routing but attend in every layer. Ministral 3 8B, Gemma 4 E2B / E4B and Muse Glimmer 30B evaluate
   a softmax in each decoder layer over a key-value cache that grows with the context, so the encrypted work per token
   grows with its position, and most of their layers rotate queries and keys by position-dependent RoPE angles. Muse
-  Glimmer, for instance, has 52 attention layers. In this paper's circuit, making just the 4 attention softmaxes
+  Glimmer, for instance, has 52 attention layers. In this project's circuit, making just the 4 attention softmaxes
   polynomial costs 236 more levels and 22 more refreshes per token. Their gated MLPs (SwiGLU, GeGLU) also need a
   second up-projection and one more ciphertext product per layer than an ungated activation.</p>
   <p>Nemotron-3-Nano-4B avoids all three costs. Its {{N_MAMBA}} Mamba-2 layers decode by a linear recurrence,
@@ -691,7 +691,7 @@ body { margin: 0; background: #fbfaf6; }
   prefill under FHE. Odin [<a class="xref" href="#ref-odin">3</a>] is an open-source GPU CKKS pipeline for
   Llama-3-8B, and Cachemir [<a class="xref" href="#ref-cachemir">4</a>] packs a growing KV cache for encrypted
   decoding. They evaluate a frozen model's nonlinearities with whatever approximations it tolerates.</p>
-  <p>This paper's contribution is narrower than either line: it post-trains a 4B hybrid Mamba-2/attention decoder so
+  <p>This project's contribution is narrower than either line: it post-trains a 4B hybrid Mamba-2/attention decoder so
   that all {{N_LAYERS}} of its {{N_LAYERS}} layers run as one all-polynomial CKKS circuit, keeps the stock Nemotron
   architecture and state-dict keys, and verifies that circuit end to end under encryption. Numbers across these papers
   are not comparable to these (models, phases, GPUs and parameters differ), and the approaches compose.</p>
@@ -722,9 +722,9 @@ FHE_FUSED_CHEBYSHEV=1 python $G/eval_fhe.py --model mbdalpha/nemotron-3-nano-4b-
 python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron4b.yaml
 
 # Encrypted receipts (Modal, 8x H100): plans and commands in results/ckks/HALO_NATIVE_CKKS_H100.md
-# This paper
-python3 $G/writeup/build_dashboard.py                              # index.html
-python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the &lt;article&gt; only, for a blog</code></pre>
+# This writeup
+python3 $G/writeup/build_dashboard.py                                # index.html
+python3 $G/writeup/build_dashboard.py --fragment /tmp/writeup.html   # the &lt;article&gt; only, for a blog</code></pre>
   <figure class="jp-table" id="tab-pins">
     <figcaption><span class="fig-label" data-src="-">Table 12.</span>Pinned models, data, circuits and code.</figcaption>
     <div class="scroll">{{PINS_TABLE}}</div>
@@ -741,7 +741,7 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/paper.html   # the &lt;art
     <div class="scroll"><table>
       <thead><tr><th>Platform</th><th>What ran there</th><th>Why there</th><th>Spend</th><th>Source</th></tr></thead>
       <tbody>
-        <tr data-src="results/gate/modal_ledger.jsonl results/ckks/overnight_summary_h100.json results/ckks/OVERNIGHT_SPEED_H100.md results/ckks/TURBO_H100.md results/ckks/DEMO_V2_H100.md results/ckks/MULTITOKEN_DEMO_H100.md results/ckks/FINAL_PUSH_PHASE1.md"><td><strong>Modal</strong></td><td>Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, the prototype's 3-subsample evals and the base model's stock-ops and partial-polynomial evals, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this paper, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs</td><td>Fast on-demand 1× and 8× H100 containers for CKKS verification and ablations, billed per second</td><td>{{MODAL_SPEND}}</td><td><code>results/gate/modal_ledger.jsonl</code>, <code>results/ckks/*.md</code></td></tr>
+        <tr data-src="results/gate/modal_ledger.jsonl results/ckks/overnight_summary_h100.json results/ckks/OVERNIGHT_SPEED_H100.md results/ckks/TURBO_H100.md results/ckks/DEMO_V2_H100.md results/ckks/MULTITOKEN_DEMO_H100.md results/ckks/FINAL_PUSH_PHASE1.md"><td><strong>Modal</strong></td><td>Training and evaluation: gate experiments, the v1 custom-loop prototype's training run, the prototype's 3-subsample evals and the base model's stock-ops and partial-polynomial evals, IFEval recovery and ablations, one GPU container at a time. Encrypted verification: every CKKS receipt in this project, from the 1× H100 pilot to the 8× H100 single-user, 8-user and encrypted-decode runs</td><td>Fast on-demand 1× and 8× H100 containers for CKKS verification and ablations, billed per second</td><td>{{MODAL_SPEND}}</td><td><code>results/gate/modal_ledger.jsonl</code>, <code>results/ckks/*.md</code></td></tr>
         <tr><td><strong>Nebius Token Factory</strong></td><td>Teacher answers for the corpus, and prompt authoring</td><td>High-throughput open-weight teacher synthesis</td><td>{{NEBIUS_SPEND}}</td><td><code>results/data/nebius_receipt.json</code></td></tr>
         <tr data-src="results/halo_native/SUMMARY.md results/halo_native/FULL_RUN_REPORT.md results/final/AUDIT_PREFLIGHT.md"><td><strong>Hugging Face (Hub, Jobs)</strong></td><td>The post-training run, its calibration and 3-subsample evals, the base model's full-polynomial 3-subsample eval and the clean-clone audit, in the stock Halo 1.3.1 image on 1× H200; model and dataset hosted on Hugging Face Hub</td><td>Native Halo 1.3.1 H200 training jobs, and public model and dataset hosting</td><td>{{HF_SPEND}}</td><td><code>results/halo_native/</code>, <code>results/final/AUDIT_PREFLIGHT.md</code></td></tr>
       </tbody>
