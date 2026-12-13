@@ -314,7 +314,7 @@ body { margin: 0; background: #fbfaf6; }
   norms, downstream calibration, high-degree activations and a polynomial attention softmax.
   <a class="xref" href="#training">Section 4.2</a> trains the model into it by extending Halo's distillation trainer.
   <a class="xref" href="#verifier">Section 4.3</a> describes the CKKS verifier that runs all 42 layers
-  encrypted, and <a class="xref" href="#demo">Section 5.5</a> decodes a full answer under encryption. <a class="xref"
+  encrypted, and <a class="xref" href="#demo">Section 5.4</a> decodes a full answer under encryption. <a class="xref"
   href="#next">Section 6</a> sums up what this achieves and what comes next, including the experiments that fell short:
   a failed attempt to remove norms and a decay polynomial that missed its pre-registered gate.</p>
   <h3 id="threat"><span class="secno" data-src="-">1.1</span>Threat model</h3>
@@ -334,7 +334,7 @@ body { margin: 0; background: #fbfaf6; }
 <section id="background">
   <h2><span class="secno" data-src="-">2</span>Why a stock LLM breaks under CKKS</h2>
   <p>A CKKS circuit has a fixed depth budget. Each ciphertext multiplication uses one level, and when the levels run out
-  a bootstrap (17.3 ms each on Cheddar on an H100, <a class="xref" href="#time">Section 5.4</a>) refreshes
+  a bootstrap (17.3 ms each on Cheddar on an H100, <a class="xref" href="#next-codesign">Section 6.1</a>) refreshes
   the ciphertext. Every nonlinear op must therefore become a polynomial of bounded degree on a bounded interval, and two
   failures follow from that.</p>
   <p data-src="results/gate/reports/gate-v2/SUMMARY.md results/gate/reports/gate-p2/SUMMARY.md">The first is that a
@@ -438,7 +438,7 @@ body { margin: 0; background: #fbfaf6; }
   <p data-src="results/ckks/halo_native_ckks_summary.json">Together they bring one token through all 42 full-polynomial layers to 14.1 s on one H100 (measured on the v1 prototype's weights) and
   6.32 s on 8× H100 (6.49 s with the state refresh amortized). An early single-H100 pilot on HEonGPU
   (<code>62fa9b92</code>) took 129.3 s for a smaller circuit. An end-to-end 92-step encrypted decode
-  matches PyTorch on top-1 and on top-5 order at every step (<a class="xref" href="#demo">Section 5.5</a>). The
+  matches PyTorch on top-1 and on top-5 order at every step (<a class="xref" href="#demo">Section 5.4</a>). The
   receipt for each optimization is under <code>results/ckks/</code>.</p>
 
   <h3 id="corpus"><span class="secno" data-src="-">4.4</span>A clean distillation corpus</h3>
@@ -894,7 +894,7 @@ GPU 0 0.082 s, 2 bootstraps</title><rect class="hit" x="721.0" y="20" width="14"
   <h4>Packing and parallelism</h4>
   <p data-src="results/ckks/halo_native_ckks_summary.json">Two engineering steps need no change to the model. Tighter slot packing would put more of each ciphertext's
   32,768 slots to work per user, and distributing the bootstraps across GPUs would relieve GPU 0, which today runs
-  every one of them (<a class="xref" href="#time">Section 5.4</a>). <span data-src="results/ckks/log35_probe_summary.json">A
+  every one of them (<a class="xref" href="#next-codesign">Section 6.1</a>). <span data-src="results/ckks/log35_probe_summary.json">A
   <code>log Δ = 35</code> chain would also free levels; it estimates at 139.5 bits on the main key, but its precision
   was not measured, so every receipt stays on <code>log Δ = 40</code>.</span></p>
 

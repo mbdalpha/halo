@@ -104,24 +104,17 @@ def test_latency_rows_follow_the_receipts(tmp_path: Path) -> None:
     assert "4.32 s on 8× H100 (4.50 s with the state refresh amortized)" in page
 
 
-def test_the_latency_table_is_four_endpoints_with_per_user_and_aggregate_throughput() -> None:
+def test_the_latency_table_is_three_single_user_endpoints() -> None:
     page, bundle = _build(build_dashboard.PACKAGE_DIR)
-    data, _ = build_dashboard.load_receipts(build_dashboard.PACKAGE_DIR)
-    batched = data["speed"]["batched"]["overnight_8x_h100_b8_d8"]
     rows = {r["key"]: r for r in bundle["latency"]}
     table = page[page.index('id="tab-latency"') :]
     table = table[: table.index("</table>")]
 
-    assert list(rows) == ["day1", "l3_1x", "halo_8x", "b8_8x"]
-    assert table.count("<tr") == 5 and "HEonGPU</td>" not in table
-    for header in ("Per-user latency (s)", "Per-user tok/s", "Aggregate tok/s"):
+    assert list(rows) == ["day1", "l3_1x", "halo_8x"]
+    assert table.count("<tr") == 4 and "HEonGPU</td>" not in table
+    for header in ("Latency (s)", "Throughput (tok/s)"):
         assert header in table
-    batch = rows["b8_8x"]
-    assert batch["online_s"] == batched["online_s_per_batch"]
-    assert batch["agg_tok_s_online"] == pytest.approx(batched["tok_per_s_aggregate"])
-    assert batch["agg_tok_s"] == pytest.approx(batched["tok_per_s_aggregate_with_refresh"])
-    assert batch["amortized_online_s"] == pytest.approx(batched["s_per_token_amortized"])
-    for cells in ("129.32", "12.94 / 14.10", "6.32 / 6.49", "0.158 / 0.154", "15.25 / 16.43", "0.066 / 0.061", "0.525 / 0.487"):
+    for cells in ("129.32", "12.94 / 14.10", "6.32 / 6.49", "0.158 / 0.154"):
         assert cells in table
 
 
