@@ -18,7 +18,7 @@ Every number here comes from a receipt under `competition/fhe_nemotron/results/`
 
 I post-trained Nemotron-3-Nano-4B inside Halo so that all 42 of its layers run end to end under CKKS homomorphic
 encryption: one training run lifts composite accuracy under the all-polynomial circuit from 38.9 to 67.5 (+28.6
-points), one token through all 42 layers takes 6.32 s on 8× H100 (6.49 s with the Mamba state refresh), and a live
+points), one token through all 42 layers takes 6.32 s on 8× H100 (6.49 s with the Mamba state refresh), and an end-to-end
 92-step encrypted decode matches the plaintext run of the same circuit at 92/92 on top-1. A stock language model cannot
 do this, because CKKS evaluates only additions and multiplications, so every nonlinear op must become a fixed
 polynomial. Substituting polynomials for Nemotron-3-Nano-4B's norms, activations, Mamba-2 decays and attention
@@ -39,7 +39,7 @@ with the Mamba state refresh amortized), and the decrypted next token and its to
 at KL 2.0e-8. On one H100 the same full circuit takes 14.1 s/token, measured on the v1 prototype's weights.
 (`results/ckks/halo_native_ckks_summary.json`)
 
-A live encrypted decode runs 92 encrypted steps, 52 prefill steps and 40 generation steps, and matches the PyTorch run
+An end-to-end encrypted decode runs 92 encrypted steps, 52 prefill steps and 40 generation steps, and matches the PyTorch run
 of the same circuit on **92/92 top-1 and 92/92 top-5 order**, across 9 encrypted SSM-state refreshes, at 6.617
 s/token. The decrypted answer is "The train travels 180 km in the first 3 hours. It travels 80 km in the next 2 hours.
 In total, it travels 260 km." (`results/ckks/receipt_cheddar_halo_demo2_8xh100_d8.json.gz`)
@@ -185,7 +185,7 @@ refreshed under encryption across decode steps from ranges set on calibration pr
 
 Together they bring one token through all 42 full-polynomial layers to 14.1 s on one H100 (measured on the v1
 prototype's weights) and 6.32 s on 8× H100 (6.49 s with the state refresh amortized). An early single-H100 pilot on
-HEonGPU (`62fa9b92`) took 129.3 s for a smaller circuit. A live 92-step encrypted decode matches PyTorch on top-1 and on
+HEonGPU (`62fa9b92`) took 129.3 s for a smaller circuit. An end-to-end 92-step encrypted decode matches PyTorch on top-1 and on
 top-5 order at every step. The receipt for each optimization is under `results/ckks/`.
 
 ### 4. A clean distillation corpus (`results/data/`)
@@ -274,7 +274,7 @@ grows to a max abs of 631. On the v1 prototype's fixtures the exact-arithmetic s
 layers 39-41, so the final error is set by the float32 reference and the polynomials, not by CKKS noise. No
 exact-arithmetic stand-in was run for the post-trained weights.
 
-### A live encrypted answer (`receipt_cheddar_halo_demo2_8xh100_d8.json.gz`)
+### An end-to-end encrypted answer (`receipt_cheddar_halo_demo2_8xh100_d8.json.gz`)
 
 Prompt: "A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel
 in total? Answer in two short sentences." It was picked by a rule fixed before the run and is not in the calibration

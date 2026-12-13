@@ -1216,7 +1216,7 @@ def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], layers: in
         f"all-polynomial circuit from {_fmt(base_p3['mean'][metric])} to {_fmt(p3['mean'][metric])} "
         f"({_signed(paired['mean_delta'])} points), one token through all {st['layers']} layers takes "
         f"{st['warm_s_per_token']:.2f} s on {st['gpus']}× H100 ({st['warm_s_per_token_with_refresh']:.2f} s with the "
-        f"Mamba state refresh), and a live {demo['steps']}-step encrypted decode matches the plaintext run of the same "
+        f"Mamba state refresh), and an end-to-end {demo['steps']}-step encrypted decode matches the plaintext run of the same "
         f"circuit at {demo['total_match']} on top-1. A stock language model cannot do this, because CKKS evaluates only "
         "additions and multiplications, so every nonlinear op must become a fixed polynomial. Substituting such "
         f"polynomials into the base model drops its composite accuracy from "
@@ -1229,7 +1229,7 @@ def render_abstract(data: dict[str, Any], arms: list[dict[str, Any]], layers: in
         "over the base model on the same items, and keeps "
         f"{_pm(stock['mean'][metric], stock['std'][metric])} with stock ops. The encrypted runs use an estimated "
         f"≤{_security_bits(data['sec_main']):.1f}-bit security, and the single token's decrypted top-5 {top5} at KL "
-        f"{_sci(nt['kl_pytorch_to_decrypted'])}. The live decode also matches on top-5 order at "
+        f"{_sci(nt['kl_pytorch_to_decrypted'])}. The full encrypted decode also matches on top-5 order at "
         f"{demo['top5_same_order']}."
     )
 
@@ -1282,7 +1282,7 @@ def render_teaser(data: dict[str, Any], arms: list[dict[str, Any]], rows: list[d
     preview = (
         f'<p class="jp-preview"><i>Encrypted decode preview:</i> “{_esc(answer)}” <span>({prefill} encrypted prefill '
         f"+ {len(rows) - prefill} encrypted generation steps, {_esc(demo['total_match'])} exact match. "
-        '<a class="xref" href="#fig-transcript">Jump to live transcript ↓</a>)</span></p>'
+        '<a class="xref" href="#fig-transcript">Jump to full transcript ↓</a>)</span></p>'
     )
     return f'<div class="jp-teaser" aria-label="Key results"><div class="jp-stats">{stats}</div>{preview}</div>'
 

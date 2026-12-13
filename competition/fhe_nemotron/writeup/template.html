@@ -451,7 +451,7 @@ body { margin: 0; background: #fbfaf6; }
   GPUs, with the SSM state refreshed under encryption across decode steps from ranges set on calibration prompts.</p>
   <p data-src="results/ckks/halo_native_ckks_summary.json">Together they bring one token through all {{N_LAYERS}} full-polynomial layers to {{LAT_1X}} s on one H100 (measured on the v1 prototype's weights) and
   {{LAT_8X_ONLINE}} s on 8× H100 ({{LAT_8X}} s with the state refresh amortized). An early single-H100 pilot on HEonGPU
-  (<code>{{HEONGPU_COMMIT}}</code>) took {{LAT_PILOT}} s for a smaller circuit. A live {{DEMO_STEPS}}-step encrypted decode
+  (<code>{{HEONGPU_COMMIT}}</code>) took {{LAT_PILOT}} s for a smaller circuit. An end-to-end {{DEMO_STEPS}}-step encrypted decode
   matches PyTorch on top-1 and on top-5 order at every step (<a class="xref" href="#demo">Section 5.5</a>). The
   receipt for each optimization is under <code>results/ckks/</code>.</p>
 
@@ -563,7 +563,7 @@ body { margin: 0; background: #fbfaf6; }
     <div class="scroll">{{BOOTS_TABLE}}</div>
   </figure>
 
-  <h3 id="demo"><span class="secno" data-src="-">5.5</span>A live encrypted answer</h3>
+  <h3 id="demo"><span class="secno" data-src="-">5.5</span>An end-to-end encrypted answer</h3>
   <p>{{DEMO_INTRO}} The client decrypts only layer {{LAST_LAYER}}'s output and applies the final norm and <code>lm_head</code>.
   Each step's decrypted next token is checked against the PyTorch run of the same circuit.</p>
   <figure id="fig-transcript">
