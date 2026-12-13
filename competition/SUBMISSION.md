@@ -55,9 +55,19 @@ the base model or ours at any seed with the same P3 circuit.
 
 ## What it builds on
 
-- Cheddar CKKS GPU library, https://github.com/scale-snu/cheddar-fhe @ ddca3f3c (MIT), with our verifier adapter and patches
-- HEonGPU, https://github.com/Alisah-Ozcan/HEonGPU @ 62fa9b92
-- lattice-estimator, https://github.com/malb/lattice-estimator @ 67e4e7d7
+- Halo 1.3.1, PyTorch, Hugging Face Transformers, Datasets, Tokenizers, Hub and NumPy. Nemotron-3-Nano-4B-BF16
+  initialized the student and supplied the tokenizer and frozen teacher. On Nebius, Qwen3-30B-A3B wrote prompts
+  and GPT-OSS-120B, Nemotron-3-Super-120B and Nemotron-3-Nano-30B answered them.
+- Replay used SmolTalk2, FineWeb-Edu, FineWeb-2, English Wikipedia and WikiText-103, with MinHash deduplication.
+  Pilots and calibration also used UltraChat, GSM8K and ARC-Challenge. We scored GSM8K, ARC-Challenge and
+  WikiText-103 on test data and reimplemented Zhou et al.'s strict checks for Google's IFEval.
+- We adapted the Mamba-2 scan and used variance regularization as in Zimerman et al. P3 softmax uses the identity in
+  Cho et al. We tested TaperNorm only in an ablation. Chebyshev evaluation used Clenshaw in PyTorch
+  and Paterson-Stockmeyer in Lattigo.
+- CKKS verification used Lattigo, HEonGPU and Cheddar with our adapter and patches, Halevi-Shoup matrix products
+  and hoisted rotations, CUDA, cuFFT, RAPIDS RMM and nlohmann/json. Parameter checks used the HE Standard,
+  OpenFHE tables and lattice-estimator with SageMath. [The manifest](submission.yaml) lists sources and revisions.
+- Coding agents were Claude Code (`claude-opus-5-5`), Antigravity in T3 Code (`gemini-4-neon`) and Codex (`gpt-6.3-astra`).
 
 ## Limits
 

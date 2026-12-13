@@ -150,14 +150,42 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: ["Cheddar CKKS GPU library, https://github.com/scale-snu/cheddar-fhe @ ddca3f3c (MIT), with our verifier adapter and patches", "HEonGPU, https://github.com/Alisah-Ozcan/HEonGPU @ 62fa9b92", "lattice-estimator, https://github.com/malb/lattice-estimator @ 67e4e7d7"]  # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on:  # anyone else's published work you reused. You only get credit for what you add on top.
+  - "Halo 1.3.1 (https://github.com/whitecircle/halo @ f46dfdbb, Halo License). We subclass DistributedTeacherDistillationTrainer."
+  - "PyTorch, NumPy and Hugging Face Transformers (Nemotron-H), Datasets, Tokenizers and huggingface_hub for training, calibration and evaluation."
+  - "Modal SDK and Hugging Face Jobs for remote runs, Requests for Nebius API calls and PyYAML for manifest checks."
+  - "nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 @ dfaf35de (NVIDIA Nemotron Open Model License). Base model, tokenizer, student initialization and frozen teacher."
+  - "Nebius Token Factory prompts by Qwen/Qwen3-30B-A3B-Instruct-2507. Answers by openai/gpt-oss-120b, nvidia/nemotron-3-super-120b-a12b and nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B."
+  - "HuggingFaceTB/smoltalk2 (SFT *_no_think splits, per-source licenses). Replay sources are listed in competition/fhe_nemotron/results/data/corpus_manifest.json."
+  - "HuggingFaceFW/fineweb-edu (sample-10BT) and HuggingFaceFW/fineweb-2 (12 languages), both ODC-By, and wikimedia/wikipedia (20231101.en) for replay."
+  - "Salesforce/wikitext (wikitext-103-raw-v1, CC BY-SA 3.0). Train for replay and calibration, test @ b08601e0 for perplexity."
+  - "HuggingFaceH4/ultrachat_200k (MIT). Pilot training, calibration, held-out chat checks and encrypted prompts."
+  - "openai/gsm8k (main, MIT) and allenai/ai2_arc (ARC-Challenge, CC BY-SA 4.0). Train splits for pilots and calibration, test splits @ 740312ad and 210d026f respectively for evaluation."
+  - "google/IFEval @ 966cd895 (train, Apache-2.0) and Google Research instruction_following_eval (Zhou et al., arXiv:2311.07911). We reimplemented strict checks without language detection."
+  - "Broder's MinHash (https://doi.org/10.1109/SEQUEN.1997.666900) with locality-sensitive hashing for near-duplicate removal."
+  - "Dao and Gu, Mamba-2 (arXiv:2405.21060). We adapt the chunked SSD scan to polynomial decays."
+  - "Zimerman et al. (ICML 2024, https://proceedings.mlr.press/v235/zimerman24a.html). We use variance-range regularization for polynomial normalization. The weighted least-squares soft-norm fit is ours."
+  - "P3 softmax uses the square-and-normalize identity in Cho et al. (arXiv:2410.11184, Eq. 4) with our per-stage polynomial reciprocals."
+  - "Kanavalau et al., TaperNorm (arXiv:2602.10408). Gradual norm replacement in the norm-removal ablation only."
+  - "Cheon et al., CKKS (https://eprint.iacr.org/2016/421). Approximate encrypted arithmetic."
+  - "Halevi and Shoup (https://eprint.iacr.org/2018/244). Diagonal matrix products with baby-step giant-step decomposition and hoisted rotations."
+  - "Chebyshev evaluation by Clenshaw recurrence in PyTorch (https://doi.org/10.1090/S0025-5718-1955-0071856-0) and Paterson-Stockmeyer in Lattigo (https://doi.org/10.1137/0202007)."
+  - "Lattigo v6.2.0 (https://github.com/tuneinsight/lattigo, Apache-2.0). Go CKKS verifier, polynomial evaluation and bootstrapping parameters."
+  - "HEonGPU (https://github.com/Alisah-Ozcan/HEonGPU @ 62fa9b92, Apache-2.0). Original GPU verifier backend and timing baseline."
+  - "Cheddar (Choi et al., ASPLOS 2026, arXiv:2407.13055, https://github.com/scale-snu/cheddar-fhe @ ddca3f3c, MIT). GPU CKKS backend with our verifier adapter and patches."
+  - "NVIDIA CUDA and cuFFT for GPU encoding, RAPIDS RMM (https://github.com/rapidsai/rmm, Apache-2.0) for device memory and nlohmann/json v3.11.3 (https://github.com/nlohmann/json, MIT) for verifier I/O."
+  - "Homomorphic Encryption Standard (2018, Table 1, https://homomorphicencryption.org/standard/) and OpenFHE HEStd_128_classic (https://github.com/openfheorg/openfhe-development). Parameter bounds for the Go verifier."
+  - "lattice-estimator (https://github.com/malb/lattice-estimator @ 67e4e7d7, LGPL-3.0-or-later) on SageMath 10.4 with the MATZOV cost model for key security estimates."
 writeup: "TBD: HF Space or Lovable URL at final publish"  # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: ["https://huggingface.co/mbdalpha/nemotron-3-nano-4b-fhe", "https://huggingface.co/datasets/mbdalpha/nemotron-4b-fhe-distill", "competition/fhe_nemotron/results/halo_native/", "competition/fhe_nemotron/results/ckks/", "competition/fhe_nemotron/results/final/", "competition/fhe_nemotron/writeup/index.html"]  # paths with logs, traces or profiles
-agents: [{"name": "Claude Code", "model": "claude-opus-5-5"}, {"name": "Antigravity (T3 Code)", "model": "gemini-4-neon"}]  # coding agents used: - {name: "Claude Code", model: "..."}
+agents:  # coding agents used: - {name: "Claude Code", model: "..."}
+  - {"name": "Claude Code", "model": "claude-opus-5-5"}
+  - {"name": "Antigravity (T3 Code)", "model": "gemini-4-neon"}
+  - {"name": "Codex", "model": "gpt-6.3-astra"}
 notes: "Model and dataset repos stay private until the final publish. Model main: weights promoted at 3d9fb7e8e820020c27c9c151d4630aab616914b6 (identical to branch halo-native @ 261af3bc); the earlier custom-loop weights are tag v1-custom-loop. For eval_command set MODEL=mbdalpha/nemotron-3-nano-4b-fhe REVISION=3d9fb7e8e820020c27c9c151d4630aab616914b6, or MODEL=nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 REVISION=dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f, and SEED in 0 1 2; both models run the same Halo-native P3 circuit file. run.minutes is the measured eval wall time on H200 (495 s) with the model already downloaded. The encrypted receipts (results/ckks/) need Modal and 8x H100 and are not part of run.command."  # free form: anything else the judges should know
 limitations: "Halo check #4 fails on IFEval: stock ops -5.3 +/- 3.8 pts vs base over seeds 0-2 (p = 0.017); -2.5 (p = 0.07) over all 510 gradable items. IFEval is a reimplementation without language detection. Base under P3 was scored at seed 0 only. Under P2 and P3, 1 of 64 WikiText windows at seed 2 is non-finite. Encrypted security is estimated <=129.7 bits (lattice-estimator, MATZOV; MITM hybrids not run on main key; h=32 encapsulation key estimated 166.0 bits; Cheddar test-only randomness; secret key in-process for verification). The client handles the 5-token public chat-template prefix, embedding, final norm and lm_head, and weights are plaintext to the server. Encrypted receipts cover one prompt per run; one encrypted token takes 6.5 s on 8x H100."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
