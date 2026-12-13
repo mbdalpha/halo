@@ -922,33 +922,90 @@
    "revisions": [
     "dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f"
    ],
-   "circuit": "p3",
+   "circuit_sha256": [
+    "381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13"
+   ],
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "per_seed": {
+    "gsm8k_acc": {
+     "0": 56.5,
+     "1": 53.0,
+     "2": 52.5
+    },
+    "arc_challenge_acc": {
+     "0": 51.2,
+     "1": 50.0,
+     "2": 52.0
+    },
+    "ifeval_strict_acc": {
+     "0": 33.0,
+     "1": 31.0,
+     "2": 38.0
+    },
+    "fresh_prereg_acc": {
+     "0": 16.4,
+     "1": 16.4,
+     "2": 16.4
+    },
+    "composite_fhe_accuracy": {
+     "0": 39.275,
+     "1": 37.6,
+     "2": 39.725
+    },
+    "wikitext103_ppl": {
+     "0": null,
+     "1": null,
+     "2": null
+    }
+   },
+   "mean": {
+    "gsm8k_acc": 54.0,
+    "arc_challenge_acc": 51.06666666666666,
+    "ifeval_strict_acc": 34.0,
+    "fresh_prereg_acc": 16.4,
+    "composite_fhe_accuracy": 38.86666666666667,
+    "wikitext103_ppl": null
+   },
+   "std": {
+    "gsm8k_acc": 2.179449471770337,
+    "arc_challenge_acc": 1.0066445913694335,
+    "ifeval_strict_acc": 3.605551275463989,
+    "fresh_prereg_acc": 0.0,
+    "composite_fhe_accuracy": 1.1198028100220736,
+    "wikitext103_ppl": null
+   },
+   "nonfinite_items": {
+    "0": 0,
+    "1": 0,
+    "2": 0
+   },
+   "nonfinite_ppl_windows": {
+    "0": 5,
+    "1": 1,
+    "2": 6
+   },
+   "ckks_levels": 1191,
+   "refreshes_per_token": 109,
+   "sources": {
+    "0": "competition/fhe_nemotron/results/halo_native/full_run/eval/base_s0_p3.json",
+    "1": "competition/fhe_nemotron/results/halo_native/full_run/eval/base_s1_p3.json",
+    "2": "competition/fhe_nemotron/results/halo_native/full_run/eval/base_s2_p3.json"
+   }
+  }
+ },
+ "superseded": {
+  "base_p3": {
+   "label": "Base, P3 circuit",
    "circuit_sha256": [
     "3d3fbc63c5d45ebefce5494f2cf6d8b50fdffc9892483444ddada6822c415f2c"
    ],
    "seeds": [
     0
    ],
-   "per_seed": {
-    "gsm8k_acc": {
-     "0": 57.0
-    },
-    "arc_challenge_acc": {
-     "0": 50.8
-    },
-    "ifeval_strict_acc": {
-     "0": 33.0
-    },
-    "fresh_prereg_acc": {
-     "0": 17.6
-    },
-    "composite_fhe_accuracy": {
-     "0": 39.6
-    },
-    "wikitext103_ppl": {
-     "0": null
-    }
-   },
    "mean": {
     "gsm8k_acc": 57.0,
     "arc_challenge_acc": 50.8,
@@ -957,27 +1014,11 @@
     "composite_fhe_accuracy": 39.6,
     "wikitext103_ppl": null
    },
-   "std": {
-    "gsm8k_acc": null,
-    "arc_challenge_acc": null,
-    "ifeval_strict_acc": null,
-    "fresh_prereg_acc": null,
-    "composite_fhe_accuracy": null,
-    "wikitext103_ppl": null
-   },
-   "nonfinite_items": {
-    "0": 0
-   },
-   "nonfinite_ppl_windows": {
-    "0": 4
-   },
-   "ckks_levels": 1191,
-   "refreshes_per_token": 109,
-   "ckks_levels_full_circuit": 1191,
    "sources": {
     "0": "competition/fhe_nemotron/results/final/eval/base_s0_p3.json"
    }
-  }
+  },
+  "why": "028bf61e's P3 circuit at seed 0 only; base_p3 now runs this run's circuits/p3.json"
  },
  "paired": {
   "halo_stock_vs_028bf61e": {
@@ -1851,6 +1892,82 @@
      },
      "mean_delta": 0.4658072665362676,
      "std_delta": 0.032375746257447185
+    }
+   }
+  },
+  "halo_p3_vs_base_p3": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "same_items": true,
+   "metrics": {
+    "gsm8k_acc": {
+     "per_seed_delta": {
+      "0": 28.5,
+      "1": 32.0,
+      "2": 33.0
+     },
+     "mean_delta": 31.166666666666668,
+     "std_delta": 2.3629078131263044,
+     "unique_items": 518,
+     "gained": 175,
+     "lost": 15,
+     "sign_test_p": 9.166444201614699e-36
+    },
+    "arc_challenge_acc": {
+     "per_seed_delta": {
+      "0": 32.0,
+      "1": 29.200000000000003,
+      "2": 24.0
+     },
+     "mean_delta": 28.400000000000002,
+     "std_delta": 4.059556626036888,
+     "unique_items": 606,
+     "gained": 193,
+     "lost": 18,
+     "sign_test_p": 3.407704370686616e-38
+    },
+    "ifeval_strict_acc": {
+     "per_seed_delta": {
+      "0": 46.0,
+      "1": 49.0,
+      "2": 41.0
+     },
+     "mean_delta": 45.333333333333336,
+     "std_delta": 4.041451884327381,
+     "unique_items": 246,
+     "gained": 115,
+     "lost": 3,
+     "sign_test_p": 1.6487043659548457e-30
+    },
+    "fresh_prereg_acc": {
+     "per_seed_delta": {
+      "0": 9.600000000000001,
+      "1": 9.600000000000001,
+      "2": 9.600000000000001
+     },
+     "mean_delta": 9.600000000000001,
+     "std_delta": 0.0,
+     "unique_items": 250,
+     "gained": 39,
+     "lost": 15,
+     "sign_test_p": 0.0014962588853935088
+    },
+    "composite_fhe_accuracy": {
+     "per_seed_delta": {
+      "0": 29.025,
+      "1": 29.949999999999996,
+      "2": 26.9
+     },
+     "mean_delta": 28.625,
+     "std_delta": 1.5638494173033402
+    },
+    "wikitext103_ppl": {
+     "per_seed_delta": {},
+     "mean_delta": null,
+     "std_delta": null
     }
    }
   }

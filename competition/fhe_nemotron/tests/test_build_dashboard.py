@@ -55,6 +55,25 @@ def test_an_updated_eval_changes_the_page(tmp_path: Path) -> None:
     assert "badge good" in page
 
 
+def test_the_base_p3_tile_and_disclosure_follow_its_seeds_and_circuit(tmp_path: Path) -> None:
+    page, bundle = _build(_copy_receipts(tmp_path))
+    assert "Base under P3: 38.9 ± 1.1 (seeds 0,1,2)" in page
+    assert "base P3 ran the Halo-native calibration." in " ".join(bundle["disclosures"])
+
+    package_dir = _copy_receipts(tmp_path / "seed0")
+
+    def mutate(evaluation: dict[str, Any]) -> None:
+        evaluation["arms"]["base_p3"].update(seeds=[0], std={k: None for k in evaluation["arms"]["base_p3"]["std"]})
+        evaluation["arms"]["base_p3"]["circuit_sha256"] = evaluation["arms"]["028bf61e_p3"]["circuit_sha256"]
+
+    _rewrite(package_dir, "eval", mutate)
+    page, bundle = _build(package_dir)
+    assert "(seed 0 only)" in page
+    disclosure = " ".join(bundle["disclosures"])
+    assert "Base P1, P2 and P3 ran 028bf61e's circuit files of the same recipe." in disclosure
+    assert "Base under P3 ran seed 0, P1 and P2 seeds 0,1,2." in disclosure
+
+
 def test_latency_rows_follow_the_receipts(tmp_path: Path) -> None:
     package_dir = _copy_receipts(tmp_path)
     _rewrite(

@@ -21,7 +21,7 @@ circuit, then ran the circuit encrypted on H100s.
 
 - **Accuracy with all 42 layers polynomial.** Trained with Halo's `DistributedTeacherDistillationTrainer` in the stock
   Halo 1.3.1 image, the model scores composite **67.5 ± 0.8** over 3 seeds under P3, the circuit with no exact op
-  left. The base model under P3 scores 39.6 (seed 0 only), so training adds **+27.9** points. With stock ops it scores
+  left. The base model under the same P3 circuit scores 38.9 ± 1.1 over the same 3 seeds, so training adds **+28.6 ± 1.6** points. With stock ops it scores
   70.6 ± 1.9 against the base model's 72.7 ± 1.3. (`results/halo_native/eval_3seed_halo_native.json`)
 - **Encrypted, on 8× H100, at an estimated ≤129.7 bits.** One token through all 42 encrypted layers takes **6.32 s**
   (6.49 s with the Mamba state refresh amortized). The decrypted next token and its top-5 order equal the PyTorch
@@ -50,7 +50,7 @@ bounded degree on a bounded interval. Two failures follow.
    fitted range of 12k.
 
 The base model shows the cost. Under the trained model's circuits it scores composite 39.9 ± 1.1 (P1), 40.5 ± 1.2
-(P2) and 39.6 (P3, seed 0), and 1 to 4 of its 64 WikiText windows overflow on every seed. Calibrated on itself it
+(P2) and 38.9 ± 1.1 (P3), and 1 to 6 of its 64 WikiText windows overflow on every seed. Calibrated on itself it
 stays finite but scores no higher (36.8 / 38.4 at seed 0 for P1 / P2), so the loss is in the weights.
 (`results/final/SUMMARY.md`)
 
@@ -151,7 +151,7 @@ clamps. Composite is the mean of the four accuracies. Mean ± sample std over se
 | **Halo-native, P3** | 0-2 | 85.2 ± 0.3 | 79.5 ± 3.6 | 79.3 ± 0.6 | 26.0 | **67.5 ± 0.8** | 1191 |
 | Base, P1 | 0-2 | 54.3 ± 5.5 | 50.8 ± 0.7 | 35.3 ± 5.5 | 19.2 | 39.9 ± 1.1 | 689 |
 | Base, P2 | 0-2 | 53.5 ± 4.1 | 51.3 ± 1.4 | 36.7 ± 3.1 | 20.4 | 40.5 ± 1.2 | 955 |
-| Base, P3 | 0 | 57.0 | 50.8 | 33.0 | 17.6 | 39.6 | 1191 |
+| Base, P3 | 0-2 | 54.0 ± 2.2 | 51.1 ± 1.0 | 34.0 ± 3.6 | 16.4 | 38.9 ± 1.1 | 1191 |
 | 028bf61e (custom loop), P3 | 0-2 | 84.8 ± 2.4 | 79.9 ± 2.8 | 78.3 ± 5.9 | 25.6 | 67.2 ± 1.5 | 1191 |
 
 WikiText-103 ppl: base 13.52 ± 0.17, Halo-native stock 13.88 ± 0.16, P1 14.34 ± 0.19. Under P2 and P3, 1 of 64 windows
@@ -292,7 +292,7 @@ comparable to ours (models, phases, GPUs and parameters differ), and the approac
 - **IFEval** is a reimplementation without the language-detection check. Check #4 fails on it over seeds 0-2 (above);
   the 510-item screen gives −2.5 (p = 0.07) for Halo-native and −1.8 (p = 0.23) for 028bf61e.
 - **Non-finite window.** Under P2 and P3, 1 of 64 WikiText windows at seed 2 is non-finite (0 under P1).
-- **Base under P3** ran seed 0 only, with 028bf61e's P3 circuit file.
+- **Base circuits.** Base under P3 ran the Halo-native `circuits/p3.json`; base under P1 and P2 ran 028bf61e's circuit files.
 - **Scope of the encrypted receipts.** One 26-token prompt for the single token, one 58-token prompt for Demo v2. The
   8-user and 1-GPU rows ran the earlier 028bf61e weights.
 - **Spend figures** are list price; Modal job costs come from client wall time and are upper bounds.

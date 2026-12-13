@@ -67,7 +67,8 @@ All 0 non-finite positions. The 028bf61e column is the P3 probe's run (`../final
 
 `eval_fhe.py`, seeds 0-2, `FHE_FUSED_CHEBYSHEV=1`, judged (alpha 1, no clamp), the same slices as
 `../final/eval_3seed_summary.json`: GSM8K 200, ARC-C 250 and IFEval 100 per seed, fresh_eval_v1 250 (fixed), and 64
-WikiText-103 windows. The 028bf61e and base rows are copied from that file. Mean ± sample std over seeds.
+WikiText-103 windows. The 028bf61e and base rows are copied from that file, except Base P3, which was rescored on
+2026-12-13 under this run's own `circuits/p3.json` (below). Mean ± sample std over seeds.
 
 | Model / mode | GSM8K | ARC-C | IFEval | fresh_eval_v1 | Composite | WikiText ppl | Levels |
 | :-- | --: | --: | --: | --: | --: | --: | --: |
@@ -82,7 +83,7 @@ WikiText-103 windows. The 028bf61e and base rows are copied from that file. Mean
 | Base, P2 | 53.5 ± 4.1 | 51.3 ± 1.4 | 36.7 ± 3.1 | 20.4 | 40.5 ± 1.2 | inf (4/1/4 windows) | 955 |
 | **Halo-native, P3** | 85.2 ± 0.3 | 79.5 ± 3.6 | 79.3 ± 0.6 | 26.0 | 67.5 ± 0.8 | inf (0/0/1 windows) | 1191 |
 | 028bf61e, P3 | 84.8 ± 2.4 | 79.9 ± 2.8 | 78.3 ± 5.9 | 25.6 | 67.2 ± 1.5 | 14.34 ± 0.19 | 1191 |
-| Base, P3 (seed 0 only) | 57.0 | 50.8 | 33.0 | 17.6 | 39.6 | inf (4 windows) | 1191 |
+| Base, P3 | 54.0 ± 2.2 | 51.1 ± 1.0 | 34.0 ± 3.6 | 16.4 | 38.9 ± 1.1 | inf (5/1/6 windows) | 1191 |
 
 Halo-native WikiText ppl on the windows that stay finite: P2 14.14 / 14.51 at seeds 0 / 1 and P3 14.14 / 14.51, against
 P1's 14.12 / 14.48 / 14.41. Non-finite generated items count as failed. They are `ifeval:487` (seed 1, P1 and P2) and
@@ -101,6 +102,27 @@ test.
 Each circuit's cost against Halo-native's own stock ops: P1 −3.3 ± 0.6, P2 −3.5 ± 0.6, P3 −3.2 ± 1.1 composite
 (028bf61e: −3.1, −3.6, −3.7). Against base stock ops: P1 −5.4, P2 −5.5, P3 −5.2 (028bf61e: −4.9, −5.4, −5.5). The other
 pairs are in the JSON.
+
+## Base under the Halo-native P3 circuit, seeds 0-2 (job `6b1ea8fe83f78225c4a2ae34`, 2026-12-13)
+
+[scripts/base_p3_eval.sh](scripts/base_p3_eval.sh) scored `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` @ `dfaf35de` under
+`circuits/p3.json` of `halo-native` @ `261af3bc` (sha256 `381d9933`, checked in the job, the same file as `main`
+@ `3d9fb7e8`) at seeds 0, 1 and 2 in one HF Jobs H200 container, stock `hopper-1.3.1`, `FHE_FUSED_CHEBYSHEV=1`, batch
+64, no `--limit`. Each seed's item suite equals `halo_s{seed}_p3.json`'s, so the two arms pair item for item. Raw
+outputs: `full_run/eval/base_s{0,1,2}_p3.json` and `.responses.jsonl.gz`, log `base_p3_job.log.gz`, job record
+`base_p3_job.json`. It replaces the earlier base P3 row (seed 0 only, 028bf61e's P3 circuit `3d3fbc63`, composite 39.6),
+which the JSON keeps under `superseded`.
+
+| Seed | GSM8K | ARC-C | IFEval | fresh_eval_v1 | Composite | Non-finite WikiText windows | Wall |
+| :-: | --: | --: | --: | --: | --: | --: | --: |
+| 0 | 56.5 | 51.2 | 33.0 | 16.4 | 39.275 | 5 / 64 | 600 s |
+| 1 | 53.0 | 50.0 | 31.0 | 16.4 | 37.600 | 1 / 64 | 533 s |
+| 2 | 52.5 | 52.0 | 38.0 | 16.4 | 39.725 | 6 / 64 | 550 s |
+| **Mean ± std** | 54.0 ± 2.2 | 51.07 ± 1.0 | 34.0 ± 3.6 | 16.4 | **38.87 ± 1.12** | | |
+
+Paired against Halo-native P3 (67.49 ± 0.84) on the same items, `paired.halo_p3_vs_base_p3`: composite **+28.6 ± 1.6**
+(per seed +29.0 / +30.0 / +26.9), GSM8K +31.2 ± 2.4 (175 gained / 15 lost, p = 9e-36), ARC-C +28.4 ± 4.1 (193/18,
+p = 3e-38), IFEval +45.3 ± 4.0 (115/3, p = 2e-30), fresh_eval_v1 +9.6 (39/15, p = 0.0015). 0 non-finite generated items.
 
 ## Halo check #4 (stock ops within 3 points of base)
 
@@ -136,6 +158,9 @@ as pre-registered. Halo-native does not improve IFEval over 028bf61e.
 | `6b1c9126cc12545d65638eb0` | h200 | 1 h 42 min | $8.53 | calibration, push, 3 seeds, IFEval screen; canceled when the redundant 028bf61e re-screen began |
 | **Total** | | | **$23.38** | runtimes × $5.00/h, from job start/cancel timestamps; 0 jobs running at the end |
 
+Base P3 rescoring (separate $5.00 cap, 2026-12-13): `6b1ea8fe83f78225c4a2ae34`, h200, 29 min 7 s running, **$2.43**;
+0 jobs running at the end.
+
 ## Reproduce
 
 ```bash
@@ -145,5 +170,6 @@ JOB_ENV="-e WEIGHTS=1a9985b660e6967d32358b007b98acd84bad583d -e FHE_FUSED_CHEBYS
   EXTRA_PATHS="$G/eval_data_prereg $G/results/full/scripts/common.sh $G/results/final/scripts/eval_seeds.sh \
   $G/results/final/recovery/scripts/recovery.py $G/results/gate/scripts/ckks_budget.py" \
   ARTIFACTS=mbdalpha/jobs-artifacts/halo-native-full/eval bash $S/hf_job.sh full_eval.sh h200 115m
+EXTRA_PATHS=$G/eval_data_prereg ARTIFACTS=mbdalpha/jobs-artifacts/final-base-p3 bash $S/hf_job.sh base_p3_eval.sh h200 50m
 python $S/summarize_full.py
 ```
