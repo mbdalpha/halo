@@ -32,7 +32,7 @@
 
 ## 3. Headline numbers (all on the submitted weights unless noted)
 
-- **3-seed composite:** P3 **67.5 ± 0.8** (base under P3 39.6, seed 0 only: +27.9), P2 67.2 ± 1.4, P1 67.3 ± 1.4, stock
+- **3-seed composite:** P3 **67.5 ± 0.8** (base under the same P3 circuit 38.9 ± 1.1, seeds 0-2: +28.6 ± 1.6 paired), P2 67.2 ± 1.4, P1 67.3 ± 1.4, stock
   70.6 ± 1.9 (base 72.7 ± 1.3). `results/halo_native/eval_3seed_halo_native.json`
 - **Halo check #4:** passes GSM8K (−1.5), ARC-C (−0.9), fresh_eval_v1 (−0.4); **fails IFEval −5.3 ± 3.8 (p = 0.017)**.
   510-item IFEval screen −2.5 (p = 0.072).
@@ -71,8 +71,8 @@ last three.
 - [x] Dashboard (`writeup/index.html`), writeup draft, `submission.yaml` and `SUBMISSION.md` (`final_review: false`).
 - [ ] Merge `fhe/final-writeup-manifest` and `fhe/final-repro-audit`; reconcile `run.command` with the audit's
       verified command.
-- [ ] Decide whether to score the base model under the Halo-native P3 circuit at seeds 0-2 (today: seed 0 only, under
-      028bf61e's P3 circuit), so `result.baseline` has three repeats.
+- [x] Base model scored under the Halo-native P3 circuit at seeds 0-2 (HF Jobs `6b1ea8fe`, $2.43): 38.87 ± 1.12, so
+      `result.baseline` has three repeats.
 - [ ] Scrub and upload trajectories (`trufflehog`), list them in `trajectories`.
 - [ ] **User approval required:** flip both Hub repos public, publish the writeup (HF Space or Lovable) and fill
       `writeup`, post on X and fill `finetune.post`, push `work` to `public`, set `final_review: true`.

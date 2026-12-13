@@ -994,6 +994,13 @@ def _arm(arms: list[dict[str, Any]], name: str) -> dict[str, Any]:
     return next(a for a in arms if a["arm"] == name)
 
 
+def _base_p3_text(base_p3: dict[str, Any], metric: str) -> str:
+    seeds = ",".join(map(str, base_p3["seeds"]))
+    if len(base_p3["seeds"]) == 1:
+        return f"{_fmt(base_p3['mean'][metric])} (seed {seeds} only)"
+    return f"{_pm(base_p3['mean'][metric], base_p3['std'][metric])} (seeds {seeds})"
+
+
 def render_kpis(data: dict[str, Any], arms: list[dict[str, Any]], latency: list[dict[str, Any]]) -> str:
     metric = "composite_fhe_accuracy"
     p3, base_p3 = _arm(arms, "halo_p3"), _arm(arms, "base_p3")
@@ -1015,7 +1022,7 @@ def render_kpis(data: dict[str, Any], arms: list[dict[str, Any]], latency: list[
             _tile(
                 "Composite, all 42 layers polynomial (P3)",
                 _pm(p3["mean"][metric], p3["std"][metric]),
-                f"Base under P3: {_fmt(base_p3['mean'][metric])} (seed {','.join(map(str, base_p3['seeds']))} only), "
+                f"Base under P3: {_base_p3_text(base_p3, metric)}, "
                 f"{p3['mean'][metric] - base_p3['mean'][metric]:+.1f} pts. Seeds {','.join(map(str, p3['seeds']))}.",
                 lead=True,
             ),
@@ -1137,6 +1144,28 @@ def render_provenance(data: dict[str, Any], pins: list[dict[str, str]]) -> str:
     )
 
 
+def _base_circuit_disclosure(source: dict[str, str], base_p3: dict[str, Any], base_p1: dict[str, Any]) -> str:
+    """Which circuit file each base row ran, and at which seeds when they differ."""
+    groups: dict[str, list[str]] = {}
+    for c, src in source.items():
+        groups.setdefault(src, []).append(CIRCUIT_NAMES[c])
+    files = {src: "files" if len(cs) > 1 else "file" for src, cs in groups.items()}
+    names = {"halo": "the Halo-native calibration",
+             "028bf61e": f"028bf61e's circuit {files.get('028bf61e')} of the same recipe",
+             "other": f"circuit {files.get('other')} matching neither the Halo-native nor 028bf61e's calibration"}
+    def listed(cs: list[str]) -> str:
+        return cs[0] if len(cs) == 1 else ", ".join(cs[:-1]) + " and " + cs[-1]
+
+    def seeds_of(arm: dict[str, Any]) -> str:
+        return ("seed " if len(arm["seeds"]) == 1 else "seeds ") + ",".join(map(str, arm["seeds"]))
+
+    text = "; ".join(f"base {listed(cs)} ran {names[src]}" for src, cs in groups.items())
+    seeds = "" if base_p3["seeds"] == base_p1["seeds"] else (
+        f" Base under P3 ran {seeds_of(base_p3)}, P1 and P2 {seeds_of(base_p1)}."
+    )
+    return text[0].upper() + text[1:] + "." + seeds
+
+
 def resolve_disclosures(
     data: dict[str, Any], arms: list[dict[str, Any]], layers: list[dict[str, Any]], latency: list[dict[str, Any]]
 ) -> list[str]:
@@ -1152,10 +1181,14 @@ def resolve_disclosures(
     window_text = "; ".join(
         f"{_arm(arms, k)['label']}: {sum(v.values())} at seed {','.join(v)}" for k, v in windows.items() if v
     )
-    base_circuits_match = all(
-        _arm(arms, f"base_{c}")["circuit_sha256"] == _arm(arms, f"028bf61e_{c}")["circuit_sha256"]
+    circuit_source = {
+        c: "halo"
+        if _arm(arms, f"base_{c}")["circuit_sha256"] == _arm(arms, f"halo_{c}")["circuit_sha256"]
+        else "028bf61e"
+        if _arm(arms, f"base_{c}")["circuit_sha256"] == _arm(arms, f"028bf61e_{c}")["circuit_sha256"]
+        else "other"
         for c in CIRCUIT_NAMES
-    )
+    }
     base_p3, base_p1 = _arm(arms, "base_p3"), _arm(arms, "base_p1")
     passed = sum(r["passed"] for r in layers)
     under_rel = sum(r["rel_l2"] < data["run42"]["tolerance_max_abs"] for r in layers)
@@ -1179,13 +1212,7 @@ def resolve_disclosures(
         f"screen gives {halo_all['delta_vs_base']:+.1f} pts (p = {halo_all['sign_test_p']:.2f}) for Halo-native and "
         f"{ref_all['delta_vs_base']:+.1f} pts (p = {ref_all['sign_test_p']:.2f}) for 028bf61e.",
         f"Non-finite WikiText windows for Halo-native: {window_text or 'none'}. A non-finite window makes that seed's ppl undefined.",
-        f"Base under P3 ran seed {','.join(map(str, base_p3['seeds']))} only (P1 and P2: seeds "
-        f"{','.join(map(str, base_p1['seeds']))}). "
-        + (
-            "Every base circuit row ran 028bf61e's circuit file of the same recipe, not the Halo-native calibration."
-            if base_circuits_match
-            else "The base circuit rows ran circuit files that differ from 028bf61e's."
-        ),
+        _base_circuit_disclosure(circuit_source, base_p3, base_p1),
         f"The latency rows mix circuits, weights and chains: Day 1 is a P1c per-layer sum on HEonGPU, the Cheddar 1× rows and "
         f"the {next(r for r in latency if r['key'] == 'b8_8x')['users']}-user row use 028bf61e weights, and only the Halo-native "
         "8× row and Demo v2 use the submitted weights. Speedups compare seconds per token with the state refresh amortized on both sides.",

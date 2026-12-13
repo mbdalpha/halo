@@ -36,6 +36,13 @@ def halo_arms() -> dict:
     return arms
 
 
+def base_p3_side() -> dict:
+    """Base model under this run's own P3 circuit (base_p3_eval.sh), when scored; it replaces results/final's base P3,
+    which ran 028bf61e's P3 circuit at seed 0 only."""
+    loaded = {s: S.load_side(RUN / "eval" / f"base_s{s}_p3.json", "fhe") for s in (0, 1, 2)}
+    return {s: v for s, v in loaded.items() if v is not None}
+
+
 def summarize_arm(label: str, model: str, loaded: dict, budget: dict | None) -> dict:
     per_seed = {m: {str(s): v["metrics"].get(m) for s, v in loaded.items()} for m, _, _ in S.METRICS}
     mean, std = {}, {}
@@ -133,6 +140,14 @@ def main() -> None:
         if loaded:
             halo_sides[key] = loaded
             arms[key] = summarize_arm(label, HALO_MODEL, loaded, budgets.get(key.removeprefix("halo_")))
+    base_p3 = base_p3_side()
+    superseded = None
+    if base_p3:
+        old = final["arms"].get("base_p3")
+        if old:
+            superseded = {"base_p3": {k: old[k] for k in ("label", "circuit_sha256", "seeds", "mean", "sources")},
+                          "why": "028bf61e's P3 circuit at seed 0 only; base_p3 now runs this run's circuits/p3.json"}
+        final["arms"]["base_p3"] = summarize_arm("Base, P3 circuit", S.BASE_MODEL, base_p3, budgets.get("p3"))
     pairs = {}
     for c in ("stock", "p1", "p2", "p3"):
         h = halo_sides.get(f"halo_{c}")
@@ -142,6 +157,8 @@ def main() -> None:
             ref = halo_sides.get("halo_stock") if ref_key is None else old_sides.get(ref_key)
             if ref and not (c == "stock" and ref_key is None):
                 pairs[f"halo_{c}_vs_{ref_name}"] = paired(h, ref)
+    if base_p3 and "halo_p3" in halo_sides:
+        pairs["halo_p3_vs_base_p3"] = paired(halo_sides["halo_p3"], base_p3)
     check4 = {}
     p = pairs.get("halo_stock_vs_base_stock", {}).get("metrics", {})
     for m, _, _ in S.METRICS:
@@ -159,6 +176,7 @@ def main() -> None:
         "decoding": final["decoding"], "std_definition": final["std_definition"], "paired_test": final["paired_test"],
         "arms": {**arms, **{f"028bf61e_{c}": final["arms"][OLD[c]] for c in OLD if OLD[c] in final["arms"]},
                  **{k: final["arms"][k] for k in ("base_stock", "base_p1", "base_p2", "base_p3") if k in final["arms"]}},
+        "superseded": superseded,
         "paired": pairs,
         "halo_check_4": check4,
         "ifeval_screen": ifeval_screen() if (RUN / "ifeval").exists() else None,
