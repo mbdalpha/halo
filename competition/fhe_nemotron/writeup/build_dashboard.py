@@ -1279,12 +1279,7 @@ def render_teaser(data: dict[str, Any], arms: list[dict[str, Any]], rows: list[d
         f'<p class="jp-cap">{cap}</p></div>'
         for big, small, cap in cells
     )
-    preview = (
-        f'<p class="jp-preview"><i>Encrypted decode preview:</i> “{_esc(answer)}” <span>({prefill} encrypted prefill '
-        f"+ {len(rows) - prefill} encrypted generation steps, {_esc(demo['total_match'])} exact match. "
-        '<a class="xref" href="#fig-transcript">Jump to full transcript ↓</a>)</span></p>'
-    )
-    return f'<div class="jp-teaser" aria-label="Key results"><div class="jp-stats">{stats}</div>{preview}</div>'
+    return f'<div class="jp-teaser" aria-label="Key results"><div class="jp-stats">{stats}</div></div>'
 
 
 def render_ppl_text(evaluation: dict[str, Any], arms: list[dict[str, Any]]) -> str:
