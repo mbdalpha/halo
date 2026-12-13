@@ -325,7 +325,7 @@ body { margin: 0; background: #fbfaf6; }
   server, and the client encrypts a short public chat-template prefix from public state. The receipts in this writeup are
   verification runs: the secret key sits in the same process so every step can be checked against PyTorch, and Cheddar
   draws test-only randomness. Security is a lattice-estimator figure for the parameter set (≤129.7 bits,
-  <a class="xref" href="#tab-security">Table 11</a>), not a deployment audit.</p>
+  <a class="xref" href="#tab-security">Table 7</a>), not a deployment audit.</p>
   <p>Every number in this writeup is read from a receipt under <code>competition/fhe_nemotron/results/</code>, or from
   Halo's model docs under <code>agent-docs/models/</code>, when the page is built. The receipt files and their hashes
   are listed in <a class="xref" href="#reproduce">Section 9</a>.</p>
@@ -408,21 +408,7 @@ body { margin: 0; background: #fbfaf6; }
   pre-registered sweep (finite outputs, perplexity within 1%, chat KL within 10%) found degree 127 the lowest that passes
   for both ReLU² and SiLU on these weights. Attention becomes a degree-7 exp kernel on first-key-shifted scores, squared 5
   times with a division by the row sum after each squaring (a degree-31 1/<i>z</i> plus 2 Newton steps).</p>
-  <p>These pieces nest into three circuits (<a class="xref" href="#tab-circuits">Table 2</a>). The headline results use
-  the full polynomial circuit, which leaves no exact op; the other two are partial-polynomial intermediate checks.</p>
-  <figure class="jp-table" id="tab-circuits">
-    <figcaption data-src="results/final/P3_FULL_POLY_PROBE.md"><span class="fig-label" data-src="-">Table 2.</span>The three nested circuits. Levels and estimated
-    refreshes are per token, from the evaluated circuit files; the estimate assumes 11 usable levels per refresh
-    (<a class="xref" href="#next-codesign">Section 6.1</a> reconciles it with the verifier's bootstraps).</figcaption>
-    <div class="scroll"><table>
-      <thead><tr><th>Circuit</th><th>Polynomial ops</th><th>Held exact</th><th class="num">CKKS levels</th><th class="num">Est. refreshes / token</th></tr></thead>
-      <tbody data-src="results/final/SUMMARY.md results/full/SUMMARY.md">
-        <tr><td>Partial: norms + decays</td><td>43 block/final norms, 21 Mamba gated norms, 21 Mamba decays</td><td>ReLU², SiLU, attention</td><td class="num">689</td><td class="num">63</td></tr>
-        <tr><td>Partial: + activations</td><td>the above + ReLU² and SiLU at degree 127</td><td>attention</td><td class="num">955</td><td class="num">87</td></tr>
-        <tr><td><strong>Full polynomial</strong></td><td>the above + the 4 attention softmaxes</td><td>none</td><td class="num">1191</td><td class="num">109</td></tr>
-      </tbody>
-    </table></div>
-  </figure>
+  <p data-src="results/final/P3_FULL_POLY_PROBE.md results/final/SUMMARY.md">Together, all 42 layers form one full polynomial circuit of 1191 multiplicative levels with no exact nonlinear op left.</p>
 
   <h3 id="training"><span class="secno" data-src="-">4.2</span>Post-training inside Halo</h3>
   <p data-src="results/halo_native/FULL_RUN_REPORT.md results/halo_native/SUMMARY.md">I extended Halo in two places and
@@ -445,7 +431,7 @@ body { margin: 0; background: #fbfaf6; }
   <p data-src="results/ckks/FULL_42LAYER_H100.md results/ckks/halo_native_ckks_summary.json">The verifier (<code>ckks_verify/</code>) runs every block under real CKKS encryption on H100s and checks each
   decrypted output against the PyTorch student. It runs on Cheddar (<code>ddca3f3c</code>, MIT), whose
   <i>h</i> = 192 modulus chain estimates at 125.5 bits under MATZOV; regenerated with dnum 8
-  at the same levels, the main key estimates at ≤129.7 bits (<a class="xref" href="#tab-security">Table 11</a>).
+  at the same levels, the main key estimates at ≤129.7 bits (<a class="xref" href="#tab-security">Table 7</a>).
   Five changes made the full circuit tractable: state-major Mamba-2 packing, slim bootstrapping pre-compensated for its
   deterministic error, weights kept on the GPU in bf16 and encoded on the fly, hoisted rotations, and sharding over 8
   GPUs, with the SSM state refreshed under encryption across decode steps from ranges set on calibration prompts.</p>
@@ -460,9 +446,9 @@ body { margin: 0; background: #fbfaf6; }
   synthetic teacher answers generated through Nebius Token Factory, and replayed train splits of public instruction and
   pretraining data. <code>dedup_verify.py</code> audited it against every evaluation set, including the pre-registered
   <code>fresh_eval_v1</code>, and removed 10 rows on 13-gram matches before release. The final re-audit finds 0 exact,
-  0 13-gram and 0 Jaccard overlaps (<a class="xref" href="#tab-corpus">Table 3</a>).</p>
+  0 13-gram and 0 Jaccard overlaps (<a class="xref" href="#tab-corpus">Table 2</a>).</p>
   <figure class="jp-table" id="tab-corpus">
-    <figcaption><span class="fig-label" data-src="-">Table 3.</span>Distillation corpus and decontamination audit.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 2.</span>Distillation corpus and decontamination audit.</figcaption>
     <div class="scroll"><table class="kv"><tbody><tr><th>Rows</th><td>86,974 (train 85,036, calib 1,938)</td></tr><tr><th>Sources</th><td>HuggingFaceFW/fineweb-edu 7,999, nebius_synthetic 33,306, wikimedia/wikipedia 4,966, HuggingFaceFW/fineweb-2 3,516, HuggingFaceTB/smoltalk2 35,195, Salesforce/wikitext 1,992</td></tr><tr><th>Teacher answers</th><td>openai/gpt-oss-120b 16,179, nvidia/nemotron-3-super-120b-a12b 9,414, nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B 7,713</td></tr><tr><th>Audited against</th><td>arc_challenge_test (1,172), fresh_eval_v1 (300), gsm8k_test (1,319), ifeval (541), wikitext103_test (4,358)</td></tr><tr><th>Removed before release</th><td>10 rows by 13-gram match (2 ifeval, 8 wikitext103_test)</td></tr><tr><th>Final re-audit</th><td>train: 0 exact, 0 13-gram, 0 Jaccard; calib: 0 exact, 0 13-gram, 0 Jaccard; train/calib row-hash overlap 0</td></tr></tbody></table></div>
   </figure>
 </section>
@@ -479,7 +465,7 @@ body { margin: 0; background: #fbfaf6; }
   compare the two models on the same items in each subsample, and each <i>p</i> is a two-sided exact sign test on the
   items one model gained and the other lost, pooled over subsamples with each item counted once.</p>
   <figure class="jp-table wide" id="tab-accuracy">
-    <figcaption><span class="fig-label" data-src="-">Table 4.</span>Accuracy (%) and WikiText-103 perplexity of the
+    <figcaption><span class="fig-label" data-src="-">Table 3.</span>Accuracy (%) and WikiText-103 perplexity of the
     base model (<code>nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16</code>) and the post-trained model (<code>mbdalpha/nemotron-3-nano-4b-fhe</code>, Hub <code>main</code>),
     mean ± sample std over the three evaluation subsamples.</figcaption>
     <div class="scroll"><table><thead><tr><th>Model</th><th class="num">Composite</th><th class="num">GSM8K</th><th class="num">ARC-Challenge</th><th class="num">IFEval strict</th><th class="num">fresh_eval_v1</th><th class="num">WikiText-103 ppl</th></tr></thead><tbody><tr class="total"><th colspan="7">Full polynomial CKKS circuit (42/42 layers, 1,191 levels)</th></tr><tr><td>Base</td><td class="num">38.9 ± 1.1</td><td class="num">54.0 ± 2.2</td><td class="num">51.1 ± 1.0</td><td class="num">34.0 ± 3.6</td><td class="num">16.4</td><td class="num">undefined</td></tr><tr class="lead"><td>Post-trained</td><td class="num">67.5 ± 0.8</td><td class="num">85.2 ± 0.3</td><td class="num">79.5 ± 3.6</td><td class="num">79.3 ± 0.6</td><td class="num">26.0</td><td class="num">14.33 ± 0.26 (seeds 0,1)</td></tr><tr><td class="muted">paired Δ</td><td class="num">+28.6 ± 1.6</td><td class="num">+31.2 ± 2.4</td><td class="num">+28.4 ± 4.1</td><td class="num">+45.3 ± 4.0</td><td class="num">+9.6</td><td class="num">-</td></tr><tr class="total"><th colspan="7">Standard PyTorch ops (plaintext ceiling)</th></tr><tr><td>Base</td><td class="num">72.7 ± 1.3</td><td class="num">90.2 ± 1.3</td><td class="num">84.0 ± 3.2</td><td class="num">87.0 ± 1.0</td><td class="num">29.6</td><td class="num">13.52 ± 0.17</td></tr><tr><td>Post-trained</td><td class="num">70.6 ± 1.9</td><td class="num">88.7 ± 3.3</td><td class="num">83.1 ± 3.2</td><td class="num">81.7 ± 4.0</td><td class="num">29.2</td><td class="num">13.88 ± 0.16</td></tr><tr><td class="muted">paired Δ</td><td class="num">−2.0 ± 0.9</td><td class="num">−1.5 ± 2.2</td><td class="num">−0.9 ± 0.2</td><td class="num">−5.3 ± 3.8</td><td class="num">−0.4</td><td class="num">+0.36 ± 0.01</td></tr></tbody></table></div>
@@ -629,12 +615,12 @@ non-finite WikiText windows: 1</title><line class="err s1" x1="406.7" x2="406.7"
   </figure>
 
   <h3 id="latency"><span class="secno" data-src="-">5.2</span>Encrypted latency, from one H100 to eight</h3>
-  <p><a class="xref" href="#tab-latency">Table 5</a> shows three endpoints: the initial naive pilot on one H100, the final
+  <p><a class="xref" href="#tab-latency">Table 4</a> shows three endpoints: the initial naive pilot on one H100, the final
   optimized configuration on one H100, and the final configuration on eight H100s. Each row times one token through
   all 42 encrypted layers, online and with the periodic Mamba state refresh amortized at the measured
   cadence.</p>
   <figure class="jp-table wide" id="tab-latency">
-    <figcaption data-src="-"><span class="fig-label">Table 5.</span>Encrypted latency and throughput. Each cell gives
+    <figcaption data-src="-"><span class="fig-label">Table 4.</span>Encrypted latency and throughput. Each cell gives
     the online figure, then the figure with the Mamba state refresh amortized.</figcaption>
     <div class="scroll"><table><thead><tr><th>Configuration</th><th>Circuit</th><th>Weights</th><th>Security</th><th class="num">Latency (s)<br>online / + refresh</th><th class="num">Throughput (tok/s)<br>online / + refresh</th></tr></thead><tbody><tr><td>Initial naive baseline, 1× H100</td><td>smaller pilot circuit, summed per layer</td><td>pilot circuit</td><td>HEonGPU sec128 preset</td><td class="num">68.55 / 129.32</td><td class="num">0.015 / 0.008</td></tr><tr><td>Final optimized, 1× H100</td><td>full polynomial, 42 layers</td><td>v1 prototype</td><td>≤129.7 bits</td><td class="num">12.94 / 14.10</td><td class="num">0.077 / 0.071</td></tr><tr class="lead"><td>Final 8× H100, single user</td><td>full polynomial, 42 layers</td><td>Post-trained</td><td>≤129.7 bits</td><td class="num">6.32 / 6.49</td><td class="num">0.158 / 0.154</td></tr></tbody></table></div>
     <p class="note" data-src="-">Receipts under <code>results/ckks/</code>: Initial naive baseline, 1× H100: <code>gpu_summary_final.json</code>; Final optimized, 1× H100: <code>receipt_cheddar_l23_l3_1xh100_d8.json.gz</code>; Final 8× H100, single user: <code>halo_native_ckks_summary.json</code>. Each optimization
@@ -653,18 +639,13 @@ Cheddar, full polynomial, 42 layers, Post-trained weights
 Cheddar h=192, dnum 8, log PQ 1680.4: ≤129.7 bits
 per user: 6.32 s online, 6.49 s with state refresh (0.158 / 0.154 tok/s)</title><text class="label strong" x="240" y="116.0" text-anchor="end">Final 8× H100, single user</text><rect class="bar s1" x="250" y="99" width="100.2" height="26" rx="3"/><text class="value strong" x="358.2" y="116.0">6.49 s</text></g><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatch" x1="0" y1="0" x2="0" y2="6"/></pattern></defs><line class="axis" x1="250" x2="250" y1="12" y2="132"/></svg></div>
     <figcaption><span class="fig-label" data-src="-">Figure 2.</span>Seconds per encrypted token for the rows
-    of <a class="xref" href="#tab-latency">Table 5</a> (log scale), Mamba state refresh amortized.</figcaption>
+    of <a class="xref" href="#tab-latency">Table 4</a> (log scale), Mamba state refresh amortized.</figcaption>
   </figure>
   <p>On one H100 the full 42-layer circuit takes 14.10 s/token (12.94 s online), measured on the v1 prototype&#x27;s weights. The post-trained weights ran on 8× H100 only: 6.32 s online and 6.49 s with the state refresh amortized. The pilot&#x27;s 129.3 s is a smaller circuit on HEonGPU, summed per layer, a starting point rather than a like-for-like baseline. The post-trained 8× token is 0.59 s slower online than the v1 prototype&#x27;s 5.73 s on the same chain. <span data-src="results/ckks/HALO_NATIVE_CKKS_H100.md">The bootstraps are identical to the hundredth of a
   millisecond; the extra time sits in the phases GPU 0 shares with its peers. Different 8× nodes ran the two receipts,
   so the cause is inferred, not isolated.</span></p>
 
   <h3 id="layers"><span class="secno" data-src="-">5.3</span>All 42 layers encrypted</h3>
-  <figure class="jp-table" id="tab-single">
-    <figcaption><span class="fig-label" data-src="-">Table 6.</span>One token of the submitted model through all 42
-    layers, encrypted on 8× H100.</figcaption>
-    <div class="scroll"><table class="measurements"><thead><tr><th>Metric</th><th class="num">Measured</th></tr></thead><tbody><tr><td>One warm token, 42 layers, 8× H100</td><td class="num">6.318 s (cold 10.726 s)</td></tr><tr><td>SSM state refresh (630 bootstraps over 8 GPUs), every 10 tokens</td><td class="num">1.771 s</td></tr><tr><td>Bootstraps per token</td><td class="num">170 × 17.26 ms = 2.935 s, all on GPU 0</td></tr><tr><td>Layers passing the per-block rule (max abs or rel L2 below 1.0e-4)</td><td class="num">29 of 42</td></tr><tr><td>Layer-41 rel L2</td><td class="num">1.95e-4 (the v1 prototype's exact-arithmetic stand-in, same prompt: 1.92e-4)</td></tr><tr><td>Next token</td><td class="num"><code> The</code>, top-5 in the same order as PyTorch</td></tr><tr><td>KL, PyTorch to decrypted</td><td class="num">2.0e-8</td></tr></tbody></table></div>
-  </figure>
   <figure id="fig-layers">
     <div class="legend"><span class="k1">Post-trained, 8× H100</span><span class="k3">v1 prototype, 8× H100</span><span class="dashk">v1 prototype, exact-arithmetic stand-in</span><span class="dash">per-block rule</span></div>
     <div class="chart-box"><svg viewBox="0 0 760 380" class="chart" role="img" aria-label="Per-layer relative L2 error, layers 0 to 41"><line class="grid" x1="64" x2="736" y1="306.0" y2="306.0"/><text class="tick" x="56" y="310.0" text-anchor="end">1e-6</text><line class="grid" x1="64" x2="736" y1="210.7" y2="210.7"/><text class="tick" x="56" y="214.7" text-anchor="end">1e-5</text><line class="grid" x1="64" x2="736" y1="115.3" y2="115.3"/><text class="tick" x="56" y="119.3" text-anchor="end">1e-4</text><line class="grid" x1="64" x2="736" y1="20.0" y2="20.0"/><text class="tick" x="56" y="24.0" text-anchor="end">1e-3</text><line class="tol" x1="64" x2="736" y1="115.3" y2="115.3"/><path class="line s2 dashed" d="M72.0,224.9 L88.0,118.5 L104.0,134.4 L120.0,109.3 L136.0,125.0 L152.0,119.4 L168.0,135.7 L184.0,147.0 L200.0,114.2 L216.0,123.4 L232.0,104.5 L248.0,121.7 L264.0,123.4 L280.0,120.7 L296.0,126.9 L312.0,130.3 L328.0,138.0 L344.0,139.0 L360.0,137.3 L376.0,138.9 L392.0,140.0 L408.0,145.5 L424.0,147.5 L440.0,157.8 L456.0,157.9 L472.0,157.8 L488.0,159.4 L504.0,155.0 L520.0,158.8 L536.0,147.4 L552.0,155.6 L568.0,176.0 L584.0,172.4 L600.0,160.0 L616.0,160.8 L632.0,162.6 L648.0,166.8 L664.0,159.0 L680.0,162.1 L696.0,86.8 L712.0,95.7 L728.0,88.4"/><path class="line s3" d="M72.0,130.3 L88.0,110.8 L104.0,116.1 L120.0,102.5 L136.0,113.1 L152.0,103.8 L168.0,112.3 L184.0,121.1 L200.0,104.4 L216.0,110.6 L232.0,100.0 L248.0,116.0 L264.0,116.3 L280.0,113.7 L296.0,116.3 L312.0,119.8 L328.0,94.0 L344.0,94.4 L360.0,94.8 L376.0,94.8 L392.0,98.0 L408.0,101.8 L424.0,105.3 L440.0,114.6 L456.0,114.4 L472.0,118.7 L488.0,114.1 L504.0,117.3 L520.0,118.9 L536.0,118.8 L552.0,125.0 L568.0,130.0 L584.0,131.5 L600.0,131.5 L616.0,132.9 L632.0,133.7 L648.0,137.4 L664.0,135.0 L680.0,137.3 L696.0,85.2 L712.0,94.2 L728.0,85.6"/><path class="line s1" d="M72.0,132.6 L88.0,112.0 L104.0,116.0 L120.0,100.4 L136.0,110.0 L152.0,99.2 L168.0,107.7 L184.0,116.6 L200.0,110.8 L216.0,115.5 L232.0,108.2 L248.0,122.9 L264.0,123.2 L280.0,120.4 L296.0,121.3 L312.0,124.0 L328.0,94.8 L344.0,95.8 L360.0,96.9 L376.0,97.4 L392.0,101.2 L408.0,104.3 L424.0,107.8 L440.0,116.9 L456.0,116.4 L472.0,120.8 L488.0,114.3 L504.0,118.2 L520.0,119.8 L536.0,118.7 L552.0,124.2 L568.0,127.6 L584.0,129.5 L600.0,130.1 L616.0,132.6 L632.0,132.7 L648.0,135.7 L664.0,131.7 L680.0,134.4 L696.0,86.6 L712.0,94.6 L728.0,87.6"/><g class="mark" tabindex="0"><title>layer 0 (mamba): within the 1e-4 rule
@@ -850,594 +831,14 @@ GPU 0 0.082 s, 2 bootstraps</title><rect class="hit" x="721.0" y="20" width="14"
     <div class="scroll"><table><thead><tr><th class="num">Layer</th><th>Type</th><th class="num">rel L2, post-trained</th><th class="num">rel L2, v1 prototype</th><th class="num">rel L2, exact (v1 prototype)</th><th class="num">max abs</th><th class="num">output max abs</th><th class="num">GPU 0 s</th><th class="num">boots</th><th>≤ 1e-4</th></tr></thead><tbody><tr><td class="num">0</td><td>mamba</td><td class="num">6.6e-5</td><td class="num">7.0e-5</td><td class="num">7.1e-6</td><td class="num">4.5e-6</td><td class="num">0.37</td><td class="num">0.163</td><td class="num">4</td><td>yes</td></tr><tr><td class="num">1</td><td>mlp</td><td class="num">1.1e-4</td><td class="num">1.1e-4</td><td class="num">9.3e-5</td><td class="num">7.2e-6</td><td class="num">0.383</td><td class="num">0.082</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">2</td><td>mamba</td><td class="num">9.8e-5</td><td class="num">9.8e-5</td><td class="num">6.3e-5</td><td class="num">1.6e-5</td><td class="num">0.809</td><td class="num">0.178</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">3</td><td>mlp</td><td class="num">1.4e-4</td><td class="num">1.4e-4</td><td class="num">1.2e-4</td><td class="num">1.7e-5</td><td class="num">0.771</td><td class="num">0.083</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">4</td><td>mamba</td><td class="num">1.1e-4</td><td class="num">1.1e-4</td><td class="num">7.9e-5</td><td class="num">3.8e-5</td><td class="num">1.39</td><td class="num">0.181</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">5</td><td>mlp</td><td class="num">1.5e-4</td><td class="num">1.3e-4</td><td class="num">9.1e-5</td><td class="num">5.0e-5</td><td class="num">0.992</td><td class="num">0.082</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">6</td><td>mamba</td><td class="num">1.2e-4</td><td class="num">1.1e-4</td><td class="num">6.1e-5</td><td class="num">7.5e-5</td><td class="num">1.7</td><td class="num">0.180</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">7</td><td>mamba</td><td class="num">9.7e-5</td><td class="num">8.7e-5</td><td class="num">4.7e-5</td><td class="num">9.3e-5</td><td class="num">2.84</td><td class="num">0.178</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">8</td><td>mlp</td><td class="num">1.1e-4</td><td class="num">1.3e-4</td><td class="num">1.0e-4</td><td class="num">1.1e-4</td><td class="num">2.47</td><td class="num">0.080</td><td class="num">2</td><td>no</td></tr><tr><td class="num">9</td><td>mamba</td><td class="num">1.0e-4</td><td class="num">1.1e-4</td><td class="num">8.2e-5</td><td class="num">2.3e-4</td><td class="num">3.47</td><td class="num">0.180</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">10</td><td>mlp</td><td class="num">1.2e-4</td><td class="num">1.4e-4</td><td class="num">1.3e-4</td><td class="num">2.5e-4</td><td class="num">4.33</td><td class="num">0.081</td><td class="num">2</td><td>no</td></tr><tr><td class="num">11</td><td>mamba</td><td class="num">8.3e-5</td><td class="num">9.8e-5</td><td class="num">8.6e-5</td><td class="num">2.6e-4</td><td class="num">10.6</td><td class="num">0.180</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">12</td><td>attention</td><td class="num">8.3e-5</td><td class="num">9.8e-5</td><td class="num">8.2e-5</td><td class="num">2.6e-4</td><td class="num">10.7</td><td class="num">0.258</td><td class="num">8</td><td>yes</td></tr><tr><td class="num">13</td><td>mlp</td><td class="num">8.9e-5</td><td class="num">1.0e-4</td><td class="num">8.8e-5</td><td class="num">2.8e-4</td><td class="num">9.89</td><td class="num">0.082</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">14</td><td>mamba</td><td class="num">8.7e-5</td><td class="num">9.8e-5</td><td class="num">7.6e-5</td><td class="num">2.6e-4</td><td class="num">12.1</td><td class="num">0.179</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">15</td><td>mlp</td><td class="num">8.1e-5</td><td class="num">9.0e-5</td><td class="num">7.0e-5</td><td class="num">2.8e-4</td><td class="num">16.6</td><td class="num">0.082</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">16</td><td>mamba</td><td class="num">1.6e-4</td><td class="num">1.7e-4</td><td class="num">5.8e-5</td><td class="num">2.2e-3</td><td class="num">25.7</td><td class="num">0.181</td><td class="num">5</td><td>no</td></tr><tr><td class="num">17</td><td>attention</td><td class="num">1.6e-4</td><td class="num">1.7e-4</td><td class="num">5.6e-5</td><td class="num">2.3e-3</td><td class="num">23</td><td class="num">0.256</td><td class="num">8</td><td>no</td></tr><tr><td class="num">18</td><td>mlp</td><td class="num">1.6e-4</td><td class="num">1.6e-4</td><td class="num">5.9e-5</td><td class="num">2.3e-3</td><td class="num">21.2</td><td class="num">0.081</td><td class="num">2</td><td>no</td></tr><tr><td class="num">19</td><td>mamba</td><td class="num">1.5e-4</td><td class="num">1.6e-4</td><td class="num">5.7e-5</td><td class="num">2.3e-3</td><td class="num">21.4</td><td class="num">0.175</td><td class="num">5</td><td>no</td></tr><tr><td class="num">20</td><td>mlp</td><td class="num">1.4e-4</td><td class="num">1.5e-4</td><td class="num">5.5e-5</td><td class="num">2.3e-3</td><td class="num">29.5</td><td class="num">0.082</td><td class="num">2</td><td>no</td></tr><tr><td class="num">21</td><td>mamba</td><td class="num">1.3e-4</td><td class="num">1.4e-4</td><td class="num">4.8e-5</td><td class="num">2.2e-3</td><td class="num">36.8</td><td class="num">0.179</td><td class="num">5</td><td>no</td></tr><tr><td class="num">22</td><td>mlp</td><td class="num">1.2e-4</td><td class="num">1.3e-4</td><td class="num">4.6e-5</td><td class="num">2.3e-3</td><td class="num">47.9</td><td class="num">0.079</td><td class="num">2</td><td>no</td></tr><tr><td class="num">23</td><td>mamba</td><td class="num">9.6e-5</td><td class="num">1.0e-4</td><td class="num">3.6e-5</td><td class="num">2.9e-3</td><td class="num">75.7</td><td class="num">0.181</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">24</td><td>attention</td><td class="num">9.7e-5</td><td class="num">1.0e-4</td><td class="num">3.6e-5</td><td class="num">3.1e-3</td><td class="num">67.6</td><td class="num">0.257</td><td class="num">8</td><td>yes</td></tr><tr><td class="num">25</td><td>mlp</td><td class="num">8.8e-5</td><td class="num">9.2e-5</td><td class="num">3.6e-5</td><td class="num">2.3e-3</td><td class="num">84.6</td><td class="num">0.083</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">26</td><td>mamba</td><td class="num">1.0e-4</td><td class="num">1.0e-4</td><td class="num">3.5e-5</td><td class="num">4.9e-3</td><td class="num">80.9</td><td class="num">0.181</td><td class="num">5</td><td>no</td></tr><tr><td class="num">27</td><td>mlp</td><td class="num">9.3e-5</td><td class="num">9.5e-5</td><td class="num">3.8e-5</td><td class="num">5.2e-3</td><td class="num">103</td><td class="num">0.083</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">28</td><td>mamba</td><td class="num">9.0e-5</td><td class="num">9.2e-5</td><td class="num">3.5e-5</td><td class="num">5.0e-3</td><td class="num">138</td><td class="num">0.181</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">29</td><td>mlp</td><td class="num">9.2e-5</td><td class="num">9.2e-5</td><td class="num">4.6e-5</td><td class="num">6.3e-3</td><td class="num">158</td><td class="num">0.082</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">30</td><td>mamba</td><td class="num">8.1e-5</td><td class="num">7.9e-5</td><td class="num">3.8e-5</td><td class="num">1.1e-2</td><td class="num">254</td><td class="num">0.178</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">31</td><td>mamba</td><td class="num">7.4e-5</td><td class="num">7.0e-5</td><td class="num">2.3e-5</td><td class="num">4.3e-2</td><td class="num">640</td><td class="num">0.178</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">32</td><td>attention</td><td class="num">7.1e-5</td><td class="num">6.8e-5</td><td class="num">2.5e-5</td><td class="num">3.1e-2</td><td class="num">546</td><td class="num">0.259</td><td class="num">8</td><td>yes</td></tr><tr><td class="num">33</td><td>mlp</td><td class="num">7.0e-5</td><td class="num">6.8e-5</td><td class="num">3.4e-5</td><td class="num">1.7e-2</td><td class="num">446</td><td class="num">0.081</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">34</td><td>mamba</td><td class="num">6.6e-5</td><td class="num">6.5e-5</td><td class="num">3.3e-5</td><td class="num">9.5e-3</td><td class="num">462</td><td class="num">0.182</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">35</td><td>mamba</td><td class="num">6.6e-5</td><td class="num">6.4e-5</td><td class="num">3.2e-5</td><td class="num">5.6e-3</td><td class="num">490</td><td class="num">0.180</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">36</td><td>mamba</td><td class="num">6.1e-5</td><td class="num">5.9e-5</td><td class="num">2.9e-5</td><td class="num">5.5e-3</td><td class="num">611</td><td class="num">0.181</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">37</td><td>mlp</td><td class="num">6.7e-5</td><td class="num">6.2e-5</td><td class="num">3.5e-5</td><td class="num">7.2e-3</td><td class="num">610</td><td class="num">0.084</td><td class="num">2</td><td>yes</td></tr><tr><td class="num">38</td><td>mamba</td><td class="num">6.3e-5</td><td class="num">5.9e-5</td><td class="num">3.2e-5</td><td class="num">6.1e-3</td><td class="num">706</td><td class="num">0.181</td><td class="num">5</td><td>yes</td></tr><tr><td class="num">39</td><td>mlp</td><td class="num">2.0e-4</td><td class="num">2.1e-4</td><td class="num">2.0e-4</td><td class="num">1.3e-2</td><td class="num">683</td><td class="num">0.082</td><td class="num">2</td><td>no</td></tr><tr><td class="num">40</td><td>mamba</td><td class="num">1.7e-4</td><td class="num">1.7e-4</td><td class="num">1.6e-4</td><td class="num">2.8e-2</td><td class="num">989</td><td class="num">0.180</td><td class="num">5</td><td>no</td></tr><tr><td class="num">41</td><td>mlp</td><td class="num">2.0e-4</td><td class="num">2.0e-4</td><td class="num">1.9e-4</td><td class="num">2.0e-2</td><td class="num">631</td><td class="num">0.082</td><td class="num">2</td><td>no</td></tr></tbody></table></div>
   </details>
 
-  <h3 id="time"><span class="secno" data-src="-">5.4</span>Where the time goes</h3>
-  <p data-src="results/ckks/halo_native_ckks_summary.json">GPU 0 runs the bootstraps, activations, norms and attention; the other seven GPUs share the matrix-vector products
-  and the Mamba scan.</p>
-  <figure id="fig-time">
-    <div class="chart-box"><svg viewBox="0 0 760 74" class="chart" role="img" aria-label="Where GPU 0&#x27;s time goes in one 8x H100 token"><g class="mark" tabindex="0"><title>bootstraps
-2.93 s of 6.18 s GPU-0 eval</title><rect class="bar s1" x="10.0" y="30" width="350.5" height="30"/><text class="inbar" x="16.0" y="49.0">2.93 s</text></g><g class="mark" tabindex="0"><title>activations, norms, attention
-1.49 s of 6.18 s GPU-0 eval</title><rect class="bar s3" x="361.5" y="30" width="177.1" height="30"/><text class="inbar" x="367.5" y="49.0">1.49 s</text></g><g class="mark" tabindex="0"><title>waiting on peers&#x27; matvecs
-1.07 s of 6.18 s GPU-0 eval</title><rect class="bar s2" x="539.6" y="30" width="126.9" height="30"/><text class="inbar" x="545.6" y="49.0">1.07 s</text></g><g class="mark" tabindex="0"><title>sharded Mamba scan
-0.69 s of 6.18 s GPU-0 eval</title><rect class="bar s4" x="667.5" y="30" width="81.5" height="30"/><text class="inbar" x="673.5" y="49.0">0.69 s</text></g><text class="axis-label" x="10" y="20">GPU 0, one warm token: 6.18 s of phases, 6.18 s eval wall</text></svg><div class="legend"><span class="k1">bootstraps</span><span class="k3">activations, norms, attention</span><span class="k2">waiting on peers&#x27; matvecs</span><span class="k4">sharded Mamba scan</span></div></div>
-    <figcaption data-src="results/ckks/halo_native_ckks_summary.json"><span class="fig-label" data-src="-">Figure 4.</span>Where GPU 0's time goes in one warm 8× H100 token.
-    170 bootstraps per token at 17.26 ms each: 2.93 s, all on GPU 0.</figcaption>
-  </figure>
-  <figure class="jp-table" id="tab-boots">
-    <figcaption><span class="fig-label" data-src="-">Table 7.</span>Bootstraps per token by block type.</figcaption>
-    <div class="scroll"><table><thead><tr><th>Block type</th><th class="num">layers</th><th class="num">bootstraps</th><th class="num">per layer</th></tr></thead><tbody><tr><td>mamba</td><td class="num">21</td><td class="num">104</td><td class="num">5.0</td></tr><tr><td>mlp</td><td class="num">17</td><td class="num">34</td><td class="num">2.0</td></tr><tr><td>attention</td><td class="num">4</td><td class="num">32</td><td class="num">8.0</td></tr><tr class="total"><th>total</th><td class="num">42</td><td class="num">170</td><td class="num">-</td></tr></tbody></table></div>
-  </figure>
-
-  <h3 id="demo"><span class="secno" data-src="-">5.5</span>An end-to-end encrypted answer</h3>
+  <h3 id="demo"><span class="secno" data-src="-">5.4</span>An end-to-end encrypted answer</h3>
   <p>The submitted model answers a word problem under encryption on 8× H100. Of the 58 chat tokens, the client encrypts the state of the 5 public chat-template tokens, and the other 53 enter the circuit encrypted: 52 teacher-forced prefill steps, then a generation step that takes the last prompt token and emits the first answer token, then 39 more generation steps, for 92 encrypted steps and 40 generated tokens. The SSM state is refreshed under encryption every 10 steps. The client decrypts only layer 41's output and applies the final norm and <code>lm_head</code>.
   Each step's decrypted next token is checked against the PyTorch run of the same circuit.</p>
   <figure id="fig-transcript">
     <blockquote class="prompt">A train travels at 60 km per hour for 3 hours and then at 40 km per hour for 2 hours. How far does it travel in total? Answer in two short sentences.</blockquote><p class="decoded"><span class="ok">The</span><span class="ok"> train</span><span class="ok"> travels</span><span class="ok"> </span><span class="ok">1</span><span class="ok">8</span><span class="ok">0</span><span class="ok"> km</span><span class="ok"> in</span><span class="ok"> the</span><span class="ok"> first</span><span class="ok"> </span><span class="ok">3</span><span class="ok"> hours</span><span class="ok">.</span><span class="ok"> It</span><span class="ok"> travels</span><span class="ok"> </span><span class="ok">8</span><span class="ok">0</span><span class="ok"> km</span><span class="ok"> in</span><span class="ok"> the</span><span class="ok"> next</span><span class="ok"> </span><span class="ok">2</span><span class="ok"> hours</span><span class="ok">.</span><span class="ok"> In</span><span class="ok"> total</span><span class="ok">,</span><span class="ok"> it</span><span class="ok"> travels</span><span class="ok"> </span><span class="ok">2</span><span class="ok">6</span><span class="ok">0</span><span class="ok"> km</span><span class="ok">.</span><span class="ok">&lt;|im_end|&gt;</span></p>
-    <figcaption><span class="fig-label" data-src="-">Figure 5.</span>The encrypted decode transcript. Each generated
+    <figcaption><span class="fig-label" data-src="-">Figure 4.</span>The encrypted decode transcript. Each generated
     token was decrypted from the 42-layer circuit on 8× H100; a green underline marks a top-1 match with PyTorch, a red
     one a mismatch.</figcaption>
-  </figure>
-  <figure id="fig-demo">
-    <div class="jp-controls" role="tablist" aria-label="Decode error" data-label="View"><button type="button" role="tab" id="demo-kl-tab" aria-selected="true" tabindex="0" aria-controls="demo-kl">KL</button><button type="button" role="tab" id="demo-layer41-tab" aria-selected="false" tabindex="-1" aria-controls="demo-layer41">layer-41 rel L2</button></div>
-    <div class="legend"><span class="k1">8× H100, encrypted</span><span class="dashk">exact-arithmetic stand-in, same fixtures</span></div>
-    <div class="pane" role="tabpanel" aria-labelledby="demo-kl-tab" id="demo-kl"><svg viewBox="0 0 760 340" class="chart" role="img" aria-label="Encrypted decode: KL, PyTorch to decrypted per step"><rect class="shade" x="444.1" y="24" width="291.9" height="260"/><text class="direct" x="451.1" y="17">generated</text><text class="direct" x="72" y="17">encrypted prefill</text><line class="grid" x1="64" x2="736" y1="284.0" y2="284.0"/><text class="tick" x="56" y="288.0" text-anchor="end">1e-13</text><line class="grid" x1="64" x2="736" y1="251.5" y2="251.5"/><text class="tick" x="56" y="255.5" text-anchor="end">1e-12</text><line class="grid" x1="64" x2="736" y1="219.0" y2="219.0"/><text class="tick" x="56" y="223.0" text-anchor="end">1e-11</text><line class="grid" x1="64" x2="736" y1="186.5" y2="186.5"/><text class="tick" x="56" y="190.5" text-anchor="end">1e-10</text><line class="grid" x1="64" x2="736" y1="154.0" y2="154.0"/><text class="tick" x="56" y="158.0" text-anchor="end">1e-9</text><line class="grid" x1="64" x2="736" y1="121.5" y2="121.5"/><text class="tick" x="56" y="125.5" text-anchor="end">1e-8</text><line class="grid" x1="64" x2="736" y1="89.0" y2="89.0"/><text class="tick" x="56" y="93.0" text-anchor="end">1e-7</text><line class="grid" x1="64" x2="736" y1="56.5" y2="56.5"/><text class="tick" x="56" y="60.5" text-anchor="end">1e-6</text><line class="grid" x1="64" x2="736" y1="24.0" y2="24.0"/><text class="tick" x="56" y="28.0" text-anchor="end">1e-5</text><line class="refresh" x1="132.3" x2="132.3" y1="24" y2="284"/><line class="refresh" x1="204.8" x2="204.8" y1="24" y2="284"/><line class="refresh" x1="277.3" x2="277.3" y1="24" y2="284"/><line class="refresh" x1="349.9" x2="349.9" y1="24" y2="284"/><line class="refresh" x1="422.4" x2="422.4" y1="24" y2="284"/><line class="refresh" x1="494.9" x2="494.9" y1="24" y2="284"/><line class="refresh" x1="567.4" x2="567.4" y1="24" y2="284"/><line class="refresh" x1="640.0" x2="640.0" y1="24" y2="284"/><line class="refresh" x1="712.5" x2="712.5" y1="24" y2="284"/><path class="line s2 dashed" d="M70.0,157.1 L77.3,123.9 L84.5,114.2 L91.8,99.7 L99.0,103.9 L106.3,120.9 L113.5,116.6 L120.8,123.9 L128.0,161.7 L135.3,123.2 L142.5,146.2 L149.8,151.9 L157.0,113.3 L164.3,120.2 L171.5,147.4 L178.8,125.1 L186.0,120.4 L193.3,141.9 L200.5,113.2 L207.8,159.4 L215.1,118.5 L222.3,149.1 L229.6,200.5 L236.8,176.7 L244.1,179.7 L251.3,181.7 L258.6,153.8 L265.8,172.2 L273.1,150.1 L280.3,159.6 L287.6,119.1 L294.8,121.4 L302.1,134.6 L309.3,170.7 L316.6,140.9 L323.8,131.9 L331.1,158.8 L338.4,129.8 L345.6,155.0 L352.9,130.7 L360.1,123.6 L367.4,103.1 L374.6,104.0 L381.9,131.2 L389.1,172.9 L396.4,202.5 L403.6,194.4 L410.9,113.1 L418.1,160.0 L425.4,124.5 L432.6,116.0 L439.9,146.0 L447.1,126.4 L454.4,161.3 L461.6,172.7 L468.9,146.1 L476.2,154.7 L483.4,163.6 L490.7,220.7 L497.9,158.2 L505.2,138.4 L512.4,155.7 L519.7,220.4 L526.9,105.7 L534.2,231.9 L541.4,168.3 L548.7,131.0 L555.9,131.4 L563.2,151.8 L570.4,143.7 L577.7,201.3 L584.9,260.6 L592.2,205.7 L599.5,179.6 L606.7,247.7 L614.0,139.6 L621.2,228.4 L628.5,263.8 L635.7,207.5 L643.0,139.9 L650.2,108.1 L657.5,232.0 L664.7,194.9 L672.0,177.2 L679.2,99.3 L686.5,176.0 L693.7,183.9 L701.0,207.2 L708.2,239.7 L715.5,174.4 L722.7,176.8 L730.0,196.7"/><path class="line s1" d="M70.0,159.8 L77.3,136.3 L84.5,108.9 L91.8,97.9 L99.0,93.4 L106.3,107.3 L113.5,79.7 L120.8,105.5 L128.0,140.4 L135.3,121.6 L142.5,129.6 L149.8,162.9 L157.0,115.1 L164.3,107.3 L171.5,137.9 L178.8,103.6 L186.0,111.8 L193.3,93.1 L200.5,100.7 L207.8,147.7 L215.1,118.4 L222.3,161.7 L229.6,165.3 L236.8,119.8 L244.1,148.9 L251.3,176.6 L258.6,104.1 L265.8,120.1 L273.1,118.8 L280.3,143.9 L287.6,108.6 L294.8,85.5 L302.1,113.0 L309.3,133.4 L316.6,126.5 L323.8,90.1 L331.1,119.5 L338.4,119.3 L345.6,151.6 L352.9,117.4 L360.1,53.1 L367.4,49.9 L374.6,74.2 L381.9,114.5 L389.1,157.0 L396.4,152.5 L403.6,168.9 L410.9,84.3 L418.1,130.9 L425.4,48.1 L432.6,82.3 L439.9,122.3 L447.1,99.9 L454.4,133.5 L461.6,106.5 L468.9,93.2 L476.2,98.2 L483.4,113.0 L490.7,191.3 L497.9,134.7 L505.2,73.8 L512.4,111.3 L519.7,210.5 L526.9,95.5 L534.2,207.5 L541.4,175.2 L548.7,89.0 L555.9,69.9 L563.2,95.4 L570.4,96.8 L577.7,184.0 L584.9,250.4 L592.2,194.5 L599.5,147.4 L606.7,230.6 L614.0,134.7 L621.2,175.8 L628.5,240.5 L635.7,192.9 L643.0,170.3 L650.2,78.2 L657.5,205.4 L664.7,185.7 L672.0,129.2 L679.2,80.1 L686.5,138.0 L693.7,180.4 L701.0,201.3 L708.2,217.0 L715.5,190.7 L722.7,137.9 L730.0,127.9"/><g class="mark" tabindex="0"><title>step 0 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 6.6e-10 (stand-in 8.0e-10)
-PyTorch top-1 margin 3.437; step wall 6.70 s</title><rect class="hit" x="66.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="70.0" cy="159.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 1 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.5e-9 (stand-in 8.4e-9)
-PyTorch top-1 margin 2.834; step wall 6.91 s</title><rect class="hit" x="73.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="77.3" cy="136.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 2 (prefill): &#x27;I&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.4e-8 (stand-in 1.7e-8)
-PyTorch top-1 margin 1.257; step wall 6.54 s</title><rect class="hit" x="81.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="84.5" cy="108.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 3 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.3e-8 (stand-in 4.7e-8)
-PyTorch top-1 margin 0.848; step wall 6.61 s</title><rect class="hit" x="88.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="91.8" cy="97.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 4 (prefill): &#x27; leaves&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 7.3e-8 (stand-in 3.5e-8)
-PyTorch top-1 margin 0.244; step wall 6.55 s</title><rect class="hit" x="95.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="99.0" cy="93.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 5 (prefill): &#x27; at&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.7e-8 (stand-in 1.0e-8)
-PyTorch top-1 margin 0.809; step wall 6.43 s</title><rect class="hit" x="102.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="106.3" cy="107.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 6 (prefill): &#x27; a&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.9e-7 (stand-in 1.4e-8)
-PyTorch top-1 margin 0.247; step wall 6.61 s</title><rect class="hit" x="110.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="113.5" cy="79.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 7 (prefill): &#x27;6&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.1e-8 (stand-in 8.5e-9)
-PyTorch top-1 margin 0.629; step wall 6.56 s</title><rect class="hit" x="117.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="120.8" cy="105.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 8 (prefill): &#x27;0&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.6e-9 (stand-in 5.8e-10)
-PyTorch top-1 margin 3.594; step wall 6.52 s</title><rect class="hit" x="124.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="128.0" cy="140.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 9 (prefill): &#x27; km&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 9.9e-9 (stand-in 8.9e-9)
-PyTorch top-1 margin 2.382; step wall 8.30 s; state refreshed</title><rect class="hit" x="131.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="135.3" cy="121.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 10 (prefill): &#x27;/h&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.6e-9 (stand-in 1.7e-9)
-PyTorch top-1 margin 5.223; step wall 5.95 s</title><rect class="hit" x="139.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="142.5" cy="129.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 11 (prefill): &#x27; hour&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.3e-10 (stand-in 1.2e-9)
-PyTorch top-1 margin 4.814; step wall 6.28 s</title><rect class="hit" x="146.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="149.8" cy="162.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 12 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.6e-8 (stand-in 1.8e-8)
-PyTorch top-1 margin 1.638; step wall 6.00 s</title><rect class="hit" x="153.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="157.0" cy="115.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 13 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.7e-8 (stand-in 1.1e-8)
-PyTorch top-1 margin 1.436; step wall 6.41 s</title><rect class="hit" x="160.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="164.3" cy="107.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 14 (prefill): &#x27;2&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.1e-9 (stand-in 1.6e-9)
-PyTorch top-1 margin 1.096; step wall 5.85 s</title><rect class="hit" x="168.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="171.5" cy="137.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 15 (prefill): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.5e-8 (stand-in 7.8e-9)
-PyTorch top-1 margin 1.320; step wall 6.22 s</title><rect class="hit" x="175.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="178.8" cy="103.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 16 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.0e-8 (stand-in 1.1e-8)
-PyTorch top-1 margin 1.596; step wall 6.02 s</title><rect class="hit" x="182.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="186.0" cy="111.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 17 (prefill): &#x27; then&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 7.5e-8 (stand-in 2.4e-9)
-PyTorch top-1 margin 2.312; step wall 6.46 s</title><rect class="hit" x="189.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="193.3" cy="93.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 18 (prefill): &#x27; at&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 4.4e-8 (stand-in 1.8e-8)
-PyTorch top-1 margin 1.182; step wall 6.19 s</title><rect class="hit" x="197.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="200.5" cy="100.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 19 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.6e-9 (stand-in 6.8e-10)
-PyTorch top-1 margin 4.001; step wall 8.24 s; state refreshed</title><rect class="hit" x="204.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="207.8" cy="147.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 20 (prefill): &#x27;8&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.2e-8 (stand-in 1.2e-8)
-PyTorch top-1 margin 0.359; step wall 6.23 s</title><rect class="hit" x="211.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="215.1" cy="118.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 21 (prefill): &#x27;0&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.8e-10 (stand-in 1.4e-9)
-PyTorch top-1 margin 1.250; step wall 6.06 s</title><rect class="hit" x="218.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="222.3" cy="161.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 22 (prefill): &#x27; km&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 4.5e-10 (stand-in 3.7e-11)
-PyTorch top-1 margin 7.124; step wall 6.19 s</title><rect class="hit" x="226.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="229.6" cy="165.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 23 (prefill): &#x27; per&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.1e-8 (stand-in 2.0e-10)
-PyTorch top-1 margin 5.738; step wall 6.63 s</title><rect class="hit" x="233.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="236.8" cy="119.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 24 (prefill): &#x27; hour&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.4e-9 (stand-in 1.6e-10)
-PyTorch top-1 margin 7.528; step wall 6.51 s</title><rect class="hit" x="240.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="244.1" cy="148.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 25 (prefill): &#x27; for&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.0e-10 (stand-in 1.4e-10)
-PyTorch top-1 margin 6.142; step wall 6.55 s</title><rect class="hit" x="247.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="251.3" cy="176.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 26 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.4e-8 (stand-in 1.0e-9)
-PyTorch top-1 margin 2.851; step wall 6.40 s</title><rect class="hit" x="255.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="258.6" cy="104.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 27 (prefill): &#x27;2&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.1e-8 (stand-in 2.8e-10)
-PyTorch top-1 margin 2.239; step wall 5.98 s</title><rect class="hit" x="262.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="265.8" cy="120.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 28 (prefill): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.2e-8 (stand-in 1.3e-9)
-PyTorch top-1 margin 3.937; step wall 6.58 s</title><rect class="hit" x="269.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="273.1" cy="118.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 29 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.0e-9 (stand-in 6.7e-10)
-PyTorch top-1 margin 4.760; step wall 8.06 s; state refreshed</title><rect class="hit" x="276.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="280.3" cy="143.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 30 (prefill): &#x27; What&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.5e-8 (stand-in 1.2e-8)
-PyTorch top-1 margin 0.470; step wall 6.21 s</title><rect class="hit" x="284.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="287.6" cy="108.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 31 (prefill): &#x27; far&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.3e-7 (stand-in 1.0e-8)
-PyTorch top-1 margin 0.119; step wall 6.60 s</title><rect class="hit" x="291.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="294.8" cy="85.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 32 (prefill): &#x27; does&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.8e-8 (stand-in 4.0e-9)
-PyTorch top-1 margin 1.243; step wall 6.21 s</title><rect class="hit" x="298.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="302.1" cy="113.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 33 (prefill): &#x27; the&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 4.3e-9 (stand-in 3.1e-10)
-PyTorch top-1 margin 1.040; step wall 6.37 s</title><rect class="hit" x="305.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="309.3" cy="133.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 34 (prefill): &#x27; travel&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 7.0e-9 (stand-in 2.5e-9)
-PyTorch top-1 margin 4.941; step wall 6.58 s</title><rect class="hit" x="313.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="316.6" cy="126.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 35 (prefill): &#x27; in&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 9.3e-8 (stand-in 4.8e-9)
-PyTorch top-1 margin 0.680; step wall 6.36 s</title><rect class="hit" x="320.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="323.8" cy="90.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 36 (prefill): &#x27; total&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.2e-8 (stand-in 7.1e-10)
-PyTorch top-1 margin 5.149; step wall 6.44 s</title><rect class="hit" x="327.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="331.1" cy="119.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 37 (prefill): &#x27;?&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.2e-8 (stand-in 5.5e-9)
-PyTorch top-1 margin 0.254; step wall 6.65 s</title><rect class="hit" x="334.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="338.4" cy="119.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 38 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.2e-9 (stand-in 9.3e-10)
-PyTorch top-1 margin 4.726; step wall 6.64 s</title><rect class="hit" x="342.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="345.6" cy="151.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 39 (prefill): &#x27; in&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.3e-8 (stand-in 5.2e-9)
-PyTorch top-1 margin 2.331; step wall 8.08 s; state refreshed</title><rect class="hit" x="349.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="352.9" cy="117.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 40 (prefill): &#x27; kilometers&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.3e-6 (stand-in 8.6e-9)
-PyTorch top-1 margin 0.104; step wall 6.20 s</title><rect class="hit" x="356.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="360.1" cy="53.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 41 (prefill): &#x27; decimal&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.6e-6 (stand-in 3.7e-8)
-PyTorch top-1 margin 0.798; step wall 6.29 s</title><rect class="hit" x="363.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="367.4" cy="49.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 42 (prefill): &#x27; sentences&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.8e-7 (stand-in 3.4e-8)
-PyTorch top-1 margin 2.659; step wall 6.11 s</title><rect class="hit" x="371.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="374.6" cy="74.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 43 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.6e-8 (stand-in 5.0e-9)
-PyTorch top-1 margin 0.125; step wall 6.33 s</title><rect class="hit" x="378.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="381.9" cy="114.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 44 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 8.1e-10 (stand-in 2.6e-10)
-PyTorch top-1 margin 7.092; step wall 6.59 s</title><rect class="hit" x="385.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="389.1" cy="157.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 45 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.1e-9 (stand-in 3.2e-11)
-PyTorch top-1 margin 6.505; step wall 6.64 s</title><rect class="hit" x="392.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="396.4" cy="152.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 46 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.5e-10 (stand-in 5.7e-11)
-PyTorch top-1 margin 7.060; step wall 6.48 s</title><rect class="hit" x="400.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="403.6" cy="168.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 47 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.4e-7 (stand-in 1.8e-8)
-PyTorch top-1 margin 0.354; step wall 6.38 s</title><rect class="hit" x="407.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="410.9" cy="84.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 48 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.1e-9 (stand-in 6.6e-10)
-PyTorch top-1 margin 4.014; step wall 6.56 s</title><rect class="hit" x="414.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="418.1" cy="130.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 49 (prefill): &#x27;  &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.8e-6 (stand-in 8.1e-9)
-PyTorch top-1 margin 2.044; step wall 8.00 s; state refreshed</title><rect class="hit" x="421.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="425.4" cy="48.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 50 (prefill): &#x27;The&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.6e-7 (stand-in 1.5e-8)
-PyTorch top-1 margin 2.375; step wall 6.47 s</title><rect class="hit" x="429.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="432.6" cy="82.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 51 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 9.5e-9 (stand-in 1.8e-9)
-PyTorch top-1 margin 4.677; step wall 6.48 s</title><rect class="hit" x="436.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="439.9" cy="122.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 52 (generate): &#x27;The&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 4.6e-8 (stand-in 7.1e-9)
-PyTorch top-1 margin 2.087; step wall 6.60 s</title><rect class="hit" x="443.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="447.1" cy="99.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 53 (generate): &#x27; train&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 4.3e-9 (stand-in 6.0e-10)
-PyTorch top-1 margin 4.526; step wall 6.30 s</title><rect class="hit" x="450.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="454.4" cy="133.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 54 (generate): &#x27; travels&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.9e-8 (stand-in 2.7e-10)
-PyTorch top-1 margin 3.341; step wall 6.30 s</title><rect class="hit" x="458.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="461.6" cy="106.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 55 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 7.4e-8 (stand-in 1.8e-9)
-PyTorch top-1 margin 3.413; step wall 6.80 s</title><rect class="hit" x="465.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="468.9" cy="93.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 56 (generate): &#x27;1&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.2e-8 (stand-in 9.5e-10)
-PyTorch top-1 margin 2.346; step wall 6.58 s</title><rect class="hit" x="472.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="476.2" cy="98.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 57 (generate): &#x27;8&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.8e-8 (stand-in 5.1e-10)
-PyTorch top-1 margin 5.153; step wall 6.62 s</title><rect class="hit" x="479.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="483.4" cy="113.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 58 (generate): &#x27;0&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 7.1e-11 (stand-in 8.8e-12)
-PyTorch top-1 margin 10.109; step wall 6.51 s</title><rect class="hit" x="487.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="490.7" cy="191.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 59 (generate): &#x27; km&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.9e-9 (stand-in 7.4e-10)
-PyTorch top-1 margin 3.234; step wall 8.24 s; state refreshed</title><rect class="hit" x="494.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="497.9" cy="134.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 60 (generate): &#x27; in&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.9e-7 (stand-in 3.0e-9)
-PyTorch top-1 margin 0.614; step wall 6.67 s</title><rect class="hit" x="501.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="505.2" cy="73.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 61 (generate): &#x27; the&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.1e-8 (stand-in 8.8e-10)
-PyTorch top-1 margin 3.457; step wall 6.67 s</title><rect class="hit" x="508.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="512.4" cy="111.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 62 (generate): &#x27; first&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.8e-11 (stand-in 9.1e-12)
-PyTorch top-1 margin 8.985; step wall 6.24 s</title><rect class="hit" x="516.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="519.7" cy="210.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 63 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 6.3e-8 (stand-in 3.1e-8)
-PyTorch top-1 margin 1.144; step wall 6.44 s</title><rect class="hit" x="523.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="526.9" cy="95.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 64 (generate): &#x27;3&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.3e-11 (stand-in 4.0e-12)
-PyTorch top-1 margin 9.965; step wall 6.29 s</title><rect class="hit" x="530.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="534.2" cy="207.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 65 (generate): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.2e-10 (stand-in 3.6e-10)
-PyTorch top-1 margin 6.619; step wall 6.23 s</title><rect class="hit" x="537.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="541.4" cy="175.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 66 (generate): &#x27;.&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.0e-7 (stand-in 5.1e-9)
-PyTorch top-1 margin 1.351; step wall 6.57 s</title><rect class="hit" x="545.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="548.7" cy="89.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 67 (generate): &#x27; It&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.9e-7 (stand-in 4.9e-9)
-PyTorch top-1 margin 0.431; step wall 6.84 s</title><rect class="hit" x="552.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="555.9" cy="69.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 68 (generate): &#x27; travels&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 6.3e-8 (stand-in 1.2e-9)
-PyTorch top-1 margin 1.347; step wall 6.77 s</title><rect class="hit" x="559.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="563.2" cy="95.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 69 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.8e-8 (stand-in 2.1e-9)
-PyTorch top-1 margin 0.558; step wall 8.16 s; state refreshed</title><rect class="hit" x="566.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="570.4" cy="96.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 70 (generate): &#x27;8&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.2e-10 (stand-in 3.5e-11)
-PyTorch top-1 margin 7.653; step wall 6.40 s</title><rect class="hit" x="574.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="577.7" cy="184.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 71 (generate): &#x27;0&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.1e-12 (stand-in 5.3e-13)
-PyTorch top-1 margin 12.963; step wall 6.69 s</title><rect class="hit" x="581.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="584.9" cy="250.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 72 (generate): &#x27; km&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.7e-11 (stand-in 2.6e-11)
-PyTorch top-1 margin 8.116; step wall 6.32 s</title><rect class="hit" x="588.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="592.2" cy="194.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 73 (generate): &#x27; in&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.6e-9 (stand-in 1.6e-10)
-PyTorch top-1 margin 7.098; step wall 6.71 s</title><rect class="hit" x="596.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="599.5" cy="147.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 74 (generate): &#x27; the&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 4.4e-12 (stand-in 1.3e-12)
-PyTorch top-1 margin 12.129; step wall 6.40 s</title><rect class="hit" x="603.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="606.7" cy="230.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 75 (generate): &#x27; next&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.9e-9 (stand-in 2.8e-9)
-PyTorch top-1 margin 2.982; step wall 6.52 s</title><rect class="hit" x="610.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="614.0" cy="134.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 76 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.1e-10 (stand-in 5.1e-12)
-PyTorch top-1 margin 9.140; step wall 6.17 s</title><rect class="hit" x="617.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="621.2" cy="175.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 77 (generate): &#x27;2&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.2e-12 (stand-in 4.2e-13)
-PyTorch top-1 margin 11.620; step wall 6.81 s</title><rect class="hit" x="625.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="628.5" cy="240.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 78 (generate): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 6.4e-11 (stand-in 2.3e-11)
-PyTorch top-1 margin 9.696; step wall 6.37 s</title><rect class="hit" x="632.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="635.7" cy="192.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 79 (generate): &#x27;.&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.1e-10 (stand-in 2.7e-9)
-PyTorch top-1 margin 1.499; step wall 8.06 s; state refreshed</title><rect class="hit" x="639.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="643.0" cy="170.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 80 (generate): &#x27; In&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.2e-7 (stand-in 2.6e-8)
-PyTorch top-1 margin 0.513; step wall 6.30 s</title><rect class="hit" x="646.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="650.2" cy="78.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 81 (generate): &#x27; total&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 2.6e-11 (stand-in 4.0e-12)
-PyTorch top-1 margin 11.353; step wall 6.68 s</title><rect class="hit" x="654.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="657.5" cy="205.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 82 (generate): &#x27;,&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.1e-10 (stand-in 5.5e-11)
-PyTorch top-1 margin 4.383; step wall 6.20 s</title><rect class="hit" x="661.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="664.7" cy="185.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 83 (generate): &#x27; it&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 5.8e-9 (stand-in 1.9e-10)
-PyTorch top-1 margin 1.456; step wall 6.68 s</title><rect class="hit" x="668.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="672.0" cy="129.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 84 (generate): &#x27; travels&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.9e-7 (stand-in 4.8e-8)
-PyTorch top-1 margin 0.249; step wall 6.37 s</title><rect class="hit" x="675.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="679.2" cy="80.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 85 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.1e-9 (stand-in 2.1e-10)
-PyTorch top-1 margin 5.044; step wall 6.86 s</title><rect class="hit" x="683.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="686.5" cy="138.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 86 (generate): &#x27;2&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.5e-10 (stand-in 1.2e-10)
-PyTorch top-1 margin 4.848; step wall 6.35 s</title><rect class="hit" x="690.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="693.7" cy="180.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 87 (generate): &#x27;6&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.5e-11 (stand-in 2.3e-11)
-PyTorch top-1 margin 8.931; step wall 7.06 s</title><rect class="hit" x="697.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="701.0" cy="201.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 88 (generate): &#x27;0&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 1.1e-11 (stand-in 2.3e-12)
-PyTorch top-1 margin 11.443; step wall 6.85 s</title><rect class="hit" x="704.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="708.2" cy="217.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 89 (generate): &#x27; km&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 7.4e-11 (stand-in 2.4e-10)
-PyTorch top-1 margin 4.451; step wall 7.77 s; state refreshed</title><rect class="hit" x="712.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="715.5" cy="190.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 90 (generate): &#x27;.&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 3.1e-9 (stand-in 2.0e-10)
-PyTorch top-1 margin 6.657; step wall 6.45 s</title><rect class="hit" x="719.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="722.7" cy="137.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 91 (generate): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-KL, PyTorch to decrypted: 6.4e-9 (stand-in 4.8e-11)
-PyTorch top-1 margin 7.311; step wall 6.76 s</title><rect class="hit" x="726.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="730.0" cy="127.9" r="2.5"/></g><text class="tick" x="70.0" y="300" text-anchor="middle">0</text><text class="tick" x="142.5" y="300" text-anchor="middle">10</text><text class="tick" x="215.1" y="300" text-anchor="middle">20</text><text class="tick" x="287.6" y="300" text-anchor="middle">30</text><text class="tick" x="360.1" y="300" text-anchor="middle">40</text><text class="tick" x="432.6" y="300" text-anchor="middle">50</text><text class="tick" x="505.2" y="300" text-anchor="middle">60</text><text class="tick" x="577.7" y="300" text-anchor="middle">70</text><text class="tick" x="650.2" y="300" text-anchor="middle">80</text><text class="tick" x="722.7" y="300" text-anchor="middle">90</text><text class="axis-label" x="400.0" y="328" text-anchor="middle">encrypted step (vertical lines: SSM state refreshed before the step)</text><text class="axis-label" transform="translate(16 154.0) rotate(-90)" text-anchor="middle">KL, PyTorch to decrypted</text></svg></div><div class="pane" role="tabpanel" aria-labelledby="demo-layer41-tab" id="demo-layer41" hidden><svg viewBox="0 0 760 340" class="chart" role="img" aria-label="Encrypted decode: layer-41 rel L2 per step"><rect class="shade" x="444.1" y="24" width="291.9" height="260"/><text class="direct" x="451.1" y="17">generated</text><text class="direct" x="72" y="17">encrypted prefill</text><line class="grid" x1="64" x2="736" y1="284.0" y2="284.0"/><text class="tick" x="56" y="288.0" text-anchor="end">1e-5</text><line class="grid" x1="64" x2="736" y1="154.0" y2="154.0"/><text class="tick" x="56" y="158.0" text-anchor="end">1e-4</text><line class="grid" x1="64" x2="736" y1="24.0" y2="24.0"/><text class="tick" x="56" y="28.0" text-anchor="end">1e-3</text><line class="refresh" x1="132.3" x2="132.3" y1="24" y2="284"/><line class="refresh" x1="204.8" x2="204.8" y1="24" y2="284"/><line class="refresh" x1="277.3" x2="277.3" y1="24" y2="284"/><line class="refresh" x1="349.9" x2="349.9" y1="24" y2="284"/><line class="refresh" x1="422.4" x2="422.4" y1="24" y2="284"/><line class="refresh" x1="494.9" x2="494.9" y1="24" y2="284"/><line class="refresh" x1="567.4" x2="567.4" y1="24" y2="284"/><line class="refresh" x1="640.0" x2="640.0" y1="24" y2="284"/><line class="refresh" x1="712.5" x2="712.5" y1="24" y2="284"/><path class="line s2 dashed" d="M70.0,127.3 L77.3,118.1 L84.5,130.4 L91.8,123.6 L99.0,115.1 L106.3,124.2 L113.5,122.2 L120.8,144.7 L128.0,132.2 L135.3,130.0 L142.5,126.9 L149.8,125.2 L157.0,112.2 L164.3,127.5 L171.5,150.1 L178.8,137.2 L186.0,122.5 L193.3,124.6 L200.5,122.5 L207.8,123.2 L215.1,151.6 L222.3,135.1 L229.6,134.1 L236.8,127.9 L244.1,134.4 L251.3,123.9 L258.6,132.3 L265.8,152.5 L273.1,132.3 L280.3,125.0 L287.6,124.1 L294.8,136.1 L302.1,122.0 L309.3,128.4 L316.6,130.7 L323.8,123.9 L331.1,127.4 L338.4,121.3 L345.6,121.3 L352.9,124.2 L360.1,125.8 L367.4,120.9 L374.6,122.2 L381.9,120.9 L389.1,121.4 L396.4,134.4 L403.6,137.4 L410.9,134.4 L418.1,133.2 L425.4,133.8 L432.6,124.2 L439.9,122.4 L447.1,124.1 L454.4,131.7 L461.6,140.7 L468.9,129.0 L476.2,159.9 L483.4,148.2 L490.7,134.5 L497.9,141.9 L505.2,124.0 L512.4,129.7 L519.7,129.4 L526.9,124.4 L534.2,132.7 L541.4,128.9 L548.7,130.0 L555.9,128.5 L563.2,134.5 L570.4,129.9 L577.7,148.3 L584.9,131.4 L592.2,128.0 L599.5,126.2 L606.7,124.2 L614.0,131.3 L621.2,127.2 L628.5,136.2 L635.7,127.2 L643.0,130.7 L650.2,133.2 L657.5,133.5 L664.7,133.1 L672.0,127.3 L679.2,133.8 L686.5,127.1 L693.7,152.3 L701.0,139.1 L708.2,128.9 L715.5,131.5 L722.7,118.9 L730.0,130.0"/><path class="line s1" d="M70.0,122.3 L77.3,113.0 L84.5,126.3 L91.8,117.8 L99.0,108.5 L106.3,116.5 L113.5,114.4 L120.8,131.4 L128.0,125.2 L135.3,122.5 L142.5,117.4 L149.8,115.4 L157.0,104.3 L164.3,117.7 L171.5,137.2 L178.8,126.4 L186.0,113.1 L193.3,105.3 L200.5,113.9 L207.8,114.0 L215.1,138.0 L222.3,126.8 L229.6,121.2 L236.8,72.9 L244.1,95.1 L251.3,109.5 L258.6,114.8 L265.8,121.7 L273.1,115.7 L280.3,110.0 L287.6,115.0 L294.8,119.5 L302.1,110.3 L309.3,118.5 L316.6,117.7 L323.8,112.5 L331.1,109.8 L338.4,110.9 L345.6,110.4 L352.9,112.7 L360.1,58.3 L367.4,79.7 L374.6,93.6 L381.9,107.4 L389.1,104.5 L396.4,109.4 L403.6,98.5 L410.9,104.4 L418.1,97.8 L425.4,29.8 L432.6,75.8 L439.9,87.5 L447.1,106.2 L454.4,115.8 L461.6,119.5 L468.9,109.5 L476.2,122.8 L483.4,104.0 L490.7,106.8 L497.9,118.8 L505.2,99.1 L512.4,102.8 L519.7,105.7 L526.9,105.6 L534.2,110.9 L541.4,110.8 L548.7,107.0 L555.9,103.1 L563.2,112.7 L570.4,107.0 L577.7,117.6 L584.9,111.9 L592.2,100.6 L599.5,106.9 L606.7,106.3 L614.0,113.0 L621.2,102.9 L628.5,113.8 L635.7,106.0 L643.0,113.0 L650.2,109.4 L657.5,101.3 L664.7,107.9 L672.0,105.4 L679.2,110.3 L686.5,107.5 L693.7,118.6 L701.0,114.0 L708.2,104.9 L715.5,101.7 L722.7,92.9 L730.0,90.3"/><g class="mark" tabindex="0"><title>step 0 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.8e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 3.437; step wall 6.70 s</title><rect class="hit" x="66.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="70.0" cy="122.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 1 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.9e-4)
-PyTorch top-1 margin 2.834; step wall 6.91 s</title><rect class="hit" x="73.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="77.3" cy="113.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 2 (prefill): &#x27;I&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.6e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 1.257; step wall 6.54 s</title><rect class="hit" x="81.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="84.5" cy="126.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 3 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 0.848; step wall 6.61 s</title><rect class="hit" x="88.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="91.8" cy="117.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 4 (prefill): &#x27; leaves&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 2.0e-4)
-PyTorch top-1 margin 0.244; step wall 6.55 s</title><rect class="hit" x="95.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="99.0" cy="108.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 5 (prefill): &#x27; at&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 0.809; step wall 6.43 s</title><rect class="hit" x="102.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="106.3" cy="116.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 6 (prefill): &#x27; a&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 0.247; step wall 6.61 s</title><rect class="hit" x="110.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="113.5" cy="114.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 7 (prefill): &#x27;6&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.5e-4 (stand-in 1.2e-4)
-PyTorch top-1 margin 0.629; step wall 6.56 s</title><rect class="hit" x="117.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="120.8" cy="131.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 8 (prefill): &#x27;0&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.7e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 3.594; step wall 6.52 s</title><rect class="hit" x="124.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="128.0" cy="125.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 9 (prefill): &#x27; km&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.7e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 2.382; step wall 8.30 s; state refreshed</title><rect class="hit" x="131.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="135.3" cy="122.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 10 (prefill): &#x27;/h&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 5.223; step wall 5.95 s</title><rect class="hit" x="139.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="142.5" cy="117.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 11 (prefill): &#x27; hour&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 4.814; step wall 6.28 s</title><rect class="hit" x="146.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="149.8" cy="115.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 12 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 2.1e-4)
-PyTorch top-1 margin 1.638; step wall 6.00 s</title><rect class="hit" x="153.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="157.0" cy="104.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 13 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 1.436; step wall 6.41 s</title><rect class="hit" x="160.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="164.3" cy="117.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 14 (prefill): &#x27;2&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.3e-4 (stand-in 1.1e-4)
-PyTorch top-1 margin 1.096; step wall 5.85 s</title><rect class="hit" x="168.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="171.5" cy="137.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 15 (prefill): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.6e-4 (stand-in 1.3e-4)
-PyTorch top-1 margin 1.320; step wall 6.22 s</title><rect class="hit" x="175.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="178.8" cy="126.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 16 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 1.596; step wall 6.02 s</title><rect class="hit" x="182.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="186.0" cy="113.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 17 (prefill): &#x27; then&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 2.312; step wall 6.46 s</title><rect class="hit" x="189.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="193.3" cy="105.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 18 (prefill): &#x27; at&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 1.182; step wall 6.19 s</title><rect class="hit" x="197.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="200.5" cy="113.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 19 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 4.001; step wall 8.24 s; state refreshed</title><rect class="hit" x="204.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="207.8" cy="114.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 20 (prefill): &#x27;8&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.3e-4 (stand-in 1.0e-4)
-PyTorch top-1 margin 0.359; step wall 6.23 s</title><rect class="hit" x="211.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="215.1" cy="138.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 21 (prefill): &#x27;0&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.6e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 1.250; step wall 6.06 s</title><rect class="hit" x="218.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="222.3" cy="126.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 22 (prefill): &#x27; km&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.8e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 7.124; step wall 6.19 s</title><rect class="hit" x="226.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="229.6" cy="121.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 23 (prefill): &#x27; per&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 4.2e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 5.738; step wall 6.63 s</title><rect class="hit" x="233.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="236.8" cy="72.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 24 (prefill): &#x27; hour&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.8e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 7.528; step wall 6.51 s</title><rect class="hit" x="240.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="244.1" cy="95.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 25 (prefill): &#x27; for&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 6.142; step wall 6.55 s</title><rect class="hit" x="247.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="251.3" cy="109.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 26 (prefill): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 2.851; step wall 6.40 s</title><rect class="hit" x="255.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="258.6" cy="114.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 27 (prefill): &#x27;2&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.8e-4 (stand-in 1.0e-4)
-PyTorch top-1 margin 2.239; step wall 5.98 s</title><rect class="hit" x="262.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="265.8" cy="121.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 28 (prefill): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 3.937; step wall 6.58 s</title><rect class="hit" x="269.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="273.1" cy="115.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 29 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 4.760; step wall 8.06 s; state refreshed</title><rect class="hit" x="276.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="280.3" cy="110.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 30 (prefill): &#x27; What&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 0.470; step wall 6.21 s</title><rect class="hit" x="284.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="287.6" cy="115.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 31 (prefill): &#x27; far&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.8e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 0.119; step wall 6.60 s</title><rect class="hit" x="291.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="294.8" cy="119.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 32 (prefill): &#x27; does&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 1.243; step wall 6.21 s</title><rect class="hit" x="298.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="302.1" cy="110.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 33 (prefill): &#x27; the&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 1.040; step wall 6.37 s</title><rect class="hit" x="305.8" y="24" width="7" height="260"/><circle class="dot s1 small" cx="309.3" cy="118.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 34 (prefill): &#x27; travel&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 4.941; step wall 6.58 s</title><rect class="hit" x="313.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="316.6" cy="117.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 35 (prefill): &#x27; in&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 0.680; step wall 6.36 s</title><rect class="hit" x="320.3" y="24" width="7" height="260"/><circle class="dot s1 small" cx="323.8" cy="112.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 36 (prefill): &#x27; total&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 5.149; step wall 6.44 s</title><rect class="hit" x="327.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="331.1" cy="109.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 37 (prefill): &#x27;?&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 0.254; step wall 6.65 s</title><rect class="hit" x="334.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="338.4" cy="110.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 38 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 4.726; step wall 6.64 s</title><rect class="hit" x="342.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="345.6" cy="110.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 39 (prefill): &#x27; in&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 2.331; step wall 8.08 s; state refreshed</title><rect class="hit" x="349.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="352.9" cy="112.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 40 (prefill): &#x27; kilometers&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 5.4e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 0.104; step wall 6.20 s</title><rect class="hit" x="356.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="360.1" cy="58.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 41 (prefill): &#x27; decimal&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 3.7e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 0.798; step wall 6.29 s</title><rect class="hit" x="363.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="367.4" cy="79.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 42 (prefill): &#x27; sentences&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.9e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 2.659; step wall 6.11 s</title><rect class="hit" x="371.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="374.6" cy="93.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 43 (prefill): &#x27;.&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 0.125; step wall 6.33 s</title><rect class="hit" x="378.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="381.9" cy="107.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 44 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.8e-4)
-PyTorch top-1 margin 7.092; step wall 6.59 s</title><rect class="hit" x="385.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="389.1" cy="104.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 45 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 6.505; step wall 6.64 s</title><rect class="hit" x="392.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="396.4" cy="109.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 46 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.7e-4 (stand-in 1.3e-4)
-PyTorch top-1 margin 7.060; step wall 6.48 s</title><rect class="hit" x="400.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="403.6" cy="98.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 47 (prefill): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 0.354; step wall 6.38 s</title><rect class="hit" x="407.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="410.9" cy="104.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 48 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.7e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 4.014; step wall 6.56 s</title><rect class="hit" x="414.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="418.1" cy="97.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 49 (prefill): &#x27;  &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 9.0e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 2.044; step wall 8.00 s; state refreshed</title><rect class="hit" x="421.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="425.4" cy="29.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 50 (prefill): &#x27;The&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 4.0e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 2.375; step wall 6.47 s</title><rect class="hit" x="429.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="432.6" cy="75.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 51 (prefill): &#x27;\n&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 3.2e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 4.677; step wall 6.48 s</title><rect class="hit" x="436.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="439.9" cy="87.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 52 (generate): &#x27;The&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 2.087; step wall 6.60 s</title><rect class="hit" x="443.6" y="24" width="7" height="260"/><circle class="dot s1 small" cx="447.1" cy="106.2" r="2.5"/></g><g class="mark" tabindex="0"><title>step 53 (generate): &#x27; train&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 4.526; step wall 6.30 s</title><rect class="hit" x="450.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="454.4" cy="115.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 54 (generate): &#x27; travels&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.8e-4 (stand-in 1.3e-4)
-PyTorch top-1 margin 3.341; step wall 6.30 s</title><rect class="hit" x="458.1" y="24" width="7" height="260"/><circle class="dot s1 small" cx="461.6" cy="119.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 55 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 3.413; step wall 6.80 s</title><rect class="hit" x="465.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="468.9" cy="109.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 56 (generate): &#x27;1&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.7e-4 (stand-in 9.0e-5)
-PyTorch top-1 margin 2.346; step wall 6.58 s</title><rect class="hit" x="472.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="476.2" cy="122.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 57 (generate): &#x27;8&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.1e-4)
-PyTorch top-1 margin 5.153; step wall 6.62 s</title><rect class="hit" x="479.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="483.4" cy="104.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 58 (generate): &#x27;0&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 10.109; step wall 6.51 s</title><rect class="hit" x="487.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="490.7" cy="106.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 59 (generate): &#x27; km&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.2e-4)
-PyTorch top-1 margin 3.234; step wall 8.24 s; state refreshed</title><rect class="hit" x="494.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="497.9" cy="118.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 60 (generate): &#x27; in&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.6e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 0.614; step wall 6.67 s</title><rect class="hit" x="501.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="505.2" cy="99.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 61 (generate): &#x27; the&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.5e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 3.457; step wall 6.67 s</title><rect class="hit" x="508.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="512.4" cy="102.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 62 (generate): &#x27; first&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 8.985; step wall 6.24 s</title><rect class="hit" x="516.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="519.7" cy="105.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 63 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 1.144; step wall 6.44 s</title><rect class="hit" x="523.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="526.9" cy="105.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 64 (generate): &#x27;3&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 9.965; step wall 6.29 s</title><rect class="hit" x="530.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="534.2" cy="110.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 65 (generate): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 6.619; step wall 6.23 s</title><rect class="hit" x="537.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="541.4" cy="110.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 66 (generate): &#x27;.&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 1.351; step wall 6.57 s</title><rect class="hit" x="545.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="548.7" cy="107.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 67 (generate): &#x27; It&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.5e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 0.431; step wall 6.84 s</title><rect class="hit" x="552.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="555.9" cy="103.1" r="2.5"/></g><g class="mark" tabindex="0"><title>step 68 (generate): &#x27; travels&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 1.347; step wall 6.77 s</title><rect class="hit" x="559.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="563.2" cy="112.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 69 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 0.558; step wall 8.16 s; state refreshed</title><rect class="hit" x="566.9" y="24" width="7" height="260"/><circle class="dot s1 small" cx="570.4" cy="107.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 70 (generate): &#x27;8&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.1e-4)
-PyTorch top-1 margin 7.653; step wall 6.40 s</title><rect class="hit" x="574.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="577.7" cy="117.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 71 (generate): &#x27;0&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 12.963; step wall 6.69 s</title><rect class="hit" x="581.4" y="24" width="7" height="260"/><circle class="dot s1 small" cx="584.9" cy="111.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 72 (generate): &#x27; km&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.6e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 8.116; step wall 6.32 s</title><rect class="hit" x="588.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="592.2" cy="100.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 73 (generate): &#x27; in&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 7.098; step wall 6.71 s</title><rect class="hit" x="596.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="599.5" cy="106.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 74 (generate): &#x27; the&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.7e-4)
-PyTorch top-1 margin 12.129; step wall 6.40 s</title><rect class="hit" x="603.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="606.7" cy="106.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 75 (generate): &#x27; next&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 2.982; step wall 6.52 s</title><rect class="hit" x="610.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="614.0" cy="113.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 76 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.5e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 9.140; step wall 6.17 s</title><rect class="hit" x="617.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="621.2" cy="102.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 77 (generate): &#x27;2&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 11.620; step wall 6.81 s</title><rect class="hit" x="625.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="628.5" cy="113.8" r="2.5"/></g><g class="mark" tabindex="0"><title>step 78 (generate): &#x27; hours&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 9.696; step wall 6.37 s</title><rect class="hit" x="632.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="635.7" cy="106.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 79 (generate): &#x27;.&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.1e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 1.499; step wall 8.06 s; state refreshed</title><rect class="hit" x="639.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="643.0" cy="113.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 80 (generate): &#x27; In&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 0.513; step wall 6.30 s</title><rect class="hit" x="646.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="650.2" cy="109.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 81 (generate): &#x27; total&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.5e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 11.353; step wall 6.68 s</title><rect class="hit" x="654.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="657.5" cy="101.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 82 (generate): &#x27;,&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 4.383; step wall 6.20 s</title><rect class="hit" x="661.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="664.7" cy="107.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 83 (generate): &#x27; it&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 1.456; step wall 6.68 s</title><rect class="hit" x="668.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="672.0" cy="105.4" r="2.5"/></g><g class="mark" tabindex="0"><title>step 84 (generate): &#x27; travels&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.2e-4 (stand-in 1.4e-4)
-PyTorch top-1 margin 0.249; step wall 6.37 s</title><rect class="hit" x="675.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="679.2" cy="110.3" r="2.5"/></g><g class="mark" tabindex="0"><title>step 85 (generate): &#x27; &#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.3e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 5.044; step wall 6.86 s</title><rect class="hit" x="683.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="686.5" cy="107.5" r="2.5"/></g><g class="mark" tabindex="0"><title>step 86 (generate): &#x27;2&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 1.9e-4 (stand-in 1.0e-4)
-PyTorch top-1 margin 4.848; step wall 6.35 s</title><rect class="hit" x="690.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="693.7" cy="118.6" r="2.5"/></g><g class="mark" tabindex="0"><title>step 87 (generate): &#x27;6&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.0e-4 (stand-in 1.3e-4)
-PyTorch top-1 margin 8.931; step wall 7.06 s</title><rect class="hit" x="697.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="701.0" cy="114.0" r="2.5"/></g><g class="mark" tabindex="0"><title>step 88 (generate): &#x27;0&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.4e-4 (stand-in 1.6e-4)
-PyTorch top-1 margin 11.443; step wall 6.85 s</title><rect class="hit" x="704.7" y="24" width="7" height="260"/><circle class="dot s1 small" cx="708.2" cy="104.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 89 (generate): &#x27; km&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 2.5e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 4.451; step wall 7.77 s; state refreshed</title><rect class="hit" x="712.0" y="24" width="7" height="260"/><circle class="dot s1 small" cx="715.5" cy="101.7" r="2.5"/></g><g class="mark" tabindex="0"><title>step 90 (generate): &#x27;.&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 3.0e-4 (stand-in 1.9e-4)
-PyTorch top-1 margin 6.657; step wall 6.45 s</title><rect class="hit" x="719.2" y="24" width="7" height="260"/><circle class="dot s1 small" cx="722.7" cy="92.9" r="2.5"/></g><g class="mark" tabindex="0"><title>step 91 (generate): &#x27;&lt;|im_end|&gt;&#x27;
-top-1 matches, top-5 same order
-layer-41 rel L2: 3.1e-4 (stand-in 1.5e-4)
-PyTorch top-1 margin 7.311; step wall 6.76 s</title><rect class="hit" x="726.5" y="24" width="7" height="260"/><circle class="dot s1 small" cx="730.0" cy="90.3" r="2.5"/></g><text class="tick" x="70.0" y="300" text-anchor="middle">0</text><text class="tick" x="142.5" y="300" text-anchor="middle">10</text><text class="tick" x="215.1" y="300" text-anchor="middle">20</text><text class="tick" x="287.6" y="300" text-anchor="middle">30</text><text class="tick" x="360.1" y="300" text-anchor="middle">40</text><text class="tick" x="432.6" y="300" text-anchor="middle">50</text><text class="tick" x="505.2" y="300" text-anchor="middle">60</text><text class="tick" x="577.7" y="300" text-anchor="middle">70</text><text class="tick" x="650.2" y="300" text-anchor="middle">80</text><text class="tick" x="722.7" y="300" text-anchor="middle">90</text><text class="axis-label" x="400.0" y="328" text-anchor="middle">encrypted step (vertical lines: SSM state refreshed before the step)</text><text class="axis-label" transform="translate(16 154.0) rotate(-90)" text-anchor="middle">layer-41 rel L2</text></svg></div>
-    <figcaption><span class="fig-label" data-src="-">Figure 6.</span>Per-step error of the encrypted decode against
-    PyTorch, encrypted prefill then generation (log scale). Vertical lines mark encrypted SSM-state refreshes.</figcaption>
-  </figure>
-  <figure class="jp-table" id="tab-demo">
-    <figcaption><span class="fig-label" data-src="-">Table 8.</span>Encrypted decode, measured.</figcaption>
-    <div class="scroll"><table class="measurements"><thead><tr><th>Metric</th><th class="num">Measured</th></tr></thead><tbody><tr><td>Top-1 match: prefill / generated / total</td><td class="num">52/52 / 40/40 / <strong>92/92</strong></td></tr><tr><td>Top-5 in the same order</td><td class="num"><strong>92/92</strong></td></tr><tr><td>SSM-state refreshes under encryption</td><td class="num">9, 1.55 s each on 8 GPUs</td></tr><tr><td>Mean step, refreshes included</td><td class="num">6.617 s/token (0.151 tok/s)</td></tr><tr><td>KL, PyTorch to decrypted: median / max</td><td class="num">9.7e-9 / 1.81e-6 (step 49)</td></tr><tr><td>Smallest PyTorch top-1 margin</td><td class="num">0.104 (step 40), decrypted correctly</td></tr><tr><td>Refresh ranges</td><td class="num">from the calibration prompts with a 1.5× margin; the test prompt peaks at 2.10× the calibration maximum</td></tr></tbody></table></div>
   </figure>
   <p>The plaintext stand-in of the same verifier matched 92/92 first, with max KL 4.8e-8. The decrypted text equals the PyTorch full-polynomial chain&#x27;s and the HF-generate full-polynomial student&#x27;s word for word.</p>
 </section>
@@ -1450,8 +851,8 @@ PyTorch top-1 margin 7.311; step wall 6.76 s</title><rect class="hit" x="726.5" 
 
   <h3 id="next-codesign"><span class="secno" data-src="-">6.1</span>Deeper software and co-design optimizations</h3>
   <h4>Where the bootstraps go</h4>
-  <p>Each token runs 170 bootstraps: Mamba blocks 104, MLP blocks 34 and attention blocks 32. They take 2.93 of the 6.32 s, all on GPU 0. <span data-src="results/final/NORMFREE_CODESIGN.md results/final/P3_FULL_POLY_PROBE.md">Table 2's
-  109 refreshes per token is a schema estimate that spends all 11 usable levels of every refresh. The verifier refreshes
+  <p>Each token runs 170 bootstraps: Mamba blocks 104, MLP blocks 34 and attention blocks 32. They take 2.93 of the 6.32 s, all on GPU 0. <span data-src="results/final/NORMFREE_CODESIGN.md results/final/P3_FULL_POLY_PROBE.md">The circuit
+  schema estimates 109 refreshes per token assuming all 11 usable levels of every refresh are spent. The verifier refreshes
   at fixed sites instead, so it needs 149 refresh sites, and 21 of them take a second, correcting bootstrap, for 170 in
   all. 41 sites are block inputs, because a soft norm needs more levels than the residual stream arrives with; 21
   (42 bootstraps) are the gated product before each Mamba group norm; the rest serve activations and
@@ -1461,7 +862,7 @@ PyTorch top-1 margin 7.311; step wall 6.76 s</title><rect class="hit" x="726.5" 
   (<a class="xref" href="#accuracy">Section 5.1</a>). A leave-one-exact ablation on the v1 prototype holds one op
   family exact under the full polynomial circuit and measures the share of its gap to stock ops that this closes. Holding only the Mamba-2 decay exact closes 71% of the GSM8K+ARC gap and 72% of the ppl gap; every other family closes at most 8% of the GSM8K+ARC gap (seed 0).</p>
   <figure class="jp-table" id="tab-gap">
-    <figcaption><span class="fig-label" data-src="-">Table 9.</span>Leave-one-exact ablation under the full polynomial circuit.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 5.</span>Leave-one-exact ablation under the full polynomial circuit.</figcaption>
     <div class="scroll"><p class="note">v1 prototype (mbdalpha/nemotron-3-nano-4b-fhe@028bf61e), seed 0, full polynomial circuit 3d3fbc63; recovery = share of the full-polynomial-to-stock gap closed.</p><table><thead><tr><th>Arm</th><th class="num">GSM8K</th><th class="num">ARC-C</th><th class="num">WikiText ppl</th><th class="num">gap closed: GSM8K+ARC / ppl</th></tr></thead><tbody><tr><td>all 42 layers polynomial</td><td class="num">87.5</td><td class="num">82.4</td><td class="num">14.119</td><td class="num">0%</td></tr><tr class="lead"><td>Mamba-2 decay held exact</td><td class="num">90.5</td><td class="num">84.8</td><td class="num">13.808</td><td class="num">71% / 72%</td></tr><tr><td>Mamba gated norms held exact</td><td class="num">88.5</td><td class="num">82.0</td><td class="num">14.009</td><td class="num">8% / 25%</td></tr><tr><td>block norms held exact</td><td class="num">86.0</td><td class="num">82.0</td><td class="num">14.120</td><td class="num">-25% / 0%</td></tr><tr><td>ReLU² and SiLU held exact</td><td class="num">87.0</td><td class="num">82.0</td><td class="num">14.097</td><td class="num">-12% / 5%</td></tr><tr><td>attention softmax held exact</td><td class="num">87.0</td><td class="num">82.4</td><td class="num">14.119</td><td class="num">-7% / 0%</td></tr><tr><td>stock ops</td><td class="num">91.5</td><td class="num">86.0</td><td class="num">13.684</td><td class="num">100%</td></tr></tbody></table></div>
   </figure>
   <p><span data-src="results/final/P3_SELECTIVE.md">An unclamped degree-15 <code>poly_selective</code> decay (a per-head
@@ -1483,7 +884,7 @@ PyTorch top-1 margin 7.311; step wall 6.76 s</title><rect class="hit" x="726.5" 
   170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and −3.6 ARC-C against the v1 prototype under the full
   polynomial circuit (one evaluation subsample). Not yet run encrypted.</p>
   <figure class="jp-table" id="tab-normfree">
-    <figcaption data-src="results/final/normfree_results.json"><span class="fig-label" data-src="-">Table 10.</span>Static norms, modeled bootstraps and latency on the
+    <figcaption data-src="results/final/normfree_results.json"><span class="fig-label" data-src="-">Table 6.</span>Static norms, modeled bootstraps and latency on the
     v1 prototype's 8× H100 receipt.</figcaption>
     <div class="scroll"><table><thead><tr><th>Static (degree-0) norms, modeled</th><th class="num">bootstraps</th><th class="num">s/token with refresh</th></tr></thead><tbody><tr><td>measured (v1 prototype, 8× H100)</td><td class="num">170</td><td class="num">5.89</td></tr><tr><td>static attention pre-norms</td><td class="num">166</td><td class="num">5.78</td></tr><tr><td>static MLP pre-norms</td><td class="num">153</td><td class="num">5.45</td></tr><tr><td>static Mamba pre-norms</td><td class="num">150</td><td class="num">5.39</td></tr><tr><td>all static pre-norms</td><td class="num">129</td><td class="num">4.83</td></tr><tr><td>static Mamba group norms</td><td class="num">128</td><td class="num">5.10</td></tr><tr><td>pre-norms + group norms</td><td class="num">87</td><td class="num">4.03</td></tr></tbody></table><p class="note">Measured verdict: static pre-norms NO-GO, static group norms a candidate (40 bootstraps removed, not yet run encrypted).</p></div>
   </figure>
@@ -1556,7 +957,7 @@ PyTorch top-1 margin 7.311; step wall 6.76 s</title><rect class="hit" x="726.5" 
   <ul class="facts"><li>Security: estimated ≤129.7 bits (lattice-estimator, MATZOV; MITM hybrids not run on main key; h=32 encapsulation key estimated 166.0 bits; Cheddar test-only randomness; secret key in-process for verification).</li><li>Client side: the 5-token public chat-template prefix (&#x27;&lt;|im_start|&gt;system\n&lt;|im_end|&gt;\n&#x27;) is encrypted by the client from public state; token embedding, and the final norm and lm_head after decryption, run on the client.</li><li>Per-layer parity: 29/42 layers pass the per-block rule (max abs or rel L2 below 1e-4) against the PyTorch full-polynomial reference, 24/42 on rel L2 alone. Layer 41 is 1.95e-04 rel L2, against 1.92e-04 for the exact-arithmetic (fp32) stand-in on the v1 prototype&#x27;s fixtures of the same prompt (no stand-in was run for the post-trained weights). The decision-level checks lead: the encrypted decode matches 92/92 on top-1 and 92/92 on top-5 order, and the single token&#x27;s KL is 2.0e-8.</li><li>IFEval is a reimplementation without the language-detection check.</li><li>With stock ops the post-trained model trails base on IFEval by −5.3 ± 3.8 points on the three evaluation subsamples (5 items gained, 17 lost, two-sided exact sign test p = 0.017), more than my internal 3-point threshold for the general regression check. Over all 510 gradable items the gap is −2.5 (p = 0.07); the v1 prototype&#x27;s is −1.8 (p = 0.23).</li><li>Non-finite WikiText windows for the post-trained model: Post-trained, activations partial-polynomial circuit: 1 at seed 2; Post-trained, full polynomial circuit: 1 at seed 2. A non-finite window makes that subsample&#x27;s perplexity undefined.</li><li>Base under the norms-and-decays partial-polynomial and activations partial-polynomial circuits ran the v1 prototype&#x27;s circuit files of the same recipe; base under the full polynomial circuit ran the post-trained model&#x27;s calibration.</li><li>The latency rows mix circuits, weights and chains: the pilot is a smaller circuit on HEonGPU summed per layer, the 1× row uses the v1 prototype&#x27;s weights, and the 8× single-user row and the encrypted decode use the submitted weights.</li><li>The encrypted receipts cover one 26-token prompt (single token) and one 58-token prompt (encrypted decode). Weights are plaintext to the server.</li></ul>
   <p>Spend figures are list price; Modal job costs come from client wall time and are upper bounds.</p>
   <figure class="jp-table" id="tab-security">
-    <figcaption><span class="fig-label" data-src="-">Table 11.</span>Estimated security of the CKKS chains.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 7.</span>Estimated security of the CKKS chains.</figcaption>
     <div class="scroll"><table><thead><tr><th>Key</th><th>Modulus</th><th class="num">bits</th></tr></thead><tbody><tr><td>main key, dnum 8 (every post-trained receipt)</td><td>log PQ 1680.4, h = 192</td><td class="num">≤129.7</td></tr><tr><td>encapsulation key, h = 32</td><td>log Q&#x27;P&#x27; 112.0</td><td class="num">166.0</td></tr><tr><td>main key, inherited dnum 6 chain (earlier Cheddar receipts)</td><td>log PQ 1742.3, h = 192</td><td class="num">125.5</td></tr></tbody></table><p class="note">lattice-estimator 67e4e7d7, targeted attacks on the main key: usvp 133.2, bdd 133.0, bdd_hybrid 129.7, dual 134.1, dual_hybrid 134.0.</p></div>
   </figure>
 </section>
@@ -1580,7 +981,7 @@ python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron
 python3 $G/writeup/build_dashboard.py                                # index.html
 python3 $G/writeup/build_dashboard.py --fragment /tmp/writeup.html   # the &lt;article&gt; only, for a blog</code></pre>
   <figure class="jp-table" id="tab-pins">
-    <figcaption><span class="fig-label" data-src="-">Table 12.</span>Pinned models, data, circuits and code.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 8.</span>Pinned models, data, circuits and code.</figcaption>
     <div class="scroll"><table class="kv"><tbody><tr><th>Base model</th><td><code>nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16@dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f</code></td></tr><tr><th>Post-trained weights</th><td><code>mbdalpha/nemotron-3-nano-4b-fhe@1a9985b660e6967d32358b007b98acd84bad583d</code></td></tr><tr><th>Post-trained circuits</th><td><code>mbdalpha/nemotron-3-nano-4b-fhe@261af3bcdc864ccadc7076594977da6d3dc779a9</code></td></tr><tr><th>Full polynomial circuit, circuits/p3.json (sha256)</th><td><code>381d9933b833be1f53038738626ca976414b4e758287164e666317ff66ba8c13</code></td></tr><tr><th>Distillation dataset</th><td><code>mbdalpha/nemotron-4b-fhe-distill@b55c8ee8b92937ddf5533fd90e77efc7f3699095</code></td></tr><tr><th>fresh_eval_v1 (normalized sha256)</th><td><code>7e8e7e2292b8455a3874291f361160d2db0b4109be9516ca34e867f0405fd946</code></td></tr><tr><th>Halo base_commit</th><td><code>f46dfdbb0bd1217101ed308fd449485d0602d01e</code> <span class="muted">(competition/submission.yaml)</span></td></tr><tr><th>Cheddar commit</th><td><code>ddca3f3ce0032158dc9067d5a7f5ebb4f73adf4a</code> <span class="muted">(competition/fhe_nemotron/ckks_verify/cheddar/modal_cheddar.py)</span></td></tr><tr><th>HEonGPU commit</th><td><code>62fa9b92735db2f39952353c9eca87686cb8b9a5</code> <span class="muted">(competition/fhe_nemotron/ckks_verify/gpu/modal_gpu.py)</span></td></tr></tbody></table></div>
   </figure>
   <p>The page is generated by <code>competition/fhe_nemotron/writeup/build_dashboard.py</code> from these receipts; a
@@ -1591,7 +992,7 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/writeup.html   # the &lt;a
 <section id="platforms">
   <h2><span class="secno" data-src="-">10</span>Platforms used</h2>
   <figure class="jp-table wide" id="tab-platforms">
-    <figcaption><span class="fig-label" data-src="-">Table 13.</span>Where each part ran and what it cost.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 9.</span>Where each part ran and what it cost.</figcaption>
     <div class="scroll"><table>
       <thead><tr><th>Platform</th><th>What ran there</th><th>Why there</th><th>Spend</th><th>Source</th></tr></thead>
       <tbody>

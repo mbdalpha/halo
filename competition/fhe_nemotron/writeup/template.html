@@ -325,7 +325,7 @@ body { margin: 0; background: #fbfaf6; }
   server, and the client encrypts a short public chat-template prefix from public state. The receipts in this writeup are
   verification runs: the secret key sits in the same process so every step can be checked against PyTorch, and Cheddar
   draws test-only randomness. Security is a lattice-estimator figure for the parameter set (≤{{SEC_MAIN_BITS}} bits,
-  <a class="xref" href="#tab-security">Table 11</a>), not a deployment audit.</p>
+  <a class="xref" href="#tab-security">Table 7</a>), not a deployment audit.</p>
   <p>Every number in this writeup is read from a receipt under <code>competition/fhe_nemotron/results/</code>, or from
   Halo's model docs under <code>agent-docs/models/</code>, when the page is built. The receipt files and their hashes
   are listed in <a class="xref" href="#reproduce">Section 9</a>.</p>
@@ -408,21 +408,7 @@ body { margin: 0; background: #fbfaf6; }
   pre-registered sweep (finite outputs, perplexity within 1%, chat KL within 10%) found degree 127 the lowest that passes
   for both ReLU² and SiLU on these weights. Attention becomes a degree-7 exp kernel on first-key-shifted scores, squared 5
   times with a division by the row sum after each squaring (a degree-31 1/<i>z</i> plus 2 Newton steps).</p>
-  <p>These pieces nest into three circuits (<a class="xref" href="#tab-circuits">Table 2</a>). The headline results use
-  the full polynomial circuit, which leaves no exact op; the other two are partial-polynomial intermediate checks.</p>
-  <figure class="jp-table" id="tab-circuits">
-    <figcaption data-src="results/final/P3_FULL_POLY_PROBE.md"><span class="fig-label" data-src="-">Table 2.</span>The three nested circuits. Levels and estimated
-    refreshes are per token, from the evaluated circuit files; the estimate assumes 11 usable levels per refresh
-    (<a class="xref" href="#next-codesign">Section 6.1</a> reconciles it with the verifier's bootstraps).</figcaption>
-    <div class="scroll"><table>
-      <thead><tr><th>Circuit</th><th>Polynomial ops</th><th>Held exact</th><th class="num">CKKS levels</th><th class="num">Est. refreshes / token</th></tr></thead>
-      <tbody data-src="results/final/SUMMARY.md results/full/SUMMARY.md">
-        <tr><td>Partial: norms + decays</td><td>43 block/final norms, 21 Mamba gated norms, 21 Mamba decays</td><td>ReLU², SiLU, attention</td><td class="num">{{LEVELS_P1}}</td><td class="num">{{REFRESH_P1}}</td></tr>
-        <tr><td>Partial: + activations</td><td>the above + ReLU² and SiLU at degree 127</td><td>attention</td><td class="num">{{LEVELS_P2}}</td><td class="num">{{REFRESH_P2}}</td></tr>
-        <tr><td><strong>Full polynomial</strong></td><td>the above + the {{N_ATTN}} attention softmaxes</td><td>none</td><td class="num">{{LEVELS_P3}}</td><td class="num">{{REFRESH_P3}}</td></tr>
-      </tbody>
-    </table></div>
-  </figure>
+  <p data-src="results/final/P3_FULL_POLY_PROBE.md results/final/SUMMARY.md">Together, all 42 layers form one full polynomial circuit of {{LEVELS_P3}} multiplicative levels with no exact nonlinear op left.</p>
 
   <h3 id="training"><span class="secno" data-src="-">4.2</span>Post-training inside Halo</h3>
   <p data-src="results/halo_native/FULL_RUN_REPORT.md results/halo_native/SUMMARY.md">I extended Halo in two places and
@@ -445,7 +431,7 @@ body { margin: 0; background: #fbfaf6; }
   <p data-src="results/ckks/FULL_42LAYER_H100.md results/ckks/halo_native_ckks_summary.json">The verifier (<code>ckks_verify/</code>) runs every block under real CKKS encryption on H100s and checks each
   decrypted output against the PyTorch student. It runs on Cheddar (<code>{{CHEDDAR_COMMIT}}</code>, MIT), whose
   <i>h</i> = {{SEC_H}} modulus chain estimates at {{SEC_OLD_BITS}} bits under MATZOV; regenerated with dnum {{SEC_DNUM}}
-  at the same levels, the main key estimates at ≤{{SEC_MAIN_BITS}} bits (<a class="xref" href="#tab-security">Table 11</a>).
+  at the same levels, the main key estimates at ≤{{SEC_MAIN_BITS}} bits (<a class="xref" href="#tab-security">Table 7</a>).
   Five changes made the full circuit tractable: state-major Mamba-2 packing, slim bootstrapping pre-compensated for its
   deterministic error, weights kept on the GPU in bf16 and encoded on the fly, hoisted rotations, and sharding over 8
   GPUs, with the SSM state refreshed under encryption across decode steps from ranges set on calibration prompts.</p>
@@ -460,9 +446,9 @@ body { margin: 0; background: #fbfaf6; }
   synthetic teacher answers generated through Nebius Token Factory, and replayed train splits of public instruction and
   pretraining data. <code>dedup_verify.py</code> audited it against every evaluation set, including the pre-registered
   <code>fresh_eval_v1</code>, and removed 10 rows on 13-gram matches before release. The final re-audit finds 0 exact,
-  0 13-gram and 0 Jaccard overlaps (<a class="xref" href="#tab-corpus">Table 3</a>).</p>
+  0 13-gram and 0 Jaccard overlaps (<a class="xref" href="#tab-corpus">Table 2</a>).</p>
   <figure class="jp-table" id="tab-corpus">
-    <figcaption><span class="fig-label" data-src="-">Table 3.</span>Distillation corpus and decontamination audit.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 2.</span>Distillation corpus and decontamination audit.</figcaption>
     <div class="scroll">{{CORPUS_TABLE}}</div>
   </figure>
 </section>
@@ -479,7 +465,7 @@ body { margin: 0; background: #fbfaf6; }
   compare the two models on the same items in each subsample, and each <i>p</i> is a two-sided exact sign test on the
   items one model gained and the other lost, pooled over subsamples with each item counted once.</p>
   <figure class="jp-table wide" id="tab-accuracy">
-    <figcaption><span class="fig-label" data-src="-">Table 4.</span>Accuracy (%) and WikiText-103 perplexity of the
+    <figcaption><span class="fig-label" data-src="-">Table 3.</span>Accuracy (%) and WikiText-103 perplexity of the
     base model (<code>{{BASE_ID}}</code>) and the post-trained model (<code>{{MODEL_ID}}</code>, Hub <code>main</code>),
     mean ± sample std over the three evaluation subsamples.</figcaption>
     <div class="scroll">{{ACCURACY_TABLE}}</div>
@@ -506,12 +492,12 @@ body { margin: 0; background: #fbfaf6; }
   </figure>
 
   <h3 id="latency"><span class="secno" data-src="-">5.2</span>Encrypted latency, from one H100 to eight</h3>
-  <p><a class="xref" href="#tab-latency">Table 5</a> shows three endpoints: the initial naive pilot on one H100, the final
+  <p><a class="xref" href="#tab-latency">Table 4</a> shows three endpoints: the initial naive pilot on one H100, the final
   optimized configuration on one H100, and the final configuration on eight H100s. Each row times one token through
   all {{N_LAYERS}} encrypted layers, online and with the periodic Mamba state refresh amortized at the measured
   cadence.</p>
   <figure class="jp-table wide" id="tab-latency">
-    <figcaption data-src="-"><span class="fig-label">Table 5.</span>Encrypted latency and throughput. Each cell gives
+    <figcaption data-src="-"><span class="fig-label">Table 4.</span>Encrypted latency and throughput. Each cell gives
     the online figure, then the figure with the Mamba state refresh amortized.</figcaption>
     <div class="scroll">{{LATENCY_TABLE}}</div>
     <p class="note" data-src="-">Receipts under <code>results/ckks/</code>: {{LATENCY_RECEIPTS}}. Each optimization
@@ -521,18 +507,13 @@ body { margin: 0; background: #fbfaf6; }
     <div class="legend"><span class="k1">Post-trained weights</span><span class="k3">v1 prototype weights</span><span class="k4">pilot circuit</span></div>
     <div class="chart-box">{{LATENCY_SVG}}</div>
     <figcaption><span class="fig-label" data-src="-">Figure 2.</span>Seconds per encrypted token for the rows
-    of <a class="xref" href="#tab-latency">Table 5</a> (log scale), Mamba state refresh amortized.</figcaption>
+    of <a class="xref" href="#tab-latency">Table 4</a> (log scale), Mamba state refresh amortized.</figcaption>
   </figure>
   <p>{{LATENCY_TEXT}} <span data-src="results/ckks/HALO_NATIVE_CKKS_H100.md">The bootstraps are identical to the hundredth of a
   millisecond; the extra time sits in the phases GPU 0 shares with its peers. Different 8× nodes ran the two receipts,
   so the cause is inferred, not isolated.</span></p>
 
   <h3 id="layers"><span class="secno" data-src="-">5.3</span>All {{N_LAYERS}} layers encrypted</h3>
-  <figure class="jp-table" id="tab-single">
-    <figcaption><span class="fig-label" data-src="-">Table 6.</span>One token of the submitted model through all {{N_LAYERS}}
-    layers, encrypted on {{GPUS}}× H100.</figcaption>
-    <div class="scroll">{{SINGLE_TOKEN_TABLE}}</div>
-  </figure>
   <figure id="fig-layers">
     <div class="legend"><span class="k1">Post-trained, {{GPUS}}× H100</span><span class="k3">v1 prototype, {{GPUS}}× H100</span><span class="dashk">v1 prototype, exact-arithmetic stand-in</span><span class="dash">per-block rule</span></div>
     <div class="chart-box">{{LAYER_SVG}}</div>
@@ -550,38 +531,14 @@ body { margin: 0; background: #fbfaf6; }
     <div class="scroll">{{LAYER_TABLE}}</div>
   </details>
 
-  <h3 id="time"><span class="secno" data-src="-">5.4</span>Where the time goes</h3>
-  <p data-src="results/ckks/halo_native_ckks_summary.json">GPU 0 runs the bootstraps, activations, norms and attention; the other seven GPUs share the matrix-vector products
-  and the Mamba scan.</p>
-  <figure id="fig-time">
-    <div class="chart-box">{{TIME_SPLIT_SVG}}</div>
-    <figcaption data-src="results/ckks/halo_native_ckks_summary.json"><span class="fig-label" data-src="-">Figure 4.</span>Where GPU 0's time goes in one warm 8× H100 token.
-    {{TIME_SPLIT_NOTE}}</figcaption>
-  </figure>
-  <figure class="jp-table" id="tab-boots">
-    <figcaption><span class="fig-label" data-src="-">Table 7.</span>Bootstraps per token by block type.</figcaption>
-    <div class="scroll">{{BOOTS_TABLE}}</div>
-  </figure>
-
-  <h3 id="demo"><span class="secno" data-src="-">5.5</span>An end-to-end encrypted answer</h3>
+  <h3 id="demo"><span class="secno" data-src="-">5.4</span>An end-to-end encrypted answer</h3>
   <p>{{DEMO_INTRO}} The client decrypts only layer {{LAST_LAYER}}'s output and applies the final norm and <code>lm_head</code>.
   Each step's decrypted next token is checked against the PyTorch run of the same circuit.</p>
   <figure id="fig-transcript">
     {{DEMO_TRANSCRIPT}}
-    <figcaption><span class="fig-label" data-src="-">Figure 5.</span>The encrypted decode transcript. Each generated
+    <figcaption><span class="fig-label" data-src="-">Figure 4.</span>The encrypted decode transcript. Each generated
     token was decrypted from the {{N_LAYERS}}-layer circuit on {{GPUS}}× H100; a green underline marks a top-1 match with PyTorch, a red
     one a mismatch.</figcaption>
-  </figure>
-  <figure id="fig-demo">
-    <div class="jp-controls" role="tablist" aria-label="Decode error" data-label="View">{{DEMO_TABS}}</div>
-    <div class="legend"><span class="k1">{{GPUS}}× H100, encrypted</span><span class="dashk">exact-arithmetic stand-in, same fixtures</span></div>
-    {{DEMO_PANES}}
-    <figcaption><span class="fig-label" data-src="-">Figure 6.</span>Per-step error of the encrypted decode against
-    PyTorch, encrypted prefill then generation (log scale). Vertical lines mark encrypted SSM-state refreshes.</figcaption>
-  </figure>
-  <figure class="jp-table" id="tab-demo">
-    <figcaption><span class="fig-label" data-src="-">Table 8.</span>Encrypted decode, measured.</figcaption>
-    <div class="scroll">{{DEMO_TABLE}}</div>
   </figure>
   <p>{{DEMO_TEXT}}</p>
 </section>
@@ -594,8 +551,8 @@ body { margin: 0; background: #fbfaf6; }
 
   <h3 id="next-codesign"><span class="secno" data-src="-">6.1</span>Deeper software and co-design optimizations</h3>
   <h4>Where the bootstraps go</h4>
-  <p>{{BOOT_TEXT}} <span data-src="results/final/NORMFREE_CODESIGN.md results/final/P3_FULL_POLY_PROBE.md">Table 2's
-  109 refreshes per token is a schema estimate that spends all 11 usable levels of every refresh. The verifier refreshes
+  <p>{{BOOT_TEXT}} <span data-src="results/final/NORMFREE_CODESIGN.md results/final/P3_FULL_POLY_PROBE.md">The circuit
+  schema estimates 109 refreshes per token assuming all 11 usable levels of every refresh are spent. The verifier refreshes
   at fixed sites instead, so it needs 149 refresh sites, and 21 of them take a second, correcting bootstrap, for 170 in
   all. 41 sites are block inputs, because a soft norm needs more levels than the residual stream arrives with; 21
   (42 bootstraps) are the gated product before each Mamba group norm; the rest serve activations and
@@ -605,7 +562,7 @@ body { margin: 0; background: #fbfaf6; }
   (<a class="xref" href="#accuracy">Section 5.1</a>). A leave-one-exact ablation on the v1 prototype holds one op
   family exact under the full polynomial circuit and measures the share of its gap to stock ops that this closes. {{GAP_TEXT}}</p>
   <figure class="jp-table" id="tab-gap">
-    <figcaption><span class="fig-label" data-src="-">Table 9.</span>Leave-one-exact ablation under the full polynomial circuit.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 5.</span>Leave-one-exact ablation under the full polynomial circuit.</figcaption>
     <div class="scroll">{{GAP_TABLE}}</div>
   </figure>
   <p><span data-src="results/final/P3_SELECTIVE.md">An unclamped degree-15 <code>poly_selective</code> decay (a per-head
@@ -627,7 +584,7 @@ body { margin: 0; background: #fbfaf6; }
   170 → 130 bootstraps and 5.73 → 4.86 s/token on 8× H100, at −3.0 GSM8K and −3.6 ARC-C against the v1 prototype under the full
   polynomial circuit (one evaluation subsample). Not yet run encrypted.</p>
   <figure class="jp-table" id="tab-normfree">
-    <figcaption data-src="results/final/normfree_results.json"><span class="fig-label" data-src="-">Table 10.</span>Static norms, modeled bootstraps and latency on the
+    <figcaption data-src="results/final/normfree_results.json"><span class="fig-label" data-src="-">Table 6.</span>Static norms, modeled bootstraps and latency on the
     v1 prototype's 8× H100 receipt.</figcaption>
     <div class="scroll">{{NORMFREE_TABLE}}</div>
   </figure>
@@ -700,7 +657,7 @@ body { margin: 0; background: #fbfaf6; }
   <ul class="facts">{{DISCLOSURES}}</ul>
   <p>Spend figures are list price; Modal job costs come from client wall time and are upper bounds.</p>
   <figure class="jp-table" id="tab-security">
-    <figcaption><span class="fig-label" data-src="-">Table 11.</span>Estimated security of the CKKS chains.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 7.</span>Estimated security of the CKKS chains.</figcaption>
     <div class="scroll">{{SECURITY_TABLE}}</div>
   </figure>
 </section>
@@ -724,7 +681,7 @@ python -m competition.fhe_nemotron.halo_fhe_distill $G/configs/halo_fhe_nemotron
 python3 $G/writeup/build_dashboard.py                                # index.html
 python3 $G/writeup/build_dashboard.py --fragment /tmp/writeup.html   # the &lt;article&gt; only, for a blog</code></pre>
   <figure class="jp-table" id="tab-pins">
-    <figcaption><span class="fig-label" data-src="-">Table 12.</span>Pinned models, data, circuits and code.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 8.</span>Pinned models, data, circuits and code.</figcaption>
     <div class="scroll">{{PINS_TABLE}}</div>
   </figure>
   <p>The page is generated by <code>competition/fhe_nemotron/writeup/build_dashboard.py</code> from these receipts; a
@@ -735,7 +692,7 @@ python3 $G/writeup/build_dashboard.py --fragment /tmp/writeup.html   # the &lt;a
 <section id="platforms">
   <h2><span class="secno" data-src="-">10</span>Platforms used</h2>
   <figure class="jp-table wide" id="tab-platforms">
-    <figcaption><span class="fig-label" data-src="-">Table 13.</span>Where each part ran and what it cost.</figcaption>
+    <figcaption><span class="fig-label" data-src="-">Table 9.</span>Where each part ran and what it cost.</figcaption>
     <div class="scroll"><table>
       <thead><tr><th>Platform</th><th>What ran there</th><th>Why there</th><th>Spend</th><th>Source</th></tr></thead>
       <tbody>
