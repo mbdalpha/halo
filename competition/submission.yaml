@@ -112,7 +112,7 @@ finetune:
   generated_with: ["nebius: openai/gpt-oss-120b", "nebius: nvidia/nemotron-3-super-120b-a12b", "nebius: nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B", "nebius: Qwen/Qwen3-30B-A3B-Instruct-2507"]  # models that generated the data, each as "<service>: <model>"
   eval_command: "FHE_FUSED_CHEBYSHEV=1 python competition/fhe_nemotron/eval_fhe.py --model \"$MODEL\" --revision \"$REVISION\" --seed \"$SEED\" --mode both --fhe-config \"$(python -c \"from huggingface_hub import hf_hub_download as d; print(d('mbdalpha/nemotron-3-nano-4b-fhe', 'circuits/p3.json', revision='3d9fb7e8e820020c27c9c151d4630aab616914b6'))\")\" --out \"/tmp/fhe_nemotron_eval/s$SEED.json\""  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "competition/fhe_nemotron/eval_data_prereg/ (fresh_eval_v1, sha256-pinned) plus the public test splits eval_fhe.py pins by revision: openai/gsm8k, allenai/ai2_arc ARC-Challenge, IFEval, Salesforce/wikitext wikitext-103"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: "TBD: X post at final publish"  # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/mbdalpha/status/2132373335493492970"  # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -122,7 +122,7 @@ finetune:
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
   used: "Modal (~$172 in all): $99.15 for early training, evals and ablations (gate experiments, the v1 prototype's training run, its 3-seed evals and the base model's stock-ops and partial-polynomial evals), and ~$72.58 for encrypted CKKS verification on 1x and 8x H100, including $13.78 for the post-trained 8x H100 receipts; chosen for fast on-demand 1x and 8x H100 containers. The final base full-polynomial 3-seed eval ran on HF Jobs ($2.43), alongside the Halo 1.3.1 training run. Nebius Token Factory: 54,479 requests for the distillation corpus's teacher answers and prompts, $39.39, chosen for high-throughput open-weight teacher synthesis. Itemized in the writeup's Platforms used section."  # which partner platforms you used, and for what
-  url: "TBD: dashboard URL at final publish"  # where to look at what you built, for example a demo
+  url: "https://huggingface.co/spaces/mbdalpha/nemotron-4b-fhe"  # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -139,7 +139,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
@@ -176,7 +176,7 @@ builds_on:  # anyone else's published work you reused. You only get credit for w
   - "NVIDIA CUDA and cuFFT for GPU encoding, RAPIDS RMM (https://github.com/rapidsai/rmm, Apache-2.0) for device memory and nlohmann/json v3.11.3 (https://github.com/nlohmann/json, MIT) for verifier I/O."
   - "Homomorphic Encryption Standard (2018, Table 1, https://homomorphicencryption.org/standard/) and OpenFHE HEStd_128_classic (https://github.com/openfheorg/openfhe-development). Parameter bounds for the Go verifier."
   - "lattice-estimator (https://github.com/malb/lattice-estimator @ 67e4e7d7, LGPL-3.0-or-later) on SageMath 10.4 with the MATZOV cost model for key security estimates."
-writeup: "TBD: HF Space or Lovable URL at final publish"  # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://huggingface.co/spaces/mbdalpha/nemotron-4b-fhe"  # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
@@ -186,7 +186,7 @@ agents:  # coding agents used: - {name: "Claude Code", model: "..."}
   - {"name": "Claude Code", "model": "claude-opus-5-5"}
   - {"name": "Antigravity", "model": "gemini-4-neon"}
   - {"name": "Codex", "model": "gpt-6.3-astra"}
-notes: "Model and dataset repos stay private until the final publish. Model main: weights promoted at 3d9fb7e8e820020c27c9c151d4630aab616914b6 (identical to branch halo-native @ 261af3bc); the earlier custom-loop weights are tag v1-custom-loop. For eval_command set MODEL=mbdalpha/nemotron-3-nano-4b-fhe REVISION=3d9fb7e8e820020c27c9c151d4630aab616914b6, or MODEL=nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 REVISION=dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f, and SEED in 0 1 2; both models run the same full polynomial circuit file (circuits/p3.json). run.command is the clean-clone command verified in the stock Halo 1.3.1 image on 1x H200 (HF Jobs 6b1d628e, results/final/AUDIT_PREFLIGHT.md): stock ops and the full polynomial circuit on a 64-item-per-task slice of seed 0 at revision 261af3bc (same tree as main 3d9fb7e8); run.minutes is its cold wall time (empty HF cache, downloads included). It needs eval_fhe.py from this branch, so it cannot run on base_commit, and it needs HF_TOKEN until the checkpoint is public. The encrypted receipts (results/ckks/) need Modal and 8x H100 and are not part of run.command."  # free form: anything else the judges should know
+notes: "Model main: weights promoted at 3d9fb7e8e820020c27c9c151d4630aab616914b6 (identical to branch halo-native @ 261af3bc); the earlier custom-loop weights are tag v1-custom-loop. For eval_command set MODEL=mbdalpha/nemotron-3-nano-4b-fhe REVISION=3d9fb7e8e820020c27c9c151d4630aab616914b6, or MODEL=nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16 REVISION=dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f, and SEED in 0 1 2; both models run the same full polynomial circuit file (circuits/p3.json). run.command is the clean-clone command verified in the stock Halo 1.3.1 image on 1x H200 (HF Jobs 6b1d628e, results/final/AUDIT_PREFLIGHT.md): stock ops and the full polynomial circuit on a 64-item-per-task slice of seed 0 at revision 261af3bc (same tree as main 3d9fb7e8); run.minutes is its cold wall time (empty HF cache, downloads included). It needs eval_fhe.py from this branch, so it cannot run on base_commit. The encrypted receipts (results/ckks/) need Modal and 8x H100 and are not part of run.command."  # free form: anything else the judges should know
 limitations: "The general regression check (my internal 3-point threshold) fails on IFEval: stock ops -5.3 +/- 3.8 pts vs base over seeds 0-2 (p = 0.017); -2.5 (p = 0.07) over all 510 gradable items. IFEval is a reimplementation without language detection. Under the activations partial-polynomial and full polynomial circuits, 1 of 64 WikiText windows at seed 2 is non-finite for the trained model (base under the full polynomial circuit: 5/1/6 at seeds 0/1/2). Encrypted security is estimated <=129.7 bits (lattice-estimator, MATZOV; MITM hybrids not run on main key; h=32 encapsulation key estimated 166.0 bits; Cheddar test-only randomness; secret key in-process for verification). The client handles the 5-token public chat-template prefix, embedding, final norm and lm_head, and weights are plaintext to the server. The accuracy gain is plaintext execution of the fixed circuit, calibrated on the post-trained model and applied to both; encrypted parity (92/92) is shown on one 92-step trajectory, and benchmark-wide encrypted accuracy is unmeasured. Encrypted receipts cover one prompt per run; one encrypted token takes 6.5 s on 8x H100."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
